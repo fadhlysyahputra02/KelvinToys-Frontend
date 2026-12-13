@@ -1,0 +1,469 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../config/app_config.dart';
+import 'api_failure.dart';
+import 'platform/platform_auth_delegate.dart';
+
+final platformAuthDelegateProvider = Provider<PlatformAuthDelegate>((ref) {
+  return createPlatformAuthDelegate();
+});
+
+final authFailureEventsProvider = Provider<StreamController<ApiFailure>>((ref) {
+  final controller = StreamController<ApiFailure>.broadcast();
+  ref.onDispose(controller.close);
+  return controller;
+});
+
+/// Shared HTTP client wrapper around [Dio] with timeouts, platform-aware
+/// session/token handling, and structured error mapping.
+///
+/// Never logs Authorization headers, passwords, cookies, or sensitive payloads.
+class ApiClient {
+  ApiClient({
+    required AppConfig config,
+    PlatformAuthDelegate? platformDelegate,
+    Dio? dio,
+    void Function(ApiFailure failure)? onAuthFailure,
+  }) : _config = config,
+       _platformDelegate = platformDelegate ?? createPlatformAuthDelegate(),
+       _onAuthFailure = onAuthFailure,
+       _dio =
+           dio ??
+           Dio(
+             BaseOptions(
+               connectTimeout: defaultConnectTimeout,
+               receiveTimeout: defaultReceiveTimeout,
+               headers: const <String, Object?>{'Accept': 'application/json'},
+             ),
+           ) {
+    if (dio == null) {
+      _platformDelegate.configureDio(_dio);
+    }
+  }
+
+  static const Duration defaultConnectTimeout = Duration(seconds: 10);
+  static const Duration defaultReceiveTimeout = Duration(seconds: 10);
+
+  final AppConfig _config;
+  final PlatformAuthDelegate _platformDelegate;
+  final void Function(ApiFailure failure)? _onAuthFailure;
+  final Dio _dio;
+
+  PlatformAuthDelegate get platformDelegate => _platformDelegate;
+
+  /// Fetches `/sanctum/csrf-cookie` from the root origin of `API_BASE_URL`
+  /// to initialize the Web session and `XSRF-TOKEN` cookie.
+  Future<void> bootstrapCsrf() async {
+    _ensureValidConfig();
+    final csrfUri = _config.resolveRootEndpoint('/sanctum/csrf-cookie');
+
+    try {
+      await _dio.getUri<dynamic>(
+        csrfUri,
+        options: Options(
+          headers: const <String, Object?>{'Accept': 'application/json'},
+        ),
+      );
+    } on DioException catch (error) {
+      throw _mapDioException(error);
+    }
+  }
+
+  /// Performs a GET request to [endpoint] relative to `API_BASE_URL`.
+  Future<dynamic> get(
+    String endpoint, {
+    Map<String, dynamic>? queryParameters,
+    bool notifyAuthFailure = true,
+  }) {
+    return _request(
+      method: 'GET',
+      endpoint: endpoint,
+      queryParameters: queryParameters,
+      notifyAuthFailure: notifyAuthFailure,
+    );
+  }
+
+  /// Performs a POST request to [endpoint] relative to `API_BASE_URL`.
+  Future<dynamic> post(
+    String endpoint, {
+    Object? data,
+    bool notifyAuthFailure = true,
+  }) {
+    return _request(
+      method: 'POST',
+      endpoint: endpoint,
+      data: data,
+      notifyAuthFailure: notifyAuthFailure,
+    );
+  }
+
+  /// Performs a PATCH request to [endpoint] relative to `API_BASE_URL`.
+  Future<dynamic> patch(
+    String endpoint, {
+    Object? data,
+    bool notifyAuthFailure = true,
+  }) {
+    return _request(
+      method: 'PATCH',
+      endpoint: endpoint,
+      data: data,
+      notifyAuthFailure: notifyAuthFailure,
+    );
+  }
+
+  Future<dynamic> _request({
+    required String method,
+    required String endpoint,
+    Map<String, dynamic>? queryParameters,
+    Object? data,
+    required bool notifyAuthFailure,
+  }) async {
+    _ensureValidConfig();
+
+    var targetUri = _config.resolveEndpoint(endpoint);
+    if (queryParameters != null && queryParameters.isNotEmpty) {
+      final mergedQuery = <String, dynamic>{
+        ...targetUri.queryParameters,
+        ...queryParameters,
+      };
+      targetUri = targetUri.replace(
+        queryParameters: mergedQuery.map(
+          (key, value) => MapEntry(key, value.toString()),
+        ),
+      );
+    }
+
+    final isMutating =
+        method != 'GET' && method != 'HEAD' && method != 'OPTIONS';
+    final headers = <String, Object?>{
+      'Accept': 'application/json',
+      if (isMutating) 'Content-Type': 'application/json',
+    };
+
+    if (_platformDelegate.usesCookieSession) {
+      if (isMutating) {
+        var xsrfToken = _platformDelegate.readXsrfToken();
+        if (xsrfToken == null || xsrfToken.isEmpty) {
+          await bootstrapCsrf();
+          xsrfToken = _platformDelegate.readXsrfToken();
+        }
+        if (xsrfToken != null && xsrfToken.isNotEmpty) {
+          headers['X-XSRF-TOKEN'] = xsrfToken;
+        }
+      }
+    } else if (_config.isTrustedOrigin(targetUri)) {
+      final token = await _platformDelegate.readToken();
+      if (token != null && token.isNotEmpty) {
+        headers['Authorization'] = 'Bearer $token';
+      }
+    }
+
+    try {
+      final response = await _dio.requestUri<dynamic>(
+        targetUri,
+        data: data,
+        options: Options(method: method, headers: headers),
+      );
+      return response.data;
+    } on DioException catch (error) {
+      final mapped = _mapDioException(error);
+
+      if (mapped is CsrfMismatchFailure &&
+          _platformDelegate.usesCookieSession) {
+        // Controlled recovery: refresh CSRF cookie once without blindly
+        // resending sensitive mutations or looping.
+        try {
+          await bootstrapCsrf();
+        } catch (_) {
+          // Ignore secondary failure and surface the CSRF mismatch cleanly.
+        }
+      }
+
+      if (notifyAuthFailure &&
+          (mapped is SessionReplacedFailure ||
+              mapped is UnauthenticatedFailure ||
+              mapped is AccountDisabledFailure)) {
+        _onAuthFailure?.call(mapped);
+      }
+
+      throw mapped;
+    }
+  }
+
+  void _ensureValidConfig() {
+    if (!_config.isValid) {
+      throw ConfigurationFailure(
+        message:
+            _config.validationError ??
+            'API_BASE_URL belum dikonfigurasi dengan benar.',
+      );
+    }
+  }
+
+  ApiFailure _mapDioException(DioException error) {
+    switch (error.type) {
+      case DioExceptionType.connectionTimeout:
+      case DioExceptionType.sendTimeout:
+      case DioExceptionType.receiveTimeout:
+      case DioExceptionType.transformTimeout:
+        return const NetworkConnectionFailure(
+          isTimeout: true,
+          message:
+              'Waktu tunggu koneksi ke server habis. Pastikan server aktif dan '
+              'dapat dijangkau.',
+        );
+      case DioExceptionType.connectionError:
+        return const NetworkConnectionFailure(
+          isTimeout: false,
+          message:
+              'Tidak dapat menghubungi server. Periksa alamat API dan koneksi '
+              'jaringan Anda.',
+        );
+      case DioExceptionType.badResponse:
+        return _mapBadResponse(error.response);
+      case DioExceptionType.badCertificate:
+        return const NetworkConnectionFailure(
+          isTimeout: false,
+          message: 'Sertifikat keamanan server tidak dapat diverifikasi.',
+        );
+      case DioExceptionType.cancel:
+        return const NetworkConnectionFailure(
+          isTimeout: false,
+          message: 'Permintaan ke server dibatalkan.',
+        );
+      case DioExceptionType.unknown:
+        return const NetworkConnectionFailure(
+          isTimeout: false,
+          message:
+              'Terjadi gangguan jaringan saat menghubungi server. Periksa '
+              'kembali koneksi Anda.',
+        );
+    }
+  }
+
+  ApiFailure _mapBadResponse(Response<dynamic>? response) {
+    final statusCode = response?.statusCode;
+    final body = response?.data;
+
+    String? errorCode;
+    String? serverMessage;
+    Map<String, dynamic>? details;
+
+    if (body is Map<String, dynamic>) {
+      final errorObj = body['error'];
+      if (errorObj is Map<String, dynamic>) {
+        final rawCode = errorObj['code'];
+        final rawMessage = errorObj['message'];
+        final rawDetails = errorObj['details'];
+        if (rawCode is String && rawCode.trim().isNotEmpty) {
+          errorCode = rawCode.trim();
+        }
+        if (rawMessage is String && rawMessage.trim().isNotEmpty) {
+          serverMessage = rawMessage.trim();
+        }
+        if (rawDetails is Map<String, dynamic>) {
+          details = rawDetails;
+        }
+      }
+    }
+
+    if (statusCode != null && statusCode >= 500) {
+      return ServerErrorFailure(
+        statusCode: statusCode,
+        message:
+            'Terjadi gangguan pada server (HTTP $statusCode). Silakan coba '
+            'beberapa saat lagi.',
+      );
+    }
+
+    switch (errorCode) {
+      case 'INVALID_CREDENTIALS':
+        return InvalidCredentialsFailure(
+          message:
+              serverMessage ??
+              'Username atau password salah, atau akun nonaktif.',
+        );
+      case 'SESSION_REPLACED':
+        return const SessionReplacedFailure(
+          message: 'Akun Anda digunakan untuk login pada perangkat lain.',
+        );
+      case 'ACCOUNT_DISABLED':
+        return AccountDisabledFailure(
+          message:
+              serverMessage ??
+              'Akun Anda telah dinonaktifkan oleh administrator.',
+        );
+      case 'UNAUTHENTICATED':
+        return UnauthenticatedFailure(
+          message:
+              serverMessage ??
+              'Sesi Anda telah berakhir. Silakan login kembali.',
+        );
+      case 'FORBIDDEN':
+        return ForbiddenFailure(
+          message:
+              serverMessage ??
+              'Anda tidak memiliki izin untuk mengakses fitur ini.',
+        );
+      case 'NOT_FOUND':
+        return NotFoundFailure(
+          message: serverMessage ?? 'Data yang diminta tidak ditemukan.',
+        );
+      case 'CSRF_TOKEN_MISMATCH':
+        return const CsrfMismatchFailure(
+          message:
+              'Token keamanan sesi telah kedaluwarsa dan telah diperbarui. '
+              'Silakan ulangi tindakan Anda.',
+        );
+      case 'VALIDATION_ERROR':
+        return ValidationFailure(
+          message: serverMessage ?? 'Periksa kembali data yang Anda masukkan.',
+          fieldErrors: _parseValidationDetails(details),
+        );
+      case 'SIMILAR_NAME_CONFIRMATION_REQUIRED':
+        return SimilarNameConfirmationFailure(
+          message:
+              serverMessage ??
+              'Ditemukan barang dengan nama yang sama atau mirip. Konfirmasi '
+                  'untuk melanjutkan penyimpanan.',
+          candidates: _parseSimilarCandidates(details),
+        );
+      case 'VERSION_CONFLICT':
+        final rawVersion = details?['current_version'];
+        final rawProduct = details?['current_product'];
+        return VersionConflictFailure(
+          message:
+              serverMessage ??
+              'Data barang telah diubah oleh pengguna lain. Muat ulang data '
+                  'terbaru sebelum menyimpan.',
+          currentVersion: rawVersion is int ? rawVersion : null,
+          currentProductJson: rawProduct is Map<String, dynamic>
+              ? rawProduct
+              : null,
+        );
+      case 'RATE_LIMITED':
+        return RateLimitedFailure(
+          message:
+              serverMessage ??
+              'Terlalu banyak percobaan dalam waktu singkat. Coba lagi nanti.',
+        );
+    }
+
+    if (statusCode == 401) {
+      return UnauthenticatedFailure(
+        message: serverMessage ?? 'Sesi Anda tidak valid atau telah berakhir.',
+      );
+    }
+    if (statusCode == 403) {
+      return ForbiddenFailure(
+        message:
+            serverMessage ??
+            'Anda tidak memiliki izin untuk mengakses fitur ini.',
+      );
+    }
+    if (statusCode == 404) {
+      return NotFoundFailure(
+        message: serverMessage ?? 'Data yang diminta tidak ditemukan.',
+      );
+    }
+    if (statusCode == 419) {
+      return const CsrfMismatchFailure(
+        message:
+            'Token keamanan sesi telah kedaluwarsa dan telah diperbarui. '
+            'Silakan ulangi tindakan Anda.',
+      );
+    }
+    if (statusCode == 422) {
+      return ValidationFailure(
+        message: serverMessage ?? 'Periksa kembali data yang Anda masukkan.',
+        fieldErrors: _parseValidationDetails(details),
+      );
+    }
+    if (statusCode == 429) {
+      return RateLimitedFailure(
+        message:
+            serverMessage ??
+            'Terlalu banyak percobaan dalam waktu singkat. Coba lagi nanti.',
+      );
+    }
+
+    final statusText = statusCode != null ? ' (HTTP $statusCode)' : '';
+    return HttpResponseFailure(
+      statusCode: statusCode,
+      message:
+          'Server mengembalikan respons gagal$statusText. Periksa layanan '
+          'backend atau endpoint yang dituju.',
+    );
+  }
+
+  Map<String, List<String>> _parseValidationDetails(
+    Map<String, dynamic>? details,
+  ) {
+    if (details == null) return const <String, List<String>>{};
+    final parsed = <String, List<String>>{};
+    for (final entry in details.entries) {
+      final value = entry.value;
+      if (value is List) {
+        final messages = value
+            .whereType<String>()
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .toList();
+        if (messages.isNotEmpty) {
+          parsed[entry.key] = messages;
+        }
+      } else if (value is String && value.trim().isNotEmpty) {
+        parsed[entry.key] = <String>[value.trim()];
+      }
+    }
+    return parsed;
+  }
+
+  List<SimilarProductCandidate> _parseSimilarCandidates(
+    Map<String, dynamic>? details,
+  ) {
+    final rawCandidates = details?['candidates'];
+    if (rawCandidates is! List) return const <SimilarProductCandidate>[];
+
+    final candidates = <SimilarProductCandidate>[];
+    for (final item in rawCandidates) {
+      if (item is! Map<String, dynamic>) continue;
+      final id = item['id'];
+      final itemCode = item['item_code'];
+      final name = item['name'];
+      final isActive = item['is_active'];
+      if (id is int &&
+          itemCode is String &&
+          name is String &&
+          isActive is bool) {
+        candidates.add(
+          SimilarProductCandidate(
+            id: id,
+            itemCode: itemCode.trim(),
+            name: name.trim(),
+            isActive: isActive,
+          ),
+        );
+      }
+    }
+    return candidates;
+  }
+}
+
+final apiClientProvider = Provider<ApiClient>((ref) {
+  final config = ref.watch(appConfigProvider);
+  final platformDelegate = ref.watch(platformAuthDelegateProvider);
+  final authEvents = ref.watch(authFailureEventsProvider);
+  return ApiClient(
+    config: config,
+    platformDelegate: platformDelegate,
+    onAuthFailure: (failure) {
+      if (!authEvents.isClosed) {
+        authEvents.add(failure);
+      }
+    },
+  );
+});

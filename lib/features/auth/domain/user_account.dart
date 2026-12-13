@@ -1,0 +1,122 @@
+import '../../../core/network/api_failure.dart';
+
+enum UserRole {
+  administrator,
+  sales;
+
+  String get apiValue => switch (this) {
+    UserRole.administrator => 'administrator',
+    UserRole.sales => 'sales',
+  };
+
+  String get displayLabel => switch (this) {
+    UserRole.administrator => 'Administrator',
+    UserRole.sales => 'Sales',
+  };
+
+  static UserRole fromApiValue(dynamic value) {
+    if (value is! String) {
+      throw const InvalidResponseFormatFailure(
+        message: 'Field "role" pengguna tidak valid.',
+      );
+    }
+    return switch (value.trim()) {
+      'administrator' => UserRole.administrator,
+      'sales' => UserRole.sales,
+      _ => throw const InvalidResponseFormatFailure(
+        message: 'Role pengguna tidak dikenali oleh aplikasi.',
+      ),
+    };
+  }
+}
+
+class UserAccount {
+  const UserAccount({
+    required this.id,
+    required this.name,
+    required this.username,
+    required this.role,
+    required this.isActive,
+    this.createdAt,
+    this.updatedAt,
+  });
+
+  final int id;
+  final String name;
+  final String username;
+  final UserRole role;
+  final bool isActive;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
+
+  factory UserAccount.fromJson(dynamic json) {
+    if (json is! Map<String, dynamic>) {
+      throw const InvalidResponseFormatFailure(
+        message: 'Data pengguna pada respons server tidak valid.',
+      );
+    }
+
+    final id = json['id'];
+    final name = json['name'];
+    final username = json['username'];
+    final isActive = json['is_active'];
+
+    if (id is! int) {
+      throw const InvalidResponseFormatFailure(
+        message: 'Field "id" pengguna tidak valid.',
+      );
+    }
+    if (name is! String || name.trim().isEmpty) {
+      throw const InvalidResponseFormatFailure(
+        message: 'Field "name" pengguna tidak valid.',
+      );
+    }
+    if (username is! String || username.trim().isEmpty) {
+      throw const InvalidResponseFormatFailure(
+        message: 'Field "username" pengguna tidak valid.',
+      );
+    }
+    if (isActive is! bool) {
+      throw const InvalidResponseFormatFailure(
+        message: 'Field "is_active" pengguna tidak valid.',
+      );
+    }
+
+    final role = UserRole.fromApiValue(json['role']);
+
+    return UserAccount(
+      id: id,
+      name: name.trim(),
+      username: username.trim(),
+      role: role,
+      isActive: isActive,
+      createdAt: _parseDateTime(json['created_at']),
+      updatedAt: _parseDateTime(json['updated_at']),
+    );
+  }
+
+  static DateTime? _parseDateTime(dynamic value) {
+    if (value is! String || value.trim().isEmpty) return null;
+    return DateTime.tryParse(value.trim());
+  }
+
+  UserAccount copyWith({
+    int? id,
+    String? name,
+    String? username,
+    UserRole? role,
+    bool? isActive,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) {
+    return UserAccount(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      username: username ?? this.username,
+      role: role ?? this.role,
+      isActive: isActive ?? this.isActive,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+}
