@@ -116,13 +116,13 @@ final class ValidationFailure extends ApiFailure {
 class SimilarProductCandidate {
   const SimilarProductCandidate({
     required this.id,
-    required this.itemCode,
     required this.name,
     required this.isActive,
+    this.itemCode,
   });
 
   final int id;
-  final String itemCode;
+  final String? itemCode;
   final String name;
   final bool isActive;
 }

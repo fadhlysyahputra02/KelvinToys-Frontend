@@ -333,15 +333,16 @@ class ApiClient {
         );
       case 'VERSION_CONFLICT':
         final rawVersion = details?['current_version'];
-        final rawProduct = details?['current_product'];
+        final rawEntity =
+            details?['current_product'] ?? details?['current_customer'];
         return VersionConflictFailure(
           message:
               serverMessage ??
-              'Data barang telah diubah oleh pengguna lain. Muat ulang data '
+              'Data telah diubah oleh pengguna lain. Muat ulang data '
                   'terbaru sebelum menyimpan.',
           currentVersion: rawVersion is int ? rawVersion : null,
-          currentProductJson: rawProduct is Map<String, dynamic>
-              ? rawProduct
+          currentProductJson: rawEntity is Map<String, dynamic>
+              ? rawEntity
               : null,
         );
       case 'RATE_LIMITED':
@@ -435,14 +436,11 @@ class ApiClient {
       final itemCode = item['item_code'];
       final name = item['name'];
       final isActive = item['is_active'];
-      if (id is int &&
-          itemCode is String &&
-          name is String &&
-          isActive is bool) {
+      if (id is int && name is String && isActive is bool) {
         candidates.add(
           SimilarProductCandidate(
             id: id,
-            itemCode: itemCode.trim(),
+            itemCode: itemCode is String ? itemCode.trim() : null,
             name: name.trim(),
             isActive: isActive,
           ),

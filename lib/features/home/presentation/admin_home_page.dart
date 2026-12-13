@@ -137,6 +137,31 @@ class _AdminHomePageState extends ConsumerState<AdminHomePage> {
                     vertical: 12,
                   ),
                   leading: Icon(
+                    Icons.store_mall_directory_outlined,
+                    size: 32,
+                    color: colorScheme.primary,
+                  ),
+                  title: const Text(
+                    'Customer Langganan',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text(
+                    'Kelola master customer langganan: daftar, tambah, ubah '
+                    'nama, dan status aktif.',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.go('/customers'),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 12,
+                  ),
+                  leading: Icon(
                     Icons.group_outlined,
                     size: 32,
                     color: colorScheme.primary,

@@ -2,8 +2,8 @@
 
 Aplikasi frontend Flutter (Android dan Web) untuk **Kelvin Toys** — sistem kasir dan manajemen stok (~10.000 item) yang terhubung ke backend **Laravel REST API** pada repository terpisah. Frontend tidak terhubung langsung ke MySQL.
 
-> **Status saat ini: Tahap 3A (Fondasi, Autentikasi, Pengelolaan Akun Sales, & Master Barang).**
-> Belum mencakup modul stok (qty), modal (HPP), peringatan harga di bawah modal, customer, pesanan, pembayaran, retur, laporan, atau printer.
+> **Status saat ini: Tahap 3B (Fondasi, Autentikasi, Akun Sales, Master Barang, & Master Customer Langganan).**
+> Belum mencakup modul stok (qty), modal (HPP), peringatan harga di bawah modal, pesanan/booking, pembayaran, retur, laporan, retensi transaksi, atau printer.
 
 ---
 
@@ -139,9 +139,13 @@ Fitur-fitur bisnis berikut **belum diimplementasikan** pada Tahap 1 dan direncan
    - Dukungan ~10.000 item dengan pencarian cepat, filter, dan pagination dari backend.
    - **Administrator:** mengelola produk, harga jual, modal/harga pokok, stok, dan master customer.
    - **Sales:** hanya dapat melihat stok (tanpa informasi modal dan tanpa hak ubah harga/master barang).
-3. **Modul Customer (`features/customers/`)**
-   - **Administrator:** pengelolaan penuh data customer.
-   - **Sales:** memilih customer saat membuat pesanan.
+3. **Modul Customer Langganan (`features/customers/`) — Selesai pada Tahap 3B**
+   - Master customer digunakan khusus untuk **customer langganan** (referensi `customer_id`).
+   - Nama manual yang diisikan pada pesanan mendatang **tidak** otomatis masuk ke master customer.
+   - Penonaktifan customer hanya menyembunyikan customer dari pilihan baru dan **bukan** penghapusan histori.
+   - Kebijakan retensi transaksi (mis. 3 bulan untuk customer manual/non-langganan) **belum diimplementasikan**.
+   - **Administrator:** daftar paginated, detail, tambah, ubah nama, aktifkan/nonaktifkan dengan konfirmasi, serta konfirmasi nama sama/mirip dan `version` concurrency.
+   - **Sales:** hanya melihat daftar dan detail customer aktif secara read-only (tanpa histori pembelian atau pesanan sales lain).
 4. **Modul Pesanan & Booking (`features/orders/`)**
    - **Sales:** membuat dan mengonfirmasi pesanan sendiri, serta melihat ringkasan booking. Pesanan yang sudah dikonfirmasi tidak dapat diedit atau dibatalkan oleh Sales.
    - **Administrator:** memeriksa pesanan sales, memberi diskon per item, memfinalisasi pembayaran, mencetak invoice, dan menangani retur.

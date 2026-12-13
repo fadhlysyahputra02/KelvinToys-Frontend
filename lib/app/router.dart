@@ -7,6 +7,9 @@ import '../features/auth/presentation/auth_controller.dart';
 import '../features/auth/presentation/login_page.dart';
 import '../features/auth/presentation/startup_page.dart';
 import '../features/connection/presentation/connection_page.dart';
+import '../features/customers/presentation/customer_detail_page.dart';
+import '../features/customers/presentation/customer_form_page.dart';
+import '../features/customers/presentation/customers_page.dart';
 import '../features/home/presentation/admin_home_page.dart';
 import '../features/home/presentation/sales_home_page.dart';
 import '../features/products/presentation/product_detail_page.dart';
@@ -103,6 +106,34 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             builder: (context, state) {
               final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
               return ProductFormPage(productId: id);
+            },
+          ),
+          GoRoute(
+            path: 'customers/new',
+            name: 'admin_customer_create',
+            builder: (context, state) => const CustomerFormPage(),
+          ),
+          GoRoute(
+            path: 'customers/:id/edit',
+            name: 'admin_customer_edit',
+            builder: (context, state) {
+              final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
+              return CustomerFormPage(customerId: id);
+            },
+          ),
+        ],
+      ),
+      GoRoute(
+        path: '/customers',
+        name: 'customers',
+        builder: (context, state) => const CustomersPage(),
+        routes: [
+          GoRoute(
+            path: ':id',
+            name: 'customer_detail',
+            builder: (context, state) {
+              final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
+              return CustomerDetailPage(customerId: id);
             },
           ),
         ],
