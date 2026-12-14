@@ -228,7 +228,7 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
                 ),
               ),
               const SizedBox(height: 16),
-              if (state.isLoading)
+              if (state.isLoading && !state.hasLoaded)
                 const Card(
                   child: Padding(
                     padding: EdgeInsets.all(32),
@@ -244,7 +244,7 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
                     ),
                   ),
                 )
-              else if (state.error != null)
+              else if (state.error != null && state.items.isEmpty)
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(24),
@@ -275,7 +275,10 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
                     ),
                   ),
                 )
-              else if (state.items.isEmpty)
+              else if (state.hasLoaded &&
+                  !state.isLoading &&
+                  state.error == null &&
+                  state.items.isEmpty)
                 const Card(
                   child: Padding(
                     padding: EdgeInsets.all(32),
@@ -284,7 +287,41 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
                     ),
                   ),
                 )
-              else ...[
+              else if (state.items.isNotEmpty) ...[
+                if (state.isLoading) ...[
+                  const LinearProgressIndicator(),
+                  const SizedBox(height: 12),
+                ],
+                if (state.error != null) ...[
+                  Card(
+                    color: colorScheme.errorContainer,
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.error_outline_rounded,
+                            color: colorScheme.onErrorContainer,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              state.error!.message,
+                              style: TextStyle(
+                                color: colorScheme.onErrorContainer,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => controller.loadCustomers(),
+                            child: const Text('Coba Lagi'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 ...state.items.map(
                   (customer) => Padding(
                     padding: const EdgeInsets.only(bottom: 10),

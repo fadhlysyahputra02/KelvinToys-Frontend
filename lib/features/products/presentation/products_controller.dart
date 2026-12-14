@@ -75,15 +75,14 @@ class ProductsController extends Notifier<ProductsState> {
       _requestSequence++;
     });
 
-    // Watching auth state clears cached product list and invalidates in-flight
-    // requests whenever the user logs out or switches accounts.
-    final authState = ref.watch(authControllerProvider);
+    ref.watch(
+      authControllerProvider.select(
+        (s) => s is AuthAuthenticated ? (s.user.id, s.user.role) : null,
+      ),
+    );
     _searchDebounce?.cancel();
     _requestSequence++;
 
-    if (authState is! AuthAuthenticated) {
-      return const ProductsState();
-    }
     return const ProductsState();
   }
 

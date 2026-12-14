@@ -1,0 +1,345 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
+
+import '../../features/auth/presentation/auth_controller.dart';
+import '../config/app_config.dart';
+import '../network/api_client.dart';
+import '../network/api_failure.dart';
+
+enum ReverbConnectionState {
+  disabled,
+  disconnected,
+  connecting,
+  connected,
+  error,
+}
+
+class InventoryAvailabilityEvent {
+  const InventoryAvailabilityEvent({
+    required this.productId,
+    required this.inventoryRevision,
+    required this.reason,
+    this.serverTime,
+  });
+
+  final int productId;
+  final int inventoryRevision;
+  final String reason;
+  final DateTime? serverTime;
+
+  static InventoryAvailabilityEvent? tryFromPusherData(dynamic rawData) {
+    dynamic decoded = rawData;
+    if (rawData is String) {
+      try {
+        decoded = jsonDecode(rawData);
+      } catch (_) {
+        return null;
+      }
+    }
+    if (decoded is! Map<String, dynamic>) return null;
+    final productId = decoded['product_id'];
+    final rev = decoded['inventory_revision'];
+    final reason = decoded['reason'];
+    if (productId is! int || rev is! int) return null;
+    return InventoryAvailabilityEvent(
+      productId: productId,
+      inventoryRevision: rev,
+      reason: reason is String ? reason.trim() : 'unknown',
+      serverTime: decoded['server_time'] is String
+          ? DateTime.tryParse((decoded['server_time'] as String).trim())
+          : null,
+    );
+  }
+}
+
+abstract interface class ReverbClient {
+  static const String inventoryUpdatesChannel = 'private-inventory.updates';
+
+  static String productChannel(int productId) =>
+      'private-inventory.product.$productId';
+
+  ReverbConnectionState get currentState;
+  Stream<ReverbConnectionState> get connectionStateStream;
+  Stream<InventoryAvailabilityEvent> get availabilityEvents;
+
+  Future<void> connect();
+  Future<void> disconnect();
+  Future<void> subscribe(String channel);
+  Future<void> unsubscribe(String channel);
+  void dispose();
+}
+
+typedef WebSocketChannelFactory = WebSocketChannel Function(Uri uri);
+
+class WebSocketReverbClient implements ReverbClient {
+  WebSocketReverbClient({
+    required AppConfig config,
+    required ApiClient apiClient,
+    WebSocketChannelFactory? channelFactory,
+  }) : _config = config,
+       _apiClient = apiClient,
+       _channelFactory = channelFactory ?? WebSocketChannel.connect;
+
+  final AppConfig _config;
+  final ApiClient _apiClient;
+  final WebSocketChannelFactory _channelFactory;
+
+  final _stateController = StreamController<ReverbConnectionState>.broadcast();
+  final _eventsController =
+      StreamController<InventoryAvailabilityEvent>.broadcast();
+
+  ReverbConnectionState _state = ReverbConnectionState.disconnected;
+  WebSocketChannel? _channel;
+  StreamSubscription<dynamic>? _subscription;
+  Timer? _reconnectTimer;
+  String? _socketId;
+  bool _shouldStayConnected = false;
+  bool _disposed = false;
+  int _reconnectAttempt = 0;
+  final Set<String> _desiredChannels = <String>{
+    ReverbClient.inventoryUpdatesChannel,
+  };
+  final Set<String> _subscribedChannels = <String>{};
+
+  @override
+  ReverbConnectionState get currentState =>
+      _config.hasReverbConfig ? _state : ReverbConnectionState.disabled;
+
+  @override
+  Stream<ReverbConnectionState> get connectionStateStream =>
+      _stateController.stream;
+
+  @override
+  Stream<InventoryAvailabilityEvent> get availabilityEvents =>
+      _eventsController.stream;
+
+  void _setState(ReverbConnectionState next) {
+    if (_disposed || _state == next) return;
+    _state = next;
+    _stateController.add(next);
+  }
+
+  @override
+  Future<void> connect() async {
+    if (_disposed) return;
+    final wsUri = _config.reverbWebSocketUri;
+    if (wsUri == null) {
+      _setState(ReverbConnectionState.disabled);
+      return;
+    }
+    if (_state == ReverbConnectionState.connecting ||
+        _state == ReverbConnectionState.connected) {
+      return;
+    }
+
+    _shouldStayConnected = true;
+    _reconnectTimer?.cancel();
+    _setState(ReverbConnectionState.connecting);
+
+    try {
+      final channel = _channelFactory(wsUri);
+      _channel = channel;
+      _subscription = channel.stream.listen(
+        _handleMessage,
+        onError: (_) => _handleDisconnect(isError: true),
+        onDone: () => _handleDisconnect(isError: false),
+        cancelOnError: true,
+      );
+    } catch (_) {
+      _handleDisconnect(isError: true);
+    }
+  }
+
+  Future<void> _handleMessage(dynamic raw) async {
+    if (_disposed || raw is! String) return;
+    Map<String, dynamic> msg;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return;
+      msg = decoded;
+    } catch (_) {
+      return;
+    }
+
+    final eventName = msg['event'];
+    if (eventName == 'pusher:connection_established') {
+      dynamic data = msg['data'];
+      if (data is String) {
+        try {
+          data = jsonDecode(data);
+        } catch (_) {
+          data = null;
+        }
+      }
+      if (data is Map<String, dynamic> && data['socket_id'] is String) {
+        _socketId = data['socket_id'] as String;
+        _reconnectAttempt = 0;
+        _setState(ReverbConnectionState.connected);
+        for (final ch in _desiredChannels.toList()) {
+          await _authorizeAndSubscribe(ch);
+        }
+      }
+      return;
+    }
+
+    if (eventName == 'pusher:ping') {
+      _sendRaw(<String, dynamic>{'event': 'pusher:pong', 'data': const {}});
+      return;
+    }
+
+    if (eventName == 'inventory.availability_changed' ||
+        eventName == '.inventory.availability_changed') {
+      final parsed = InventoryAvailabilityEvent.tryFromPusherData(msg['data']);
+      if (parsed != null && !_disposed) {
+        _eventsController.add(parsed);
+      }
+    }
+  }
+
+  Future<void> _authorizeAndSubscribe(String channelName) async {
+    final socketId = _socketId;
+    if (_disposed ||
+        socketId == null ||
+        _subscribedChannels.contains(channelName)) {
+      return;
+    }
+    try {
+      final authResponse = await _apiClient.postRoot(
+        '/broadcasting/auth',
+        data: <String, dynamic>{
+          'socket_id': socketId,
+          'channel_name': channelName,
+        },
+      );
+      if (_disposed || _socketId != socketId) return;
+      if (authResponse is Map<String, dynamic> &&
+          authResponse['auth'] is String) {
+        _subscribedChannels.add(channelName);
+        _sendRaw(<String, dynamic>{
+          'event': 'pusher:subscribe',
+          'data': <String, dynamic>{
+            'channel': channelName,
+            'auth': authResponse['auth'],
+          },
+        });
+      }
+    } on ApiFailure catch (failure) {
+      if (failure is SessionReplacedFailure ||
+          failure is UnauthenticatedFailure ||
+          failure is AccountDisabledFailure) {
+        await disconnect();
+      }
+    } catch (_) {
+      // Leave unsubscribed; fallback polling remains active if needed.
+    }
+  }
+
+  @override
+  Future<void> subscribe(String channel) async {
+    _desiredChannels.add(channel);
+    if (_state == ReverbConnectionState.connected && _socketId != null) {
+      await _authorizeAndSubscribe(channel);
+    }
+  }
+
+  @override
+  Future<void> unsubscribe(String channel) async {
+    _desiredChannels.remove(channel);
+    if (_subscribedChannels.remove(channel) &&
+        _state == ReverbConnectionState.connected) {
+      _sendRaw(<String, dynamic>{
+        'event': 'pusher:unsubscribe',
+        'data': <String, dynamic>{'channel': channel},
+      });
+    }
+  }
+
+  void _sendRaw(Map<String, dynamic> payload) {
+    try {
+      _channel?.sink.add(jsonEncode(payload));
+    } catch (_) {
+      // Ignore send errors on closing socket.
+    }
+  }
+
+  void _handleDisconnect({required bool isError}) {
+    _subscription?.cancel();
+    _subscription = null;
+    _channel = null;
+    _socketId = null;
+    _subscribedChannels.clear();
+    if (_disposed) return;
+
+    _setState(
+      isError
+          ? ReverbConnectionState.error
+          : ReverbConnectionState.disconnected,
+    );
+
+    if (_shouldStayConnected) {
+      _reconnectAttempt++;
+      final seconds = (_reconnectAttempt <= 1)
+          ? 2
+          : (_reconnectAttempt == 2 ? 4 : (_reconnectAttempt == 3 ? 8 : 15));
+      _reconnectTimer?.cancel();
+      _reconnectTimer = Timer(Duration(seconds: seconds), () {
+        if (_shouldStayConnected && !_disposed) {
+          connect();
+        }
+      });
+    }
+  }
+
+  @override
+  Future<void> disconnect() async {
+    _shouldStayConnected = false;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _socketId = null;
+    _subscribedChannels.clear();
+    await _subscription?.cancel();
+    _subscription = null;
+    try {
+      await _channel?.sink.close();
+    } catch (_) {
+      // Ignore close errors.
+    }
+    _channel = null;
+    _setState(
+      _config.hasReverbConfig
+          ? ReverbConnectionState.disconnected
+          : ReverbConnectionState.disabled,
+    );
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _shouldStayConnected = false;
+    _reconnectTimer?.cancel();
+    _subscription?.cancel();
+    _channel?.sink.close();
+    _stateController.close();
+    _eventsController.close();
+  }
+}
+
+final reverbClientProvider = Provider<ReverbClient>((ref) {
+  final config = ref.watch(appConfigProvider);
+  final apiClient = ref.watch(apiClientProvider);
+  final client = WebSocketReverbClient(config: config, apiClient: apiClient);
+
+  ref.listen<AuthState>(authControllerProvider, (previous, next) {
+    if (next is AuthAuthenticated) {
+      client.connect();
+    } else {
+      client.disconnect();
+    }
+  }, fireImmediately: true);
+
+  ref.onDispose(client.dispose);
+  return client;
+});

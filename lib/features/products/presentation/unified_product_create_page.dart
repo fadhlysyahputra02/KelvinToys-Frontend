@@ -1,0 +1,763 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../core/network/api_failure.dart';
+import '../../../core/utils/decimal_price.dart';
+import '../../../core/utils/idempotency_key.dart';
+import '../../../core/widgets/responsive_center_container.dart';
+import '../../inventory/domain/stock_receipt.dart';
+import '../data/products_repository.dart';
+
+class UnifiedProductCreatePage extends ConsumerStatefulWidget {
+  const UnifiedProductCreatePage({super.key});
+
+  @override
+  ConsumerState<UnifiedProductCreatePage> createState() =>
+      _UnifiedProductCreatePageState();
+}
+
+class _UnifiedProductCreatePageState
+    extends ConsumerState<UnifiedProductCreatePage> {
+  final _formKey = GlobalKey<FormState>();
+
+  // Bagian A — Identitas
+  final _itemCodeController = TextEditingController();
+  final _nameController = TextEditingController();
+  final _piecesPerBoxController = TextEditingController();
+  bool _isActive = true;
+
+  // Bagian B — Harga
+  final _pricePieceController = TextEditingController();
+  final _priceBoxController = TextEditingController();
+  final _latestCostController = TextEditingController();
+
+  // Bagian C — Stok awal opsional
+  bool _includeInitialStock = false;
+  final _initialQtyController = TextEditingController(text: '1');
+  StockInputUnit _initialUnit = StockInputUnit.pcs;
+  final _initialNotesController = TextEditingController();
+
+  bool _isSubmitting = false;
+  String? _errorMessage;
+  bool _hasAmbiguousNetworkError = false;
+  Map<String, List<String>> _fieldErrors = const <String, List<String>>{};
+
+  // Acknowledgements reset whenever related fields change.
+  bool _ackSimilarName = false;
+  bool _ackZeroCost = false;
+  bool _ackBelowCost = false;
+
+  // Idempotency key preserved across retries/warnings for same business payload.
+  String? _activeIdempotencyKey;
+  String? _activePayloadSignature;
+
+  @override
+  void dispose() {
+    _itemCodeController.dispose();
+    _nameController.dispose();
+    _piecesPerBoxController.dispose();
+    _pricePieceController.dispose();
+    _priceBoxController.dispose();
+    _latestCostController.dispose();
+    _initialQtyController.dispose();
+    _initialNotesController.dispose();
+    super.dispose();
+  }
+
+  int? get _parsedPiecesPerBox =>
+      int.tryParse(_piecesPerBoxController.text.trim());
+
+  int? get _parsedInitialQty => int.tryParse(_initialQtyController.text.trim());
+
+  int? get _previewInitialTotalPieces {
+    if (!_includeInitialStock) return null;
+    final qty = _parsedInitialQty;
+    final perBox = _parsedPiecesPerBox;
+    if (qty == null || qty < 1) return null;
+    if (_initialUnit == StockInputUnit.pcs) return qty;
+    if (perBox == null || perBox < 1) return null;
+    return qty * perBox;
+  }
+
+  String _computePayloadSignature({
+    required String itemCode,
+    required String name,
+    required int piecesPerBox,
+    required String pricePiece,
+    required String priceBox,
+    required String? latestCost,
+    required InitialStockInput? initialStock,
+  }) {
+    final stockPart = initialStock == null
+        ? 'none'
+        : '${initialStock.inputQuantity}:${initialStock.inputUnit.apiValue}:'
+              '${initialStock.notes ?? ''}';
+    return '${itemCode.trim().toUpperCase()}|${name.trim()}|$piecesPerBox|'
+        '$pricePiece|$priceBox|$_isActive|${latestCost ?? 'null'}|$stockPart';
+  }
+
+  String _getOrCreateIdempotencyKey(String signature) {
+    if (_activeIdempotencyKey == null || _activePayloadSignature != signature) {
+      _activeIdempotencyKey = IdempotencyKey.generateUuidV4();
+      _activePayloadSignature = signature;
+    }
+    return _activeIdempotencyKey!;
+  }
+
+  void _onIdentityOrPriceChanged({
+    bool nameChanged = false,
+    bool priceOrBoxChanged = false,
+    bool costChanged = false,
+  }) {
+    setState(() {
+      _hasAmbiguousNetworkError = false;
+      if (nameChanged) _ackSimilarName = false;
+      if (costChanged) {
+        _ackZeroCost = false;
+        _ackBelowCost = false;
+      }
+      if (priceOrBoxChanged) {
+        _ackBelowCost = false;
+      }
+    });
+  }
+
+  Future<void> _submit() async {
+    if (_isSubmitting) return;
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+
+    final piecesPerBox = _parsedPiecesPerBox;
+    final pricePiece = DecimalPrice.normalizeInput(_pricePieceController.text);
+    final priceBox = DecimalPrice.normalizeInput(_priceBoxController.text);
+    final rawCost = _latestCostController.text.trim();
+    final latestCost = rawCost.isEmpty
+        ? null
+        : DecimalPrice.normalizeInput(rawCost);
+
+    if (piecesPerBox == null || pricePiece == null || priceBox == null) return;
+    if (rawCost.isNotEmpty && latestCost == null) return;
+
+    InitialStockInput? initialStock;
+    if (_includeInitialStock) {
+      final qty = _parsedInitialQty;
+      if (qty == null || latestCost == null) return;
+      initialStock = InitialStockInput(
+        inputQuantity: qty,
+        inputUnit: _initialUnit,
+        notes: _initialNotesController.text,
+      );
+    }
+
+    final signature = _computePayloadSignature(
+      itemCode: _itemCodeController.text,
+      name: _nameController.text,
+      piecesPerBox: piecesPerBox,
+      pricePiece: pricePiece,
+      priceBox: priceBox,
+      latestCost: latestCost,
+      initialStock: initialStock,
+    );
+    final idempotencyKey = _getOrCreateIdempotencyKey(signature);
+
+    setState(() {
+      _isSubmitting = true;
+      _errorMessage = null;
+      _hasAmbiguousNetworkError = false;
+      _fieldErrors = const <String, List<String>>{};
+    });
+
+    try {
+      final result = await ref
+          .read(productsRepositoryProvider)
+          .createUnifiedProduct(
+            idempotencyKey: idempotencyKey,
+            itemCode: _itemCodeController.text,
+            name: _nameController.text,
+            piecesPerBox: piecesPerBox,
+            sellingPricePiece: pricePiece,
+            sellingPriceBox: priceBox,
+            isActive: _isActive,
+            latestCostPiece: latestCost,
+            initialStock: initialStock,
+            acknowledgeSimilarName: _ackSimilarName,
+            acknowledgeZeroCost: _ackZeroCost,
+            acknowledgeBelowCost: _ackBelowCost,
+          );
+
+      if (!mounted) return;
+      _activeIdempotencyKey = null;
+      _activePayloadSignature = null;
+      _ackSimilarName = false;
+      _ackZeroCost = false;
+      _ackBelowCost = false;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            result.idempotentReplay
+                ? 'Barang ${result.product.itemCode} sudah tersimpan sebelumnya '
+                      '(idempotent replay).'
+                : 'Barang ${result.product.itemCode} berhasil disimpan.',
+          ),
+        ),
+      );
+      context.pop(true);
+    } on SimilarNameConfirmationFailure catch (failure) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      final proceed = await _showSimilarNameDialog(failure);
+      if (proceed == true && mounted) {
+        _ackSimilarName = true;
+        await _submit();
+      }
+    } on ZeroCostConfirmationFailure catch (failure) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      final proceed = await _showWarningDialog(
+        title: 'Konfirmasi Modal Nol',
+        body: Text(failure.message),
+      );
+      if (proceed == true && mounted) {
+        _ackZeroCost = true;
+        await _submit();
+      }
+    } on BelowCostConfirmationFailure catch (failure) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      final proceed = await _showBelowCostDialog(failure);
+      if (proceed == true && mounted) {
+        _ackBelowCost = true;
+        await _submit();
+      }
+    } on ValidationFailure catch (failure) {
+      if (!mounted) return;
+      setState(() {
+        _isSubmitting = false;
+        _errorMessage = failure.message;
+        _fieldErrors = failure.fieldErrors;
+      });
+    } on NetworkConnectionFailure catch (failure) {
+      if (!mounted) return;
+      setState(() {
+        _isSubmitting = false;
+        _errorMessage =
+            '${failure.message} Status penyimpanan di server belum dapat '
+            'dipastikan. Periksa daftar Barang & Stok sebelum membuat barang '
+            'baru, atau tekan Simpan Ulang untuk mencoba lagi dengan '
+            'idempotency key yang sama.';
+        _hasAmbiguousNetworkError = true;
+      });
+    } on IdempotencyResourceDeletedFailure catch (failure) {
+      if (!mounted) return;
+      _activeIdempotencyKey = null;
+      _activePayloadSignature = null;
+      setState(() {
+        _isSubmitting = false;
+        _errorMessage = failure.message;
+      });
+    } on ApiFailure catch (failure) {
+      if (!mounted) return;
+      setState(() {
+        _isSubmitting = false;
+        _errorMessage = failure.message;
+      });
+    } finally {
+      if (mounted && _isSubmitting) {
+        setState(() => _isSubmitting = false);
+      }
+    }
+  }
+
+  Future<bool?> _showSimilarNameDialog(SimilarNameConfirmationFailure failure) {
+    return showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Text('Nama Barang Mirip Ditemukan'),
+        content: SizedBox(
+          width: 440,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(failure.message),
+                const SizedBox(height: 12),
+                ...failure.candidates.map(
+                  (c) => ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(c.name),
+                    subtitle: Text(
+                      '${c.itemCode != null ? 'Kode: ${c.itemCode} • ' : ''}'
+                      '${c.isActive ? 'Aktif' : 'Nonaktif'}',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Kembali Periksa'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Tetap Simpan'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<bool?> _showWarningDialog({
+    required String title,
+    required Widget body,
+  }) {
+    return showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: SizedBox(
+          width: 440,
+          child: SingleChildScrollView(child: body),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Kembali Periksa'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Tetap Lanjut'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<bool?> _showBelowCostDialog(BelowCostConfirmationFailure failure) {
+    return _showWarningDialog(
+      title: 'Peringatan Harga Jual di Bawah Modal',
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(failure.message),
+          const SizedBox(height: 12),
+          ...failure.warnings.map(
+            (w) => Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${w.itemCode} — ${w.name}',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  if (w.pieceBelowCost)
+                    Text(
+                      'Harga Pcs (${DecimalPrice.formatIdr(w.sellingPricePiece)}) '
+                      '< Modal Pcs (${DecimalPrice.formatIdr(w.latestCostPiece)})',
+                    ),
+                  if (w.boxBelowCost)
+                    Text(
+                      'Harga Dus (${DecimalPrice.formatIdr(w.sellingPriceBox)}) '
+                      '< Modal Dus (${DecimalPrice.formatIdr(w.expectedBoxCost)})',
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final previewPcs = _previewInitialTotalPieces;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Tambah Barang')),
+      body: SafeArea(
+        child: ResponsiveCenterContainer(
+          maxWidth: 760,
+          child: Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_errorMessage != null) ...[
+                  Card(
+                    color: colorScheme.errorContainer,
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _errorMessage!,
+                            style: TextStyle(
+                              color: colorScheme.onErrorContainer,
+                            ),
+                          ),
+                          if (_hasAmbiguousNetworkError) ...[
+                            const SizedBox(height: 12),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                OutlinedButton(
+                                  onPressed: () => context.go('/products'),
+                                  child: const Text('Cek Barang & Stok'),
+                                ),
+                                FilledButton(
+                                  onPressed: _isSubmitting ? null : _submit,
+                                  child: const Text('Simpan Ulang'),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
+                // Bagian A — Identitas
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Bagian A — Identitas Barang',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        TextFormField(
+                          controller: _itemCodeController,
+                          enabled: !_isSubmitting,
+                          textCapitalization: TextCapitalization.characters,
+                          onChanged: (_) => _onIdentityOrPriceChanged(),
+                          decoration: InputDecoration(
+                            labelText: 'Kode Item',
+                            hintText: 'Contoh: KT-001',
+                            border: const OutlineInputBorder(),
+                            errorText: _fieldErrors['item_code']?.firstOrNull,
+                          ),
+                          validator: (value) {
+                            final trimmed = value?.trim() ?? '';
+                            if (trimmed.isEmpty) {
+                              return 'Kode item wajib diisi.';
+                            }
+                            if (trimmed.length > 64) {
+                              return 'Kode item maksimal 64 karakter.';
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          controller: _nameController,
+                          enabled: !_isSubmitting,
+                          onChanged: (_) =>
+                              _onIdentityOrPriceChanged(nameChanged: true),
+                          decoration: InputDecoration(
+                            labelText: 'Nama Barang',
+                            border: const OutlineInputBorder(),
+                            errorText: _fieldErrors['name']?.firstOrNull,
+                          ),
+                          validator: (value) {
+                            final trimmed = value?.trim() ?? '';
+                            if (trimmed.isEmpty) {
+                              return 'Nama barang wajib diisi.';
+                            }
+                            if (trimmed.length > 255) {
+                              return 'Nama barang maksimal 255 karakter.';
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          controller: _piecesPerBoxController,
+                          enabled: !_isSubmitting,
+                          keyboardType: TextInputType.number,
+                          onChanged: (_) => _onIdentityOrPriceChanged(
+                            priceOrBoxChanged: true,
+                          ),
+                          decoration: InputDecoration(
+                            labelText: 'Isi Pcs per Dus',
+                            hintText: 'Contoh: 12',
+                            border: const OutlineInputBorder(),
+                            errorText:
+                                _fieldErrors['pieces_per_box']?.firstOrNull,
+                          ),
+                          validator: (value) {
+                            final parsed = int.tryParse(value?.trim() ?? '');
+                            if (parsed == null || parsed < 1) {
+                              return 'Isi per dus harus bilangan bulat minimal 1.';
+                            }
+                            if (parsed > 1000000) {
+                              return 'Isi per dus maksimal 1.000.000.';
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 8),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Barang Aktif'),
+                          value: _isActive,
+                          onChanged: _isSubmitting
+                              ? null
+                              : (v) => setState(() => _isActive = v),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                // Bagian B — Harga
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Bagian B — Harga & Modal Acuan',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        TextFormField(
+                          controller: _pricePieceController,
+                          enabled: !_isSubmitting,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          onChanged: (_) => _onIdentityOrPriceChanged(
+                            priceOrBoxChanged: true,
+                          ),
+                          decoration: InputDecoration(
+                            labelText: 'Harga Jual per Pcs',
+                            prefixText: 'Rp ',
+                            helperText: 'Contoh: 45000 atau 45.000,50',
+                            border: const OutlineInputBorder(),
+                            errorText: _fieldErrors['selling_price_piece']
+                                ?.firstOrNull,
+                          ),
+                          validator: (value) {
+                            if (DecimalPrice.normalizeInput(value ?? '') ==
+                                null) {
+                              return 'Nominal harga pcs tidak valid.';
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          controller: _priceBoxController,
+                          enabled: !_isSubmitting,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          onChanged: (_) => _onIdentityOrPriceChanged(
+                            priceOrBoxChanged: true,
+                          ),
+                          decoration: InputDecoration(
+                            labelText: 'Harga Jual per Dus',
+                            prefixText: 'Rp ',
+                            helperText: 'Diatur terpisah per produk.',
+                            border: const OutlineInputBorder(),
+                            errorText:
+                                _fieldErrors['selling_price_box']?.firstOrNull,
+                          ),
+                          validator: (value) {
+                            if (DecimalPrice.normalizeInput(value ?? '') ==
+                                null) {
+                              return 'Nominal harga dus tidak valid.';
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          controller: _latestCostController,
+                          enabled: !_isSubmitting,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          onChanged: (_) =>
+                              _onIdentityOrPriceChanged(costChanged: true),
+                          decoration: InputDecoration(
+                            labelText: _includeInitialStock
+                                ? 'Modal Acuan per Pcs (Wajib untuk stok awal)'
+                                : 'Modal Acuan per Pcs (Opsional)',
+                            prefixText: 'Rp ',
+                            helperText:
+                                'Kosong berarti belum ditetapkan; nol bukan kosong.',
+                            border: const OutlineInputBorder(),
+                            errorText:
+                                _fieldErrors['latest_cost_piece']?.firstOrNull,
+                          ),
+                          validator: (value) {
+                            final trimmed = value?.trim() ?? '';
+                            if (trimmed.isEmpty) {
+                              if (_includeInitialStock) {
+                                return 'Modal acuan wajib diisi saat menambahkan stok awal.';
+                              }
+                              return null;
+                            }
+                            if (DecimalPrice.normalizeInput(trimmed) == null) {
+                              return 'Nominal modal tidak valid.';
+                            }
+                            return null;
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                // Bagian C — Stok awal opsional
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text(
+                            'Tambahkan stok awal',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          subtitle: const Text(
+                            'Opsional. Jika diaktifkan, modal acuan di atas '
+                            'juga dipakai sebagai modal penerimaan awal.',
+                          ),
+                          value: _includeInitialStock,
+                          onChanged: _isSubmitting
+                              ? null
+                              : (v) => setState(
+                                  () => _includeInitialStock = v ?? false,
+                                ),
+                        ),
+                        if (_includeInitialStock) ...[
+                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 12,
+                            runSpacing: 12,
+                            children: [
+                              SizedBox(
+                                width: 180,
+                                child: DropdownButtonFormField<StockInputUnit>(
+                                  initialValue: _initialUnit,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Satuan',
+                                    border: OutlineInputBorder(),
+                                  ),
+                                  items: StockInputUnit.values
+                                      .map(
+                                        (u) => DropdownMenuItem(
+                                          value: u,
+                                          child: Text(u.displayLabel),
+                                        ),
+                                      )
+                                      .toList(),
+                                  onChanged: _isSubmitting
+                                      ? null
+                                      : (v) {
+                                          if (v != null) {
+                                            setState(() => _initialUnit = v);
+                                          }
+                                        },
+                                ),
+                              ),
+                              SizedBox(
+                                width: 200,
+                                child: TextFormField(
+                                  controller: _initialQtyController,
+                                  enabled: !_isSubmitting,
+                                  keyboardType: TextInputType.number,
+                                  onChanged: (_) => setState(() {}),
+                                  decoration: InputDecoration(
+                                    labelText:
+                                        'Jumlah (${_initialUnit.displayLabel})',
+                                    border: const OutlineInputBorder(),
+                                    errorText:
+                                        _fieldErrors['initial_stock.input_quantity']
+                                            ?.firstOrNull,
+                                  ),
+                                  validator: (value) {
+                                    if (!_includeInitialStock) return null;
+                                    final parsed = int.tryParse(
+                                      value?.trim() ?? '',
+                                    );
+                                    if (parsed == null || parsed < 1) {
+                                      return 'Jumlah minimal 1.';
+                                    }
+                                    if (parsed > 1000000) {
+                                      return 'Jumlah maksimal 1.000.000.';
+                                    }
+                                    return null;
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          if (previewPcs != null)
+                            Text(
+                              'Preview total stok awal: $previewPcs pcs',
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _initialNotesController,
+                            enabled: !_isSubmitting,
+                            decoration: const InputDecoration(
+                              labelText: 'Catatan Stok Awal (Opsional)',
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                FilledButton(
+                  onPressed: _isSubmitting ? null : _submit,
+                  child: _isSubmitting
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Simpan Barang'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -114,6 +114,73 @@ class DecimalPrice {
     return '${parts[0]},${parts[1]}';
   }
 
+  /// Multiplies a canonical decimal string [unitCostPiece] by integer
+  /// [totalPieces] using exact integer `BigInt` arithmetic (no `double`)
+  /// and returns a canonical 2-decimal string (e.g. `"252000.00"`).
+  static String? multiplyByInt(String unitCostPiece, int totalPieces) {
+    if (totalPieces < 0) return null;
+    final normalized = parseBackendDecimal(unitCostPiece);
+    if (normalized == null) return null;
+
+    final parts = normalized.split('.');
+    final cents = BigInt.parse('${parts[0]}${parts[1]}');
+    final totalCents = cents * BigInt.from(totalPieces);
+    final padded = totalCents.toString().padLeft(3, '0');
+    final intPart = padded.substring(0, padded.length - 2);
+    final decPart = padded.substring(padded.length - 2);
+    return '$intPart.$decPart';
+  }
+
+  /// Subtracts [b] from [a] using exact integer `BigInt` arithmetic.
+  /// Returns `null` if either input is invalid or `a < b`.
+  static String? subtractDecimals(String a, String b) {
+    final na = parseBackendDecimal(a);
+    final nb = parseBackendDecimal(b);
+    if (na == null || nb == null) return null;
+    final pa = na.split('.');
+    final pb = nb.split('.');
+    final ca = BigInt.parse('${pa[0]}${pa[1]}');
+    final cb = BigInt.parse('${pb[0]}${pb[1]}');
+    if (ca < cb) return null;
+    final diff = ca - cb;
+    final padded = diff.toString().padLeft(3, '0');
+    final intPart = padded.substring(0, padded.length - 2);
+    final decPart = padded.substring(padded.length - 2);
+    return '$intPart.$decPart';
+  }
+
+  /// Compares two canonical decimal strings using exact integer `BigInt` arithmetic.
+  /// Returns `< 0` if `a < b`, `0` if equal, `> 0` if `a > b`.
+  static int compareDecimals(String a, String b) {
+    final na = parseBackendDecimal(a) ?? '0.00';
+    final nb = parseBackendDecimal(b) ?? '0.00';
+    final pa = na.split('.');
+    final pb = nb.split('.');
+    final ca = BigInt.parse('${pa[0]}${pa[1]}');
+    final cb = BigInt.parse('${pb[0]}${pb[1]}');
+    return ca.compareTo(cb);
+  }
+
+  static bool isZero(String canonicalDecimal) {
+    return parseBackendDecimal(canonicalDecimal) == '0.00';
+  }
+
+  /// Sums canonical decimal strings using exact integer `BigInt` arithmetic
+  /// (no `double`) and returns a canonical 2-decimal string.
+  static String sumDecimals(Iterable<String> canonicalDecimals) {
+    var totalCents = BigInt.zero;
+    for (final raw in canonicalDecimals) {
+      final normalized = parseBackendDecimal(raw);
+      if (normalized == null) continue;
+      final parts = normalized.split('.');
+      totalCents += BigInt.parse('${parts[0]}${parts[1]}');
+    }
+    final padded = totalCents.toString().padLeft(3, '0');
+    final intPart = padded.substring(0, padded.length - 2);
+    final decPart = padded.substring(padded.length - 2);
+    return '$intPart.$decPart';
+  }
+
   static String _stripLeadingZeros(String digits) {
     final stripped = digits.replaceFirst(RegExp(r'^0+'), '');
     return stripped.isEmpty ? '0' : stripped;

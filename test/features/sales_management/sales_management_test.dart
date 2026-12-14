@@ -153,6 +153,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        await tester.ensureVisible(find.text('Pengguna Sales'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Pengguna Sales'));
         await tester.pumpAndSettle();
 
@@ -229,6 +231,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      await tester.ensureVisible(find.text('Pengguna Sales'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Pengguna Sales'));
       await tester.pumpAndSettle();
 

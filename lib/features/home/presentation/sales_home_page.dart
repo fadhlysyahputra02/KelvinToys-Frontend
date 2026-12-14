@@ -112,17 +112,65 @@ class _SalesHomePageState extends ConsumerState<SalesHomePage> {
                     vertical: 12,
                   ),
                   leading: Icon(
+                    Icons.receipt_long_outlined,
+                    size: 32,
+                    color: colorScheme.primary,
+                  ),
+                  title: const Text(
+                    'Pesanan Saya',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text(
+                    'Lihat daftar pesanan draft, confirmed (booking), dan dibatalkan.',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.go('/orders'),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 12,
+                  ),
+                  leading: Icon(
+                    Icons.add_shopping_cart_outlined,
+                    size: 32,
+                    color: colorScheme.primary,
+                  ),
+                  title: const Text(
+                    'Buat Pesanan',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text(
+                    'Buat draft pesanan baru atau konfirmasi pesanan untuk booking stok.',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.push('/orders/new'),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 12,
+                  ),
+                  leading: Icon(
                     Icons.inventory_2_outlined,
                     size: 32,
                     color: colorScheme.primary,
                   ),
                   title: const Text(
-                    'Barang',
+                    'Barang & Stok',
                     style: TextStyle(fontWeight: FontWeight.w600),
                   ),
                   subtitle: const Text(
-                    'Lihat dan cari daftar barang aktif beserta harga jual '
-                    'pcs dan dus.',
+                    'Lihat dan cari barang aktif beserta stok layak jual, '
+                    'dibooking, tersedia, dan harga jual.',
                   ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => context.go('/products'),
@@ -152,6 +200,30 @@ class _SalesHomePageState extends ConsumerState<SalesHomePage> {
                   onTap: () => context.go('/customers'),
                 ),
               ),
+              const SizedBox(height: 12),
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 12,
+                  ),
+                  leading: Icon(
+                    Icons.point_of_sale_outlined,
+                    size: 32,
+                    color: colorScheme.primary,
+                  ),
+                  title: const Text(
+                    'Penjualan Saya',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text(
+                    'Lihat riwayat transaksi penjualan final milik Anda.',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.go('/transactions'),
+                ),
+              ),
               const SizedBox(height: 16),
               Card(
                 child: Padding(
@@ -165,24 +237,12 @@ class _SalesHomePageState extends ConsumerState<SalesHomePage> {
                       ),
                       const SizedBox(width: 12),
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Modul Penjualan Belum Tersedia',
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'Modul pemesanan dan pengecekan stok untuk sales '
-                              'akan ditambahkan pada tahap berikutnya.',
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
+                        child: Text(
+                          'Cetak invoice/PDF, retur/refund, dan laporan '
+                          'belum tersedia pada Tahap 5B.',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
                         ),
                       ),
                     ],

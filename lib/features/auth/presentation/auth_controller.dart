@@ -183,8 +183,20 @@ class AuthController extends Notifier<AuthState> {
     _isCheckingSession = true;
     try {
       final user = await ref.read(authRepositoryProvider).fetchMe();
-      if (state is AuthAuthenticated) {
-        state = AuthAuthenticated(user);
+      final current = state;
+      if (current is AuthAuthenticated) {
+        if (!user.isActive) {
+          _stopIdleTimer();
+          unawaited(ref.read(apiClientProvider).platformDelegate.clearToken());
+          _clearUserCaches();
+          state = const AuthUnauthenticated(
+            noticeMessage: 'Akun Anda telah dinonaktifkan oleh administrator.',
+          );
+          return;
+        }
+        if (current.user != user) {
+          state = AuthAuthenticated(user);
+        }
       }
     } on ApiFailure {
       // Auth invalidation events (401/SESSION_REPLACED/ACCOUNT_DISABLED) are

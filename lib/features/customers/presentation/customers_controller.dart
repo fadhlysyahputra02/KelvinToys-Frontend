@@ -14,6 +14,7 @@ class CustomersState {
     this.items = const <Customer>[],
     this.pagination,
     this.isLoading = false,
+    this.hasLoaded = false,
     this.isSubmitting = false,
     this.error,
     this.searchQuery = '',
@@ -25,6 +26,7 @@ class CustomersState {
   final List<Customer> items;
   final PaginationMeta? pagination;
   final bool isLoading;
+  final bool hasLoaded;
   final bool isSubmitting;
   final ApiFailure? error;
   final String searchQuery;
@@ -37,6 +39,7 @@ class CustomersState {
     PaginationMeta? pagination,
     bool clearPagination = false,
     bool? isLoading,
+    bool? hasLoaded,
     bool? isSubmitting,
     ApiFailure? error,
     bool clearError = false,
@@ -50,6 +53,7 @@ class CustomersState {
       items: items ?? this.items,
       pagination: clearPagination ? null : (pagination ?? this.pagination),
       isLoading: isLoading ?? this.isLoading,
+      hasLoaded: hasLoaded ?? this.hasLoaded,
       isSubmitting: isSubmitting ?? this.isSubmitting,
       error: clearError ? null : (error ?? this.error),
       searchQuery: searchQuery ?? this.searchQuery,
@@ -75,13 +79,14 @@ class CustomersController extends Notifier<CustomersState> {
       _requestSequence++;
     });
 
-    final authState = ref.watch(authControllerProvider);
+    // Only rebuild/reset when authenticated user identity or role changes.
+    ref.watch(
+      authControllerProvider.select(
+        (s) => s is AuthAuthenticated ? (s.user.id, s.user.role) : null,
+      ),
+    );
     _searchDebounce?.cancel();
     _requestSequence++;
-
-    if (authState is! AuthAuthenticated) {
-      return const CustomersState();
-    }
     return const CustomersState();
   }
 
@@ -108,10 +113,18 @@ class CustomersController extends Notifier<CustomersState> {
         : null;
     final nextPage = page ?? state.currentPage;
 
+    final queryChanged =
+        nextSearch != state.searchQuery ||
+        nextStatus != state.statusFilter ||
+        nextPage != state.currentPage;
+
     final requestId = ++_requestSequence;
     final requestedUserId = authState.user.id;
 
     state = state.copyWith(
+      items: queryChanged ? const <Customer>[] : state.items,
+      clearPagination: queryChanged,
+      hasLoaded: queryChanged ? false : state.hasLoaded,
       isLoading: true,
       clearError: true,
       currentPage: nextPage,
@@ -135,6 +148,7 @@ class CustomersController extends Notifier<CustomersState> {
 
       state = state.copyWith(
         isLoading: false,
+        hasLoaded: true,
         items: result.items,
         pagination: result.pagination,
         currentPage: result.pagination.currentPage,

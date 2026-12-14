@@ -112,17 +112,42 @@ class _AdminHomePageState extends ConsumerState<AdminHomePage> {
                     vertical: 12,
                   ),
                   leading: Icon(
+                    Icons.receipt_long_outlined,
+                    size: 32,
+                    color: colorScheme.primary,
+                  ),
+                  title: const Text(
+                    'Semua Pesanan',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text(
+                    'Periksa pesanan sales, booking stok, revisi, dan '
+                    'pembatalan pesanan.',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.go('/orders'),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 12,
+                  ),
+                  leading: Icon(
                     Icons.inventory_2_outlined,
                     size: 32,
                     color: colorScheme.primary,
                   ),
                   title: const Text(
-                    'Barang',
+                    'Barang & Stok',
                     style: TextStyle(fontWeight: FontWeight.w600),
                   ),
                   subtitle: const Text(
-                    'Kelola master barang: daftar, cari, tambah, ubah, dan '
-                    'status aktif.',
+                    'Kelola master barang, stok layak jual, booking, tidak layak '
+                    'jual, modal terbaru, restock, dan riwayat persediaan.',
                   ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => context.go('/products'),
@@ -178,6 +203,30 @@ class _AdminHomePageState extends ConsumerState<AdminHomePage> {
                   onTap: () => context.go('/admin/sales'),
                 ),
               ),
+              const SizedBox(height: 12),
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 12,
+                  ),
+                  leading: Icon(
+                    Icons.point_of_sale_outlined,
+                    size: 32,
+                    color: colorScheme.primary,
+                  ),
+                  title: const Text(
+                    'Riwayat Penjualan',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text(
+                    'Lihat transaksi penjualan final, diskon, dan pembayaran.',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.go('/transactions'),
+                ),
+              ),
               const SizedBox(height: 16),
               Card(
                 child: Padding(
@@ -192,8 +241,8 @@ class _AdminHomePageState extends ConsumerState<AdminHomePage> {
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          'Modul stok, modal, customer, pesanan, pembayaran, '
-                          'retur, dan laporan belum tersedia pada Tahap 3A.',
+                          'Cetak invoice/PDF, retur/refund, dan laporan laba '
+                          'belum tersedia pada Tahap 5B.',
                           style: theme.textTheme.bodyMedium?.copyWith(
                             color: colorScheme.onSurfaceVariant,
                           ),

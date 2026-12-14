@@ -119,4 +119,18 @@ class UserAccount {
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is UserAccount &&
+        other.id == id &&
+        other.name == name &&
+        other.username == username &&
+        other.role == role &&
+        other.isActive == isActive;
+  }
+
+  @override
+  int get hashCode => Object.hash(id, name, username, role, isActive);
 }

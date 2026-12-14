@@ -62,13 +62,11 @@ class SalesManagementState {
 class SalesManagementController extends Notifier<SalesManagementState> {
   @override
   SalesManagementState build() {
-    // Watching auth state ensures cached sales data is cleared whenever the
-    // authenticated user logs out or switches accounts.
-    final authState = ref.watch(authControllerProvider);
-    if (authState is! AuthAuthenticated ||
-        authState.user.role != UserRole.administrator) {
-      return const SalesManagementState();
-    }
+    ref.watch(
+      authControllerProvider.select(
+        (s) => s is AuthAuthenticated ? (s.user.id, s.user.role) : null,
+      ),
+    );
     return const SalesManagementState();
   }
 

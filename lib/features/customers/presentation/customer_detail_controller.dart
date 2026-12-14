@@ -30,7 +30,11 @@ class CustomerDetailController extends Notifier<CustomerDetailState> {
 
   @override
   CustomerDetailState build() {
-    ref.watch(authControllerProvider);
+    ref.watch(
+      authControllerProvider.select(
+        (s) => s is AuthAuthenticated ? (s.user.id, s.user.role) : null,
+      ),
+    );
     _requestSequence++;
     return const CustomerDetailLoading();
   }

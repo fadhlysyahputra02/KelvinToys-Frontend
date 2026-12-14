@@ -259,7 +259,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Kelvin Toys — Sales'), findsOneWidget);
-      expect(find.text('Modul Penjualan Belum Tersedia'), findsOneWidget);
+      expect(find.text('Pesanan Saya'), findsOneWidget);
+      expect(find.text('Buat Pesanan'), findsOneWidget);
 
       final element = tester.element(find.byType(KelvinToysApp));
       final container = ProviderScope.containerOf(element);

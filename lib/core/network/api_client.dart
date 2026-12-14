@@ -100,6 +100,35 @@ class ApiClient {
     );
   }
 
+  /// Performs a PUT request to [endpoint] relative to `API_BASE_URL`.
+  Future<dynamic> put(
+    String endpoint, {
+    Object? data,
+    bool notifyAuthFailure = true,
+  }) {
+    return _request(
+      method: 'PUT',
+      endpoint: endpoint,
+      data: data,
+      notifyAuthFailure: notifyAuthFailure,
+    );
+  }
+
+  /// Performs a POST request to a root-relative [endpoint] (e.g. `/broadcasting/auth`).
+  Future<dynamic> postRoot(
+    String endpoint, {
+    Object? data,
+    bool notifyAuthFailure = true,
+  }) {
+    return _request(
+      method: 'POST',
+      endpoint: endpoint,
+      data: data,
+      notifyAuthFailure: notifyAuthFailure,
+      resolveAgainstOrigin: true,
+    );
+  }
+
   /// Performs a PATCH request to [endpoint] relative to `API_BASE_URL`.
   Future<dynamic> patch(
     String endpoint, {
@@ -114,16 +143,33 @@ class ApiClient {
     );
   }
 
+  /// Performs a DELETE request to [endpoint] relative to `API_BASE_URL`.
+  Future<dynamic> delete(
+    String endpoint, {
+    Object? data,
+    bool notifyAuthFailure = true,
+  }) {
+    return _request(
+      method: 'DELETE',
+      endpoint: endpoint,
+      data: data,
+      notifyAuthFailure: notifyAuthFailure,
+    );
+  }
+
   Future<dynamic> _request({
     required String method,
     required String endpoint,
     Map<String, dynamic>? queryParameters,
     Object? data,
     required bool notifyAuthFailure,
+    bool resolveAgainstOrigin = false,
   }) async {
     _ensureValidConfig();
 
-    var targetUri = _config.resolveEndpoint(endpoint);
+    var targetUri = resolveAgainstOrigin
+        ? _config.resolveRootEndpoint(endpoint)
+        : _config.resolveEndpoint(endpoint);
     if (queryParameters != null && queryParameters.isNotEmpty) {
       final mergedQuery = <String, dynamic>{
         ...targetUri.queryParameters,
@@ -345,6 +391,244 @@ class ApiClient {
               ? rawEntity
               : null,
         );
+      case 'ZERO_COST_CONFIRMATION_REQUIRED':
+        final rawIds = details?['product_ids'];
+        final productIds = rawIds is List
+            ? rawIds.whereType<int>().toList()
+            : const <int>[];
+        return ZeroCostConfirmationFailure(
+          message:
+              serverMessage ??
+              'Harga modal nol memerlukan konfirmasi eksplisit.',
+          productIds: productIds,
+        );
+      case 'BELOW_COST_CONFIRMATION_REQUIRED':
+        return BelowCostConfirmationFailure(
+          message:
+              serverMessage ??
+              'Harga jual berada di bawah modal acuan terbaru. Konfirmasi '
+                  'untuk melanjutkan.',
+          warnings: _parseBelowCostWarnings(details),
+        );
+      case 'INITIAL_STOCK_NOT_ALLOWED':
+        return InitialStockNotAllowedFailure(
+          message:
+              serverMessage ??
+              'Stok awal hanya dapat diinput satu kali untuk produk yang '
+                  'belum memiliki histori persediaan.',
+        );
+      case 'PIECES_PER_BOX_CONFLICT':
+        return PiecesPerBoxConflictFailure(
+          message:
+              serverMessage ??
+              'Konfigurasi isi dus produk telah berubah sejak preview. '
+                  'Periksa ulang sebelum menyimpan.',
+          productId: details?['product_id'] is int
+              ? details!['product_id'] as int
+              : null,
+          itemCode: details?['item_code'] is String
+              ? details!['item_code'] as String
+              : null,
+          expectedPiecesPerBox: details?['expected_pieces_per_box'] is int
+              ? details!['expected_pieces_per_box'] as int
+              : null,
+          currentPiecesPerBox: details?['current_pieces_per_box'] is int
+              ? details!['current_pieces_per_box'] as int
+              : null,
+        );
+      case 'IDEMPOTENCY_CONFLICT':
+        return IdempotencyConflictFailure(
+          message:
+              serverMessage ??
+              'Idempotency key sudah digunakan dengan payload yang berbeda.',
+        );
+      case 'PRODUCT_DELETE_BLOCKED':
+        return ProductDeleteBlockedFailure(
+          message:
+              serverMessage ??
+              'Barang sudah memiliki stok atau riwayat penggunaan. Gunakan '
+                  'Nonaktifkan agar riwayat tetap tersimpan.',
+        );
+      case 'INSUFFICIENT_STOCK':
+        return InsufficientStockFailure(
+          message:
+              serverMessage ?? 'Saldo stok tidak mencukupi untuk operasi ini.',
+          stockBucket: details?['stock_bucket'] is String
+              ? details!['stock_bucket'] as String
+              : null,
+          available: details?['available'] is int
+              ? details!['available'] as int
+              : null,
+          requested: details?['requested'] is int
+              ? details!['requested'] as int
+              : null,
+        );
+      case 'STOCK_SNAPSHOT_CONFLICT':
+        return StockSnapshotConflictFailure(
+          message:
+              serverMessage ??
+              'Saldo atau versi barang telah berubah. Muat ulang saldo terbaru '
+                  'dan tinjau ulang hitungan fisik Anda.',
+          currentVersion: details?['current_version'] is int
+              ? details!['current_version'] as int
+              : null,
+          currentBucketBalance: details?['current_bucket_balance'] is int
+              ? details!['current_bucket_balance'] as int
+              : null,
+          currentSellableStock: details?['current_sellable_stock'] is int
+              ? details!['current_sellable_stock'] as int
+              : null,
+          currentUnsellableStock: details?['current_unsellable_stock'] is int
+              ? details!['current_unsellable_stock'] as int
+              : null,
+        );
+      case 'PRODUCT_INACTIVE':
+        return ProductInactiveFailure(
+          message:
+              serverMessage ??
+              'Barang nonaktif tidak dapat diproses untuk operasi stok ini.',
+        );
+      case 'PRODUCT_NOT_FOUND':
+        return ProductNotFoundFailure(
+          message:
+              serverMessage ?? 'Barang tidak ditemukan atau sudah dihapus.',
+        );
+      case 'CUSTOMER_REQUIRED':
+        return CustomerRequiredFailure(
+          message:
+              serverMessage ??
+              'Pilih customer langganan atau masukkan nama customer sebelum mengonfirmasi pesanan.',
+        );
+      case 'DUPLICATE_ORDER_PRODUCT':
+        return DuplicateOrderProductFailure(
+          message:
+              serverMessage ??
+              'Barang yang sama tidak boleh muncul lebih dari satu kali dalam satu pesanan.',
+        );
+      case 'ORDER_SNAPSHOT_CONFLICT':
+        final rawChanges = details?['changes'];
+        final changes = rawChanges is List
+            ? rawChanges.whereType<Map<String, dynamic>>().toList()
+            : const <Map<String, dynamic>>[];
+        return OrderSnapshotConflictFailure(
+          message:
+              serverMessage ??
+              'Harga jual atau isi dus barang telah berubah. Periksa perubahan sebelum melanjutkan.',
+          changes: changes,
+        );
+      case 'INSUFFICIENT_AVAILABLE_STOCK':
+        final rawItems = details?['items'];
+        final itemDetails = rawItems is List
+            ? rawItems.whereType<Map<String, dynamic>>().toList()
+            : const <Map<String, dynamic>>[];
+        final rawAcceptedOrder = details?['accepted_order'];
+        final rawAcceptedHold = details?['accepted_hold'];
+        final rawServerTime = details?['server_time'];
+        return InsufficientAvailableStockFailure(
+          message:
+              serverMessage ??
+              'Stok tersedia (setelah dikurangi booking/hold) tidak mencukupi.',
+          sellableStock: details?['sellable_stock'] is int
+              ? details!['sellable_stock'] as int
+              : null,
+          reservedStock: details?['reserved_stock'] is int
+              ? details!['reserved_stock'] as int
+              : null,
+          availableStock: details?['available_stock'] is int
+              ? details!['available_stock'] as int
+              : null,
+          requestedPieces: details?['requested_pieces'] is int
+              ? details!['requested_pieces'] as int
+              : null,
+          maxAvailablePieces: details?['max_available_pieces'] is int
+              ? details!['max_available_pieces'] as int
+              : null,
+          acceptedOrderJson: rawAcceptedOrder is Map<String, dynamic>
+              ? rawAcceptedOrder
+              : null,
+          acceptedHoldJson: rawAcceptedHold is Map<String, dynamic>
+              ? rawAcceptedHold
+              : null,
+          serverTime: rawServerTime is String
+              ? DateTime.tryParse(rawServerTime.trim())
+              : null,
+          itemDetails: itemDetails,
+        );
+      case 'HOLD_EXPIRED':
+        final rawExpiredIds = details?['expired_product_ids'];
+        final expiredIds = rawExpiredIds is List
+            ? rawExpiredIds.whereType<int>().toList()
+            : const <int>[];
+        final rawServerTime = details?['server_time'];
+        return HoldExpiredFailure(
+          message:
+              serverMessage ??
+              'Hold stok sementara telah kedaluwarsa. Ambil ulang hold sebelum melanjutkan.',
+          expiredProductIds: expiredIds,
+          serverTime: rawServerTime is String
+              ? DateTime.tryParse(rawServerTime.trim())
+              : null,
+        );
+      case 'HOLD_REVISION_CONFLICT':
+        return HoldRevisionConflictFailure(
+          message:
+              serverMessage ??
+              'Revisi hold telah berubah. Abaikan pelepasan hold lama.',
+        );
+      case 'FINALIZE_PREVIEW_STALE':
+        final rawPreview = details?['latest_preview'];
+        return FinalizePreviewStaleFailure(
+          message:
+              serverMessage ??
+              'Modal atau versi pesanan telah berubah sejak preview. Tinjau ulang preview terbaru.',
+          latestPreviewJson: rawPreview is Map<String, dynamic>
+              ? rawPreview
+              : null,
+        );
+      case 'INVALID_DISCOUNT':
+        return InvalidDiscountFailure(
+          message:
+              serverMessage ??
+              'Diskon baris harus antara Rp 0 dan subtotal kotor baris.',
+        );
+      case 'ZERO_PAYABLE_NOT_ALLOWED':
+        return ZeroPayableFailure(
+          message:
+              serverMessage ?? 'Total tagihan harus lebih besar dari Rp 0.',
+        );
+      case 'COST_NOT_SET':
+        return CostNotSetFailure(
+          message:
+              serverMessage ??
+              'Terdapat barang yang modalnya belum ditetapkan. Tetapkan modal terlebih dahulu.',
+        );
+      case 'INVALID_PAYMENT':
+        return InvalidPaymentFailure(
+          message: serverMessage ?? 'Nominal pembayaran tidak sesuai aturan.',
+        );
+      case 'INSUFFICIENT_PAYMENT':
+        return InsufficientPaymentFailure(
+          message: serverMessage ?? 'Uang tunai diterima kurang dari tagihan.',
+        );
+      case 'INVALID_ORDER_STATUS':
+        return InvalidOrderStatusFailure(
+          message:
+              serverMessage ??
+              'Status pesanan sudah berubah dan tidak dapat diproses dengan tindakan ini.',
+        );
+      case 'ADJUSTMENT_BELOW_RESERVED_STOCK':
+        return AdjustmentBelowReservedStockFailure(
+          message:
+              serverMessage ??
+              'Selesaikan atau revisi booking terkait terlebih dahulu.',
+        );
+      case 'IDEMPOTENCY_RESOURCE_DELETED':
+        return IdempotencyResourceDeletedFailure(
+          message:
+              serverMessage ??
+              'Barang dari hasil operasi sebelumnya telah dihapus. Gunakan '
+                  'idempotency_key baru untuk membuat barang baru.',
+        );
       case 'RATE_LIMITED':
         return RateLimitedFailure(
           message:
@@ -448,6 +732,55 @@ class ApiClient {
       }
     }
     return candidates;
+  }
+
+  List<BelowCostWarning> _parseBelowCostWarnings(
+    Map<String, dynamic>? details,
+  ) {
+    final rawWarnings = details?['warnings'];
+    if (rawWarnings is! List) return const <BelowCostWarning>[];
+
+    final warnings = <BelowCostWarning>[];
+    for (final item in rawWarnings) {
+      if (item is! Map<String, dynamic>) continue;
+      final productId = item['product_id'];
+      final itemCode = item['item_code'];
+      final name = item['name'];
+      final latestCostPiece = item['latest_cost_piece'];
+      final piecesPerBox = item['pieces_per_box'];
+      final expectedBoxCost = item['expected_box_cost'];
+      final sellingPricePiece = item['selling_price_piece'];
+      final sellingPriceBox = item['selling_price_box'];
+      final pieceBelowCost = item['piece_below_cost'];
+      final boxBelowCost = item['box_below_cost'];
+
+      if (productId is int &&
+          itemCode is String &&
+          name is String &&
+          latestCostPiece is String &&
+          piecesPerBox is int &&
+          expectedBoxCost is String &&
+          sellingPricePiece is String &&
+          sellingPriceBox is String &&
+          pieceBelowCost is bool &&
+          boxBelowCost is bool) {
+        warnings.add(
+          BelowCostWarning(
+            productId: productId,
+            itemCode: itemCode.trim(),
+            name: name.trim(),
+            latestCostPiece: latestCostPiece.trim(),
+            piecesPerBox: piecesPerBox,
+            expectedBoxCost: expectedBoxCost.trim(),
+            sellingPricePiece: sellingPricePiece.trim(),
+            sellingPriceBox: sellingPriceBox.trim(),
+            pieceBelowCost: pieceBelowCost,
+            boxBelowCost: boxBelowCost,
+          ),
+        );
+      }
+    }
+    return warnings;
   }
 }
 

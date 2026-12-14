@@ -2,6 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Environment key for the backend API base URL passed via `--dart-define`.
 const String apiBaseUrlEnvKey = 'API_BASE_URL';
+const String reverbAppKeyEnvKey = 'REVERB_APP_KEY';
+const String reverbHostEnvKey = 'REVERB_HOST';
+const String reverbPortEnvKey = 'REVERB_PORT';
+const String reverbSchemeEnvKey = 'REVERB_SCHEME';
 
 /// Application configuration loaded from compile-time `--dart-define` values.
 class AppConfig {
@@ -9,13 +13,24 @@ class AppConfig {
     required this.rawApiBaseUrl,
     required this.baseUri,
     required this.validationError,
+    this.reverbAppKey = '',
+    this.reverbHost = '',
+    this.reverbPort,
+    this.reverbScheme = '',
   });
 
-  /// Parses and validates [rawApiBaseUrl].
+  /// Parses and validates [rawApiBaseUrl] and optional public Reverb config.
   ///
-  /// Does not fall back to any default URL if [rawApiBaseUrl] is empty.
-  factory AppConfig.fromRaw(String rawApiBaseUrl) {
+  /// Does not fall back to any default API URL if [rawApiBaseUrl] is empty.
+  factory AppConfig.fromRaw(
+    String rawApiBaseUrl, {
+    String reverbAppKey = '',
+    String reverbHost = '',
+    String reverbPort = '',
+    String reverbScheme = '',
+  }) {
     final trimmed = rawApiBaseUrl.trim();
+    final parsedPort = int.tryParse(reverbPort.trim());
     if (trimmed.isEmpty) {
       return AppConfig._(
         rawApiBaseUrl: rawApiBaseUrl,
@@ -23,6 +38,10 @@ class AppConfig {
         validationError:
             'API_BASE_URL belum dikonfigurasi. Jalankan aplikasi dengan '
             '--dart-define=API_BASE_URL=<alamat-api>.',
+        reverbAppKey: reverbAppKey.trim(),
+        reverbHost: reverbHost.trim(),
+        reverbPort: parsedPort,
+        reverbScheme: reverbScheme.trim().toLowerCase(),
       );
     }
 
@@ -38,6 +57,10 @@ class AppConfig {
         validationError:
             'Format API_BASE_URL tidak valid ("$trimmed"). Gunakan URL lengkap '
             'dengan skema http:// atau https:// (contoh: http://localhost:8000/api/v1).',
+        reverbAppKey: reverbAppKey.trim(),
+        reverbHost: reverbHost.trim(),
+        reverbPort: parsedPort,
+        reverbScheme: reverbScheme.trim().toLowerCase(),
       );
     }
 
@@ -45,20 +68,63 @@ class AppConfig {
       rawApiBaseUrl: trimmed,
       baseUri: _normalizeBaseUri(parsed),
       validationError: null,
+      reverbAppKey: reverbAppKey.trim(),
+      reverbHost: reverbHost.trim(),
+      reverbPort: parsedPort,
+      reverbScheme: reverbScheme.trim().toLowerCase(),
     );
   }
 
-  /// Reads configuration from `--dart-define=API_BASE_URL=...`.
+  /// Reads configuration from `--dart-define` values.
   factory AppConfig.fromEnvironment() {
     const raw = String.fromEnvironment(apiBaseUrlEnvKey);
-    return AppConfig.fromRaw(raw);
+    const rKey = String.fromEnvironment(reverbAppKeyEnvKey);
+    const rHost = String.fromEnvironment(reverbHostEnvKey);
+    const rPort = String.fromEnvironment(reverbPortEnvKey);
+    const rScheme = String.fromEnvironment(reverbSchemeEnvKey);
+    return AppConfig.fromRaw(
+      raw,
+      reverbAppKey: rKey,
+      reverbHost: rHost,
+      reverbPort: rPort,
+      reverbScheme: rScheme,
+    );
   }
 
   final String rawApiBaseUrl;
   final Uri? baseUri;
   final String? validationError;
+  final String reverbAppKey;
+  final String reverbHost;
+  final int? reverbPort;
+  final String reverbScheme;
 
   bool get isValid => baseUri != null && validationError == null;
+  bool get hasReverbConfig => isValid && reverbAppKey.isNotEmpty;
+
+  /// Public WebSocket URI for Laravel Reverb (Pusher protocol).
+  /// Returns `null` when `REVERB_APP_KEY` is not configured.
+  Uri? get reverbWebSocketUri {
+    final base = baseUri;
+    if (base == null || reverbAppKey.isEmpty) return null;
+    final scheme = (reverbScheme == 'ws' || reverbScheme == 'wss')
+        ? reverbScheme
+        : (base.scheme == 'https' ? 'wss' : 'ws');
+    final host = reverbHost.isNotEmpty ? reverbHost : base.host;
+    final port = reverbPort ?? (scheme == 'wss' ? 443 : 8080);
+    return Uri(
+      scheme: scheme,
+      host: host,
+      port: port,
+      path: '/app/$reverbAppKey',
+      queryParameters: const <String, String>{
+        'protocol': '7',
+        'client': 'js',
+        'version': '8.4.0',
+        'flash': 'false',
+      },
+    );
+  }
 
   /// Returns true when [uri] matches the exact scheme, host, and port of
   /// [baseUri]. Used to ensure Bearer tokens are never sent to third-party

@@ -2,8 +2,8 @@
 
 Aplikasi frontend Flutter (Android dan Web) untuk **Kelvin Toys** — sistem kasir dan manajemen stok (~10.000 item) yang terhubung ke backend **Laravel REST API** pada repository terpisah. Frontend tidak terhubung langsung ke MySQL.
 
-> **Status saat ini: Tahap 3B (Fondasi, Autentikasi, Akun Sales, Master Barang, & Master Customer Langganan).**
-> Belum mencakup modul stok (qty), modal (HPP), peringatan harga di bawah modal, pesanan/booking, pembayaran, retur, laporan, retensi transaksi, atau printer.
+> **Status saat ini: Tahap 4A + UX Terpadu "Barang & Stok" (Fondasi, Autentikasi, Akun Sales, Master Customer, & Barang & Stok Terpadu).**
+> Belum mencakup modul booking/pesanan, barang rusak/penyesuaian stok, retur, laporan laba kotor, retensi transaksi, atau printer.
 
 ---
 

@@ -91,7 +91,10 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
     _fieldErrors = const <String, List<String>>{};
   }
 
-  Future<void> _submit({bool acknowledgeSimilarName = false}) async {
+  Future<void> _submit({
+    bool acknowledgeSimilarName = false,
+    bool acknowledgeBelowCost = false,
+  }) async {
     if (_isSubmitting) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
@@ -130,6 +133,7 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
           isActive: _isActive,
           version: currentVersion,
           acknowledgeSimilarName: acknowledgeSimilarName,
+          acknowledgeBelowCost: acknowledgeBelowCost,
         );
       } else {
         await repo.createProduct(
@@ -150,7 +154,21 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
       setState(() => _isSubmitting = false);
       final proceed = await _showSimilarNameDialog(failure);
       if (proceed == true && mounted) {
-        await _submit(acknowledgeSimilarName: true);
+        await _submit(
+          acknowledgeSimilarName: true,
+          acknowledgeBelowCost: acknowledgeBelowCost,
+        );
+      }
+      return;
+    } on BelowCostConfirmationFailure catch (failure) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      final proceed = await _showBelowCostDialog(failure);
+      if (proceed == true && mounted) {
+        await _submit(
+          acknowledgeSimilarName: acknowledgeSimilarName,
+          acknowledgeBelowCost: true,
+        );
       }
       return;
     } on VersionConflictFailure catch (failure) {
@@ -211,6 +229,63 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
             child: const Text('Tetap Simpan'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<bool?> _showBelowCostDialog(BelowCostConfirmationFailure failure) {
+    return showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Text('Peringatan Harga di Bawah Modal'),
+        content: SizedBox(
+          width: 460,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(failure.message),
+                const SizedBox(height: 12),
+                ...failure.warnings.map(
+                  (w) => Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${w.itemCode} — ${w.name}',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        if (w.pieceBelowCost)
+                          Text(
+                            'Harga Pcs (${DecimalPrice.formatIdr(w.sellingPricePiece)}) '
+                            '< Modal Pcs (${DecimalPrice.formatIdr(w.latestCostPiece)})',
+                          ),
+                        if (w.boxBelowCost)
+                          Text(
+                            'Harga Dus (${DecimalPrice.formatIdr(w.sellingPriceBox)}) '
+                            '< Modal Dus (${DecimalPrice.formatIdr(w.expectedBoxCost)})',
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Kembali Periksa'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Tetap Lanjut'),
           ),
         ],
       ),

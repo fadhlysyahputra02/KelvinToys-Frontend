@@ -1,0 +1,876 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../core/network/api_failure.dart';
+import '../../../core/utils/decimal_price.dart';
+import '../../../core/utils/idempotency_key.dart';
+import '../../../core/widgets/responsive_center_container.dart';
+import '../data/inventory_repository.dart';
+import '../domain/inventory_product.dart';
+import '../domain/stock_receipt.dart';
+
+class _ReceiptRowDraft {
+  _ReceiptRowDraft()
+    : quantityController = TextEditingController(text: '1'),
+      costController = TextEditingController();
+
+  InventoryProduct? product;
+  StockInputUnit unit = StockInputUnit.pcs;
+  final TextEditingController quantityController;
+  final TextEditingController costController;
+  bool setAsLatestCost = false;
+
+  int? get parsedQuantity {
+    final q = int.tryParse(quantityController.text.trim());
+    if (q == null || q < 1 || q > 1000000) return null;
+    return q;
+  }
+
+  int? get previewTotalPieces {
+    final q = parsedQuantity;
+    final p = product;
+    if (q == null || p == null) return null;
+    return unit == StockInputUnit.box ? q * p.piecesPerBox : q;
+  }
+
+  String? get normalizedCost =>
+      DecimalPrice.normalizeInput(costController.text);
+
+  String? get previewLineTotal {
+    final totalPcs = previewTotalPieces;
+    final cost = normalizedCost;
+    if (totalPcs == null || cost == null) return null;
+    return DecimalPrice.multiplyByInt(cost, totalPcs);
+  }
+
+  bool get effectiveSetLatestCost {
+    final p = product;
+    if (p != null && p.latestCostPiece == null) return true;
+    return setAsLatestCost;
+  }
+
+  void dispose() {
+    quantityController.dispose();
+    costController.dispose();
+  }
+}
+
+class StockReceiptFormPage extends ConsumerStatefulWidget {
+  const StockReceiptFormPage({required this.type, super.key});
+
+  final StockReceiptType type;
+
+  @override
+  ConsumerState<StockReceiptFormPage> createState() =>
+      _StockReceiptFormPageState();
+}
+
+class _StockReceiptFormPageState extends ConsumerState<StockReceiptFormPage> {
+  final _formKey = GlobalKey<FormState>();
+  final _notesController = TextEditingController();
+  final List<_ReceiptRowDraft> _rows = <_ReceiptRowDraft>[_ReceiptRowDraft()];
+
+  bool _isSubmitting = false;
+  String? _errorMessage;
+  bool _hasAmbiguousNetworkError = false;
+
+  // Idempotency state: key is preserved across retries & warning
+  // acknowledgements for the same business payload, and rotated when payload
+  // changes.
+  String? _activeIdempotencyKey;
+  String? _activePayloadSignature;
+
+  @override
+  void dispose() {
+    _notesController.dispose();
+    for (final row in _rows) {
+      row.dispose();
+    }
+    super.dispose();
+  }
+
+  String _computePayloadSignature(List<StockReceiptItemInput> items) {
+    final notes = _notesController.text.trim();
+    final itemParts = items
+        .map(
+          (i) =>
+              '${i.productId}:${i.inputQuantity}:${i.inputUnit.apiValue}:'
+              '${i.expectedPiecesPerBox}:${i.unitCostPiece}:${i.setAsLatestCost}',
+        )
+        .join('|');
+    return '${widget.type.apiValue}|$notes|$itemParts';
+  }
+
+  String _getOrCreateIdempotencyKey(List<StockReceiptItemInput> items) {
+    final signature = _computePayloadSignature(items);
+    if (_activeIdempotencyKey == null || _activePayloadSignature != signature) {
+      _activeIdempotencyKey = IdempotencyKey.generateUuidV4();
+      _activePayloadSignature = signature;
+    }
+    return _activeIdempotencyKey!;
+  }
+
+  Future<void> _pickProductForRow(int index) async {
+    final selected = await showDialog<InventoryProduct>(
+      context: context,
+      builder: (context) => _ProductLookupDialog(
+        repository: ref.read(inventoryRepositoryProvider),
+        initialStockOnly: widget.type == StockReceiptType.initialStock,
+      ),
+    );
+    if (selected == null || !mounted) return;
+    setState(() {
+      _rows[index].product = selected;
+      if (selected.latestCostPiece == null) {
+        _rows[index].setAsLatestCost = true;
+      }
+      _errorMessage = null;
+      _hasAmbiguousNetworkError = false;
+    });
+  }
+
+  void _addRow() {
+    if (_rows.length >= 100) return;
+    setState(() {
+      _rows.add(_ReceiptRowDraft());
+      _hasAmbiguousNetworkError = false;
+    });
+  }
+
+  void _removeRow(int index) {
+    if (_rows.length <= 1) return;
+    setState(() {
+      final removed = _rows.removeAt(index);
+      removed.dispose();
+      _hasAmbiguousNetworkError = false;
+    });
+  }
+
+  Future<void> _onSubmitPressed() async {
+    if (_isSubmitting) return;
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+
+    for (var i = 0; i < _rows.length; i++) {
+      if (_rows[i].product == null) {
+        setState(() {
+          _errorMessage = 'Baris ${i + 1}: pilih barang terlebih dahulu.';
+        });
+        return;
+      }
+    }
+
+    if (widget.type == StockReceiptType.initialStock) {
+      final seenIds = <int>{};
+      for (final row in _rows) {
+        final id = row.product!.id;
+        if (!seenIds.add(id)) {
+          setState(() {
+            _errorMessage =
+                'Produk yang sama (${row.product!.itemCode}) tidak boleh muncul '
+                'lebih dari satu kali pada dokumen Stok Awal.';
+          });
+          return;
+        }
+      }
+    }
+
+    final confirmed = await _showFinalConfirmationDialog();
+    if (confirmed != true || !mounted) return;
+
+    await _executeSubmit();
+  }
+
+  Future<bool?> _showFinalConfirmationDialog() {
+    return showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: Text('Konfirmasi ${widget.type.displayLabel}'),
+        content: SizedBox(
+          width: 480,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Periksa ringkasan sebelum memposting (dokumen tidak dapat '
+                  'diubah atau dihapus setelah disimpan):',
+                ),
+                const SizedBox(height: 12),
+                ..._rows.map((row) {
+                  final p = row.product!;
+                  final totalPcs = row.previewTotalPieces ?? 0;
+                  final cost = row.normalizedCost ?? '0.00';
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${p.itemCode} — ${p.name}',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        Text('Jumlah: $totalPcs pcs'),
+                        Text(
+                          'Modal penerimaan per pcs: '
+                          '${DecimalPrice.formatIdr(cost)}',
+                        ),
+                        Text(
+                          row.effectiveSetLatestCost
+                              ? 'Modal terbaru: Ya (akan diperbarui)'
+                              : 'Modal terbaru: Tidak berubah',
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Kembali Periksa'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Posting Dokumen'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _executeSubmit({
+    bool acknowledgeZeroCost = false,
+    bool acknowledgeBelowCost = false,
+  }) async {
+    if (_isSubmitting) return;
+
+    final items = _rows.map((row) {
+      final p = row.product!;
+      return StockReceiptItemInput(
+        productId: p.id,
+        inputQuantity: row.parsedQuantity!,
+        inputUnit: row.unit,
+        expectedPiecesPerBox: row.unit == StockInputUnit.box
+            ? p.piecesPerBox
+            : null,
+        unitCostPiece: row.normalizedCost!,
+        setAsLatestCost: row.setAsLatestCost,
+      );
+    }).toList();
+
+    final idempotencyKey = _getOrCreateIdempotencyKey(items);
+
+    setState(() {
+      _isSubmitting = true;
+      _errorMessage = null;
+      _hasAmbiguousNetworkError = false;
+    });
+
+    try {
+      final repo = ref.read(inventoryRepositoryProvider);
+      final result = widget.type == StockReceiptType.initialStock
+          ? await repo.submitInitialStock(
+              idempotencyKey: idempotencyKey,
+              items: items,
+              notes: _notesController.text,
+              acknowledgeZeroCost: acknowledgeZeroCost,
+              acknowledgeBelowCost: acknowledgeBelowCost,
+            )
+          : await repo.submitRestock(
+              idempotencyKey: idempotencyKey,
+              items: items,
+              notes: _notesController.text,
+              acknowledgeZeroCost: acknowledgeZeroCost,
+              acknowledgeBelowCost: acknowledgeBelowCost,
+            );
+
+      if (!mounted) return;
+      _activeIdempotencyKey = null;
+      _activePayloadSignature = null;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            result.idempotentReplay
+                ? 'Dokumen ${result.receipt.receiptNumber} sudah tercatat '
+                      'sebelumnya (idempotent replay).'
+                : 'Dokumen ${result.receipt.receiptNumber} berhasil diposting.',
+          ),
+        ),
+      );
+      context.pop(true);
+    } on ZeroCostConfirmationFailure catch (failure) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      final proceed = await _showWarningDialog(
+        title: 'Konfirmasi Modal Nol',
+        body: Text(failure.message),
+      );
+      if (proceed == true && mounted) {
+        await _executeSubmit(
+          acknowledgeZeroCost: true,
+          acknowledgeBelowCost: acknowledgeBelowCost,
+        );
+      }
+    } on BelowCostConfirmationFailure catch (failure) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      final proceed = await _showWarningDialog(
+        title: 'Peringatan Harga Jual di Bawah Modal',
+        body: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(failure.message),
+            const SizedBox(height: 12),
+            ...failure.warnings.map(
+              (w) => Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${w.itemCode} — ${w.name}',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    if (w.pieceBelowCost)
+                      Text(
+                        'Harga Pcs (${DecimalPrice.formatIdr(w.sellingPricePiece)}) '
+                        '< Modal Pcs (${DecimalPrice.formatIdr(w.latestCostPiece)})',
+                      ),
+                    if (w.boxBelowCost)
+                      Text(
+                        'Harga Dus (${DecimalPrice.formatIdr(w.sellingPriceBox)}) '
+                        '< Modal Dus (${DecimalPrice.formatIdr(w.expectedBoxCost)})',
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+      if (proceed == true && mounted) {
+        await _executeSubmit(
+          acknowledgeZeroCost: acknowledgeZeroCost,
+          acknowledgeBelowCost: true,
+        );
+      }
+    } on PiecesPerBoxConflictFailure catch (failure) {
+      if (!mounted) return;
+      setState(() {
+        _isSubmitting = false;
+        _errorMessage = failure.message;
+      });
+      await _refreshConflictedProduct(failure.productId);
+    } on NetworkConnectionFailure catch (failure) {
+      if (!mounted) return;
+      setState(() {
+        _isSubmitting = false;
+        _errorMessage =
+            '${failure.message} Status penyimpanan di server belum dapat '
+            'dipastikan. Periksa daftar Dokumen Penerimaan sebelum memulai '
+            'operasi baru, atau tekan Simpan Ulang untuk mencoba lagi dengan '
+            'idempotency key yang sama.';
+        _hasAmbiguousNetworkError = true;
+      });
+    } on ApiFailure catch (failure) {
+      if (!mounted) return;
+      setState(() {
+        _isSubmitting = false;
+        _errorMessage = failure.message;
+      });
+    } finally {
+      if (mounted && _isSubmitting) {
+        setState(() => _isSubmitting = false);
+      }
+    }
+  }
+
+  Future<void> _refreshConflictedProduct(int? productId) async {
+    if (productId == null) return;
+    try {
+      final latest = await ref
+          .read(inventoryRepositoryProvider)
+          .fetchInventoryProductDetail(productId);
+      if (!mounted) return;
+      setState(() {
+        for (final row in _rows) {
+          if (row.product?.id == productId) {
+            row.product = latest;
+          }
+        }
+      });
+    } catch (_) {
+      // Keep error message visible so admin can reload manually.
+    }
+  }
+
+  Future<bool?> _showWarningDialog({
+    required String title,
+    required Widget body,
+  }) {
+    return showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: SizedBox(
+          width: 460,
+          child: SingleChildScrollView(child: body),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Kembali Periksa'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Tetap Lanjut'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return Scaffold(
+      appBar: AppBar(title: Text('Input ${widget.type.displayLabel}')),
+      body: SafeArea(
+        child: ResponsiveCenterContainer(
+          maxWidth: 880,
+          child: Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_errorMessage != null) ...[
+                  Card(
+                    color: colorScheme.errorContainer,
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _errorMessage!,
+                            style: TextStyle(
+                              color: colorScheme.onErrorContainer,
+                            ),
+                          ),
+                          if (_hasAmbiguousNetworkError) ...[
+                            const SizedBox(height: 12),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                OutlinedButton.icon(
+                                  onPressed: () =>
+                                      context.push('/admin/inventory/receipts'),
+                                  icon: const Icon(Icons.receipt_long_outlined),
+                                  label: const Text('Cek Dokumen Penerimaan'),
+                                ),
+                                FilledButton.icon(
+                                  onPressed: _isSubmitting
+                                      ? null
+                                      : () => _executeSubmit(),
+                                  icon: const Icon(Icons.refresh),
+                                  label: const Text('Simpan Ulang'),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: TextFormField(
+                      controller: _notesController,
+                      enabled: !_isSubmitting,
+                      maxLines: 2,
+                      decoration: const InputDecoration(
+                        labelText: 'Catatan Dokumen (Opsional)',
+                        hintText: 'Contoh: Restock mingguan mainan edukasi',
+                        border: OutlineInputBorder(),
+                      ),
+                      validator: (value) {
+                        if ((value?.trim().length ?? 0) > 500) {
+                          return 'Catatan maksimal 500 karakter.';
+                        }
+                        return null;
+                      },
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                ...List<Widget>.generate(_rows.length, (index) {
+                  final row = _rows[index];
+                  final product = row.product;
+                  final totalPcs = row.previewTotalPieces;
+                  final lineTotal = row.previewLineTotal;
+
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  'Baris #${index + 1}',
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                if (_rows.length > 1)
+                                  IconButton(
+                                    tooltip: 'Hapus Baris',
+                                    onPressed: _isSubmitting
+                                        ? null
+                                        : () => _removeRow(index),
+                                    icon: const Icon(Icons.close),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            OutlinedButton.icon(
+                              onPressed: _isSubmitting
+                                  ? null
+                                  : () => _pickProductForRow(index),
+                              icon: const Icon(Icons.search),
+                              label: Text(
+                                product == null
+                                    ? 'Pilih Barang (Cari Server-Side)'
+                                    : '${product.itemCode} — ${product.name}',
+                              ),
+                            ),
+                            if (product != null) ...[
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 16,
+                                runSpacing: 4,
+                                children: [
+                                  Text(
+                                    'Isi dus master: ${product.piecesPerBox} pcs/dus',
+                                  ),
+                                  Text(
+                                    'Stok layak jual: ${product.sellableStock} pcs',
+                                  ),
+                                  Text(
+                                    'Modal terbaru: ${product.formattedLatestCost}',
+                                  ),
+                                ],
+                              ),
+                            ],
+                            const SizedBox(height: 12),
+                            Wrap(
+                              spacing: 12,
+                              runSpacing: 12,
+                              children: [
+                                SizedBox(
+                                  width: 180,
+                                  child:
+                                      DropdownButtonFormField<StockInputUnit>(
+                                        initialValue: row.unit,
+                                        decoration: const InputDecoration(
+                                          labelText: 'Satuan Input',
+                                          border: OutlineInputBorder(),
+                                        ),
+                                        items: StockInputUnit.values
+                                            .map(
+                                              (u) => DropdownMenuItem(
+                                                value: u,
+                                                child: Text(u.displayLabel),
+                                              ),
+                                            )
+                                            .toList(),
+                                        onChanged: _isSubmitting
+                                            ? null
+                                            : (value) {
+                                                if (value != null) {
+                                                  setState(
+                                                    () => row.unit = value,
+                                                  );
+                                                }
+                                              },
+                                      ),
+                                ),
+                                SizedBox(
+                                  width: 180,
+                                  child: TextFormField(
+                                    controller: row.quantityController,
+                                    enabled: !_isSubmitting,
+                                    keyboardType: TextInputType.number,
+                                    onChanged: (_) => setState(() {}),
+                                    decoration: InputDecoration(
+                                      labelText:
+                                          'Jumlah (${row.unit.displayLabel})',
+                                      border: const OutlineInputBorder(),
+                                    ),
+                                    validator: (value) {
+                                      final parsed = int.tryParse(
+                                        value?.trim() ?? '',
+                                      );
+                                      if (parsed == null || parsed < 1) {
+                                        return 'Minimal 1.';
+                                      }
+                                      if (parsed > 1000000) {
+                                        return 'Maks 1.000.000.';
+                                      }
+                                      return null;
+                                    },
+                                  ),
+                                ),
+                                SizedBox(
+                                  width: 240,
+                                  child: TextFormField(
+                                    controller: row.costController,
+                                    enabled: !_isSubmitting,
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                          decimal: true,
+                                        ),
+                                    onChanged: (_) => setState(() {}),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Modal penerimaan per pcs',
+                                      prefixText: 'Rp ',
+                                      border: OutlineInputBorder(),
+                                    ),
+                                    validator: (value) {
+                                      if (DecimalPrice.normalizeInput(
+                                            value ?? '',
+                                          ) ==
+                                          null) {
+                                        return 'Nominal modal tidak valid.';
+                                      }
+                                      return null;
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            if (totalPcs != null)
+                              Text(
+                                'Preview konversi: $totalPcs pcs'
+                                '${lineTotal != null ? ' • Nilai penerimaan: ${DecimalPrice.formatIdr(lineTotal)}' : ''}',
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            const SizedBox(height: 6),
+                            SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text(
+                                'Jadikan modal ini sebagai modal terbaru',
+                              ),
+                              subtitle:
+                                  product != null &&
+                                      product.latestCostPiece == null
+                                  ? const Text(
+                                      'Modal acuan belum ditetapkan; penerimaan '
+                                      'pertama otomatis menetapkannya sebagai '
+                                      'modal terbaru.',
+                                    )
+                                  : null,
+                              value: row.effectiveSetLatestCost,
+                              onChanged:
+                                  _isSubmitting ||
+                                      (product != null &&
+                                          product.latestCostPiece == null)
+                                  ? null
+                                  : (value) => setState(
+                                      () => row.setAsLatestCost = value,
+                                    ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  alignment: WrapAlignment.spaceBetween,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: _isSubmitting || _rows.length >= 100
+                          ? null
+                          : _addRow,
+                      icon: const Icon(Icons.add),
+                      label: const Text('Tambah Baris Barang'),
+                    ),
+                    FilledButton.icon(
+                      onPressed: _isSubmitting ? null : _onSubmitPressed,
+                      icon: _isSubmitting
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.check),
+                      label: Text(
+                        _isSubmitting
+                            ? 'Menyimpan...'
+                            : 'Simpan ${widget.type.displayLabel}',
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ProductLookupDialog extends StatefulWidget {
+  const _ProductLookupDialog({
+    required this.repository,
+    required this.initialStockOnly,
+  });
+
+  final InventoryRepository repository;
+  final bool initialStockOnly;
+
+  @override
+  State<_ProductLookupDialog> createState() => _ProductLookupDialogState();
+}
+
+class _ProductLookupDialogState extends State<_ProductLookupDialog> {
+  final _searchController = TextEditingController();
+  Timer? _debounce;
+  bool _isLoading = true;
+  ApiFailure? _error;
+  List<InventoryProduct> _items = const <InventoryProduct>[];
+  int _seq = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _search('');
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _onChanged(String query) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 400), () {
+      _search(query);
+    });
+  }
+
+  Future<void> _search(String query) async {
+    final requestId = ++_seq;
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+    try {
+      final result = await widget.repository.fetchInventoryProducts(
+        page: 1,
+        perPage: 25,
+        search: query,
+      );
+      if (!mounted || requestId != _seq) return;
+      final filtered = widget.initialStockOnly
+          ? result.items.where((p) => p.hasStockHistory != true).toList()
+          : result.items;
+      setState(() {
+        _isLoading = false;
+        _items = filtered;
+      });
+    } on ApiFailure catch (failure) {
+      if (!mounted || requestId != _seq) return;
+      setState(() {
+        _isLoading = false;
+        _error = failure;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Pilih Barang'),
+      content: SizedBox(
+        width: 480,
+        height: 420,
+        child: Column(
+          children: [
+            TextField(
+              controller: _searchController,
+              onChanged: _onChanged,
+              decoration: const InputDecoration(
+                hintText: 'Cari kode atau nama barang...',
+                prefixIcon: Icon(Icons.search),
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: _isLoading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _error != null
+                  ? Center(child: Text(_error!.message))
+                  : _items.isEmpty
+                  ? const Center(child: Text('Tidak ada barang yang cocok.'))
+                  : ListView.separated(
+                      itemCount: _items.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      itemBuilder: (context, index) {
+                        final p = _items[index];
+                        return ListTile(
+                          title: Text('${p.itemCode} — ${p.name}'),
+                          subtitle: Text(
+                            'Stok: ${p.sellableStock} pcs • '
+                            'Isi dus: ${p.piecesPerBox} pcs • '
+                            'Modal: ${p.formattedLatestCost}',
+                          ),
+                          onTap: () => Navigator.of(context).pop(p),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Tutup'),
+        ),
+      ],
+    );
+  }
+}
