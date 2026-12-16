@@ -909,11 +909,12 @@ void main() {
         );
 
         // Pick master customer
-        await tester.tap(find.text('Pilih Customer'));
+        await tester.tap(find.text('Pilih Pelanggan'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Toko Bintang'));
         await tester.pumpAndSettle();
-        expect(find.text('ID #1 — Toko Bintang'), findsOneWidget);
+        expect(find.text('Toko Bintang'), findsWidgets);
+        expect(find.text('ID #1 — Toko Bintang'), findsNothing);
 
         // Add product
         await tester.tap(find.text('Tambah Barang'));

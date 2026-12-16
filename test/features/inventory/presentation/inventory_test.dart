@@ -463,12 +463,12 @@ void main() {
           findsOneWidget,
         );
 
-        await tester.ensureVisible(find.text('Simpan Restock'));
+        await tester.ensureVisible(find.text('Simpan Tambah Stok'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Simpan Restock'));
+        await tester.tap(find.text('Simpan Tambah Stok'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Konfirmasi Restock'), findsOneWidget);
+        expect(find.text('Konfirmasi Tambah Stok'), findsOneWidget);
         await tester.tap(find.text('Posting Dokumen'));
         await tester.pumpAndSettle();
 

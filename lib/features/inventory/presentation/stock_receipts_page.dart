@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/routes.dart';
 import '../../../core/widgets/responsive_center_container.dart';
+import '../../../core/widgets/responsive_layout.dart';
 import '../domain/stock_receipt.dart';
 import 'stock_receipts_controller.dart';
 
@@ -34,27 +36,26 @@ class _StockReceiptsPageState extends ConsumerState<StockReceiptsPage> {
     final colorScheme = theme.colorScheme;
 
     return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          tooltip: 'Kembali',
-          onPressed: () => context.go('/inventory'),
-          icon: const Icon(Icons.arrow_back),
-        ),
-        title: const Text('Dokumen Penerimaan'),
-        actions: [
-          IconButton(
-            tooltip: 'Muat Ulang',
-            onPressed: state.isLoading ? null : () => controller.loadReceipts(),
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
       body: SafeArea(
         child: ResponsiveCenterContainer(
-          maxWidth: 880,
+          maxWidth: 960,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              PageHeader(
+                title: 'Dokumen Penerimaan',
+                onBack: () => context.go(AppRoutes.adminProducts),
+                backTooltip: 'Kembali ke Barang & Stok',
+                actions: [
+                  IconButton(
+                    tooltip: 'Muat Ulang',
+                    onPressed: state.isLoading
+                        ? null
+                        : () => controller.loadReceipts(),
+                    icon: const Icon(Icons.refresh),
+                  ),
+                ],
+              ),
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
@@ -70,7 +71,7 @@ class _StockReceiptsPageState extends ConsumerState<StockReceiptsPage> {
                       ),
                       ButtonSegment<StockReceiptType?>(
                         value: StockReceiptType.restock,
-                        label: Text('Restock'),
+                        label: Text('Tambah Stok'),
                       ),
                     ],
                     selected: <StockReceiptType?>{state.typeFilter},
@@ -141,7 +142,7 @@ class _StockReceiptsPageState extends ConsumerState<StockReceiptsPage> {
                         ),
                         trailing: const Icon(Icons.chevron_right),
                         onTap: () => context.push(
-                          '/admin/inventory/receipts/${receipt.id}',
+                          AppRoutes.adminReceiptDetail(receipt.id),
                         ),
                       ),
                     ),

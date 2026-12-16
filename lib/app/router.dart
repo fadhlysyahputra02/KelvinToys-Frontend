@@ -1,7 +1,12 @@
-import 'package:flutter/foundation.dart';
+import 'dart:async';
+
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../core/navigation/navigation_guard.dart';
+import '../core/widgets/app_shell.dart';
+import '../core/widgets/responsive_layout.dart';
 import '../features/auth/domain/user_account.dart';
 import '../features/auth/presentation/auth_controller.dart';
 import '../features/auth/presentation/login_page.dart';
@@ -25,10 +30,17 @@ import '../features/orders/presentation/orders_page.dart';
 import '../features/products/presentation/unified_product_create_page.dart';
 import '../features/products/presentation/unified_product_detail_page.dart';
 import '../features/products/presentation/unified_products_page.dart';
+import '../features/reports/presentation/admin_reports_page.dart';
+import '../features/returns/presentation/return_create_page.dart';
+import '../features/returns/presentation/return_detail_page.dart';
+import '../features/returns/presentation/return_receipt_preview_page.dart';
+import '../features/returns/presentation/returns_list_page.dart';
+import '../features/sales/presentation/invoice_preview_page.dart';
 import '../features/sales/presentation/order_finalize_page.dart';
 import '../features/sales/presentation/sale_detail_page.dart';
 import '../features/sales/presentation/transactions_page.dart';
 import '../features/sales_management/presentation/sales_management_page.dart';
+import 'routes.dart';
 
 class _RouterRefreshNotifier extends ChangeNotifier {
   void refresh() => notifyListeners();
@@ -44,6 +56,12 @@ Object? _authRoutingKey(AuthState? state) {
   };
 }
 
+int? _parsePositiveId(String? raw) {
+  final parsed = int.tryParse(raw ?? '');
+  if (parsed == null || parsed <= 0) return null;
+  return parsed;
+}
+
 final appRouterProvider = Provider<GoRouter>((ref) {
   final refreshNotifier = _RouterRefreshNotifier();
   ref.listen<AuthState>(authControllerProvider, (previous, next) {
@@ -53,266 +71,550 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   });
   ref.onDispose(refreshNotifier.dispose);
 
+  String? pendingRedirect;
+
+  FutureOr<bool> confirmFormExit(BuildContext context, GoRouterState state) {
+    if (ref.read(authControllerProvider) is! AuthAuthenticated) {
+      return true;
+    }
+    return ref.read(navigationGuardRegistryProvider).confirmCanLeave();
+  }
+
+  Widget withPositiveId(
+    String? rawId,
+    UserRole role,
+    Widget Function(int id) builder,
+  ) {
+    final id = _parsePositiveId(rawId);
+    if (id == null) {
+      return Scaffold(
+        body: RouteNotFoundView(
+          title: 'Data Tidak Ditemukan',
+          message: 'Parameter ID pada URL tidak valid atau tidak ditemukan.',
+          homePath: AppRoutes.homeFor(role),
+        ),
+      );
+    }
+    return builder(id);
+  }
+
+  String appendQuery(String path, Uri uri) {
+    return uri.hasQuery ? '$path?${uri.query}' : path;
+  }
+
   return GoRouter(
-    initialLocation: '/startup',
+    initialLocation: AppRoutes.startup,
     refreshListenable: refreshNotifier,
     redirect: (context, state) {
       final authState = ref.read(authControllerProvider);
-      final location = state.matchedLocation;
-      final isConnectionRoute = location == '/connection';
-      final isStartupRoute = location == '/startup';
-      final isLoginRoute = location == '/login';
+      final location = state.matchedLocation.isNotEmpty
+          ? state.matchedLocation
+          : state.uri.path;
+      final isConnectionRoute =
+          location == AppRoutes.connection || location == '/connection';
+      final isStartupRoute = location == AppRoutes.startup;
+      final isLoginRoute = location == AppRoutes.login || location == '/login';
 
       if (authState is AuthInitializing || authState is AuthRestoreFailed) {
-        if (isStartupRoute || isConnectionRoute) {
+        if (!isStartupRoute &&
+            !isConnectionRoute &&
+            !isLoginRoute &&
+            location != '/') {
+          pendingRedirect = state.uri.toString();
+        } else if (isLoginRoute && state.uri.queryParameters['next'] != null) {
+          pendingRedirect = state.uri.queryParameters['next'];
+        }
+        if (isStartupRoute) {
           return null;
         }
-        return '/startup';
+        if (isConnectionRoute) {
+          return location == '/connection' ? AppRoutes.connection : null;
+        }
+        return AppRoutes.startup;
       }
 
       if (authState is AuthUnauthenticated) {
-        if (isLoginRoute || isConnectionRoute) {
-          return null;
+        if (isLoginRoute) {
+          final queryNext = state.uri.queryParameters['next'];
+          if (queryNext != null && queryNext.isNotEmpty) {
+            pendingRedirect = queryNext;
+          }
+          return location == '/login' ? AppRoutes.login : null;
         }
-        return '/login';
+        if (isConnectionRoute) {
+          return location == '/connection' ? AppRoutes.connection : null;
+        }
+        if (!isStartupRoute && location != '/') {
+          pendingRedirect = state.uri.toString();
+        }
+        return AppRoutes.login;
       }
 
       if (authState is AuthAuthenticated) {
-        final homePath = authState.user.role == UserRole.administrator
-            ? '/admin'
-            : '/sales';
+        final role = authState.user.role;
+        final homePath = AppRoutes.homeFor(role);
 
         if (isStartupRoute || isLoginRoute || location == '/') {
-          return homePath;
+          final candidate =
+              pendingRedirect ?? state.uri.queryParameters['next'];
+          pendingRedirect = null;
+          final safeTarget = AppRoutes.sanitizeInternalRedirect(
+            candidate,
+            role: role,
+          );
+          return safeTarget ?? homePath;
         }
 
-        if (authState.user.role == UserRole.sales &&
-            location.startsWith('/admin')) {
-          return '/sales';
+        if (role == UserRole.sales && location.startsWith('/admin')) {
+          pendingRedirect = null;
+          return AppRoutes.salesHome;
         }
 
-        if (authState.user.role == UserRole.administrator &&
-            location.startsWith('/sales')) {
-          return '/admin';
+        if (role == UserRole.administrator && location.startsWith('/sales')) {
+          pendingRedirect = null;
+          return AppRoutes.adminHome;
         }
+
+        final mappedLegacy = AppRoutes.mapLegacyPath(location, role: role);
+        if (mappedLegacy != null) {
+          pendingRedirect = null;
+          return appendQuery(mappedLegacy, state.uri);
+        }
+
+        pendingRedirect = null;
       }
 
       return null;
     },
+    errorBuilder: (context, state) {
+      final authState = ref.read(authControllerProvider);
+      if (authState is AuthAuthenticated) {
+        return AppShell(
+          location: state.uri.path,
+          child: Scaffold(
+            body: RouteNotFoundView(
+              title: 'Halaman Tidak Ditemukan',
+              message:
+                  'URL "${state.uri.path}" tidak tersedia atau sudah dipindahkan.',
+              homePath: AppRoutes.homeFor(authState.user.role),
+            ),
+          ),
+        );
+      }
+      return const Scaffold(
+        body: RouteNotFoundView(
+          title: 'Halaman Tidak Ditemukan',
+          message: 'Halaman yang Anda buka tidak tersedia.',
+          homePath: AppRoutes.login,
+          homeLabel: 'Kembali ke Halaman Masuk',
+        ),
+      );
+    },
     routes: [
       GoRoute(
-        path: '/startup',
+        path: AppRoutes.startup,
         name: 'startup',
         builder: (context, state) => const StartupPage(),
       ),
       GoRoute(
-        path: '/login',
+        path: AppRoutes.login,
         name: 'login',
         builder: (context, state) => const LoginPage(),
       ),
       GoRoute(
-        path: '/admin',
-        name: 'admin_home',
-        builder: (context, state) => const AdminHomePage(),
+        path: AppRoutes.connection,
+        name: 'connection',
+        builder: (context, state) => const ConnectionPage(),
+      ),
+      ShellRoute(
+        builder: (context, state, child) =>
+            AppShell(location: state.uri.path, uri: state.uri, child: child),
         routes: [
+          // --- Admin Canonical Routes ---
           GoRoute(
-            path: 'sales',
-            name: 'admin_sales',
-            builder: (context, state) => const SalesManagementPage(),
+            path: AppRoutes.adminHome,
+            name: 'admin_home',
+            builder: (context, state) => const AdminHomePage(),
           ),
           GoRoute(
-            path: 'products/new',
+            path: AppRoutes.adminProducts,
+            name: 'admin_products',
+            builder: (context, state) =>
+                UnifiedProductsPage(queryParameters: state.uri.queryParameters),
+          ),
+          GoRoute(
+            path: AppRoutes.adminProductCreate,
             name: 'admin_product_create',
-            builder: (context, state) => const UnifiedProductCreatePage(),
+            onExit: confirmFormExit,
+            builder: (context, state) => UnifiedProductCreatePage(
+              preferredDraftId: state.uri.queryParameters['draft'],
+            ),
           ),
           GoRoute(
-            path: 'products/:id/edit',
+            path: '/admin/barang/:id',
+            name: 'admin_product_detail',
+            onExit: confirmFormExit,
+            builder: (context, state) => withPositiveId(
+              state.pathParameters['id'],
+              UserRole.administrator,
+              (id) => UnifiedProductDetailPage(
+                productId: id,
+                initialTabParam: state.uri.queryParameters['tab'],
+                preferredDraftId: state.uri.queryParameters['draft'],
+              ),
+            ),
+          ),
+          GoRoute(
+            path: '/admin/barang/:id/ubah',
             name: 'admin_product_edit',
-            redirect: (context, state) {
-              final id = state.pathParameters['id'] ?? '0';
-              return '/products/$id';
-            },
+            onExit: confirmFormExit,
+            builder: (context, state) => withPositiveId(
+              state.pathParameters['id'],
+              UserRole.administrator,
+              (id) => UnifiedProductDetailPage(
+                productId: id,
+                focusEdit: true,
+                initialTabParam: state.uri.queryParameters['tab'],
+                preferredDraftId: state.uri.queryParameters['draft'],
+              ),
+            ),
           ),
           GoRoute(
-            path: 'customers/new',
-            name: 'admin_customer_create',
-            builder: (context, state) => const CustomerFormPage(),
-          ),
-          GoRoute(
-            path: 'customers/:id/edit',
-            name: 'admin_customer_edit',
-            builder: (context, state) {
-              final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
-              return CustomerFormPage(customerId: id);
-            },
-          ),
-          GoRoute(
-            path: 'products/:id/cost',
+            path: '/admin/barang/:id/modal',
             name: 'admin_product_cost',
-            builder: (context, state) {
-              final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
-              return CostAdjustmentPage(productId: id);
-            },
+            builder: (context, state) => withPositiveId(
+              state.pathParameters['id'],
+              UserRole.administrator,
+              (id) => CostAdjustmentPage(
+                productId: id,
+                preferredDraftId: state.uri.queryParameters['draft'],
+              ),
+            ),
           ),
           GoRoute(
-            path: 'products/:id/cost-history',
+            path: '/admin/barang/:id/riwayat-modal',
             name: 'admin_product_cost_history',
-            builder: (context, state) {
-              final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
-              return CostHistoryPage(productId: id);
-            },
+            builder: (context, state) => withPositiveId(
+              state.pathParameters['id'],
+              UserRole.administrator,
+              (id) => CostHistoryPage(productId: id),
+            ),
           ),
           GoRoute(
-            path: 'inventory/initial-stock',
+            path: AppRoutes.adminInitialStock,
             name: 'admin_initial_stock',
-            builder: (context, state) =>
-                const StockReceiptFormPage(type: StockReceiptType.initialStock),
+            onExit: confirmFormExit,
+            builder: (context, state) => StockReceiptFormPage(
+              type: StockReceiptType.initialStock,
+              preferredDraftId: state.uri.queryParameters['draft'],
+            ),
           ),
           GoRoute(
-            path: 'inventory/restock',
+            path: AppRoutes.adminRestock,
             name: 'admin_restock',
-            builder: (context, state) =>
-                const StockReceiptFormPage(type: StockReceiptType.restock),
+            onExit: confirmFormExit,
+            builder: (context, state) => StockReceiptFormPage(
+              type: StockReceiptType.restock,
+              preferredDraftId: state.uri.queryParameters['draft'],
+            ),
           ),
           GoRoute(
-            path: 'inventory/receipts',
+            path: AppRoutes.adminReceipts,
             name: 'admin_receipts',
             builder: (context, state) => const StockReceiptsPage(),
-            routes: [
-              GoRoute(
-                path: ':id',
-                name: 'admin_receipt_detail',
-                builder: (context, state) {
-                  final id =
-                      int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
-                  return StockReceiptDetailPage(receiptId: id);
-                },
-              ),
-            ],
           ),
           GoRoute(
-            path: 'inventory/movements',
+            path: '/admin/inventory/penerimaan/:id',
+            name: 'admin_receipt_detail',
+            builder: (context, state) => withPositiveId(
+              state.pathParameters['id'],
+              UserRole.administrator,
+              (id) => StockReceiptDetailPage(receiptId: id),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.adminMovements,
             name: 'admin_movements',
             builder: (context, state) => const StockMovementsPage(),
           ),
           GoRoute(
-            path: 'orders/:id/revise',
-            name: 'admin_order_revise',
-            builder: (context, state) {
-              final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
-              return OrderFormPage(orderId: id, isAdminRevise: true);
-            },
+            path: AppRoutes.adminCustomers,
+            name: 'admin_customers',
+            builder: (context, state) =>
+                CustomersPage(queryParameters: state.uri.queryParameters),
           ),
           GoRoute(
-            path: 'orders/:id/finalize',
-            name: 'admin_order_finalize',
-            builder: (context, state) {
-              final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
-              return OrderFinalizePage(orderId: id);
-            },
-          ),
-        ],
-      ),
-      GoRoute(
-        path: '/transactions',
-        name: 'transactions',
-        builder: (context, state) => const TransactionsPage(),
-        routes: [
-          GoRoute(
-            path: ':id',
-            name: 'transaction_detail',
-            builder: (context, state) {
-              final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
-              return SaleDetailPage(saleId: id);
-            },
-          ),
-        ],
-      ),
-      GoRoute(
-        path: '/orders',
-        name: 'orders',
-        builder: (context, state) => const OrdersPage(),
-        routes: [
-          GoRoute(
-            path: 'new',
-            name: 'order_create',
-            builder: (context, state) => const OrderFormPage(),
+            path: AppRoutes.adminCustomerCreate,
+            name: 'admin_customer_create',
+            onExit: confirmFormExit,
+            builder: (context, state) => CustomerFormPage(
+              preferredDraftId: state.uri.queryParameters['draft'],
+            ),
           ),
           GoRoute(
-            path: ':id',
-            name: 'order_detail',
-            builder: (context, state) {
-              final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
-              return OrderDetailPage(orderId: id);
-            },
-            routes: [
-              GoRoute(
-                path: 'edit',
-                name: 'order_edit',
-                builder: (context, state) {
-                  final id =
-                      int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
-                  return OrderFormPage(orderId: id);
-                },
+            path: '/admin/pelanggan/:id',
+            name: 'admin_customer_detail',
+            builder: (context, state) => withPositiveId(
+              state.pathParameters['id'],
+              UserRole.administrator,
+              (id) => CustomerDetailPage(customerId: id),
+            ),
+          ),
+          GoRoute(
+            path: '/admin/pelanggan/:id/ubah',
+            name: 'admin_customer_edit',
+            onExit: confirmFormExit,
+            builder: (context, state) => withPositiveId(
+              state.pathParameters['id'],
+              UserRole.administrator,
+              (id) => CustomerFormPage(
+                customerId: id,
+                preferredDraftId: state.uri.queryParameters['draft'],
               ),
-            ],
+            ),
           ),
-        ],
-      ),
-      GoRoute(
-        path: '/inventory',
-        name: 'inventory_legacy_redirect',
-        redirect: (context, state) => '/products',
-        routes: [
           GoRoute(
-            path: ':id',
-            name: 'inventory_detail_legacy_redirect',
-            redirect: (context, state) {
-              final id = state.pathParameters['id'] ?? '0';
-              return '/products/$id';
-            },
+            path: AppRoutes.adminOrders,
+            name: 'admin_orders',
+            builder: (context, state) =>
+                OrdersPage(queryParameters: state.uri.queryParameters),
           ),
-        ],
-      ),
-      GoRoute(
-        path: '/customers',
-        name: 'customers',
-        builder: (context, state) => const CustomersPage(),
-        routes: [
           GoRoute(
-            path: ':id',
-            name: 'customer_detail',
-            builder: (context, state) {
-              final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
-              return CustomerDetailPage(customerId: id);
-            },
+            path: AppRoutes.adminOrderCreate,
+            name: 'admin_order_create',
+            onExit: confirmFormExit,
+            builder: (context, state) => OrderFormPage(
+              preferredDraftId: state.uri.queryParameters['draft'],
+            ),
           ),
-        ],
-      ),
-      GoRoute(
-        path: '/products',
-        name: 'products',
-        builder: (context, state) => const UnifiedProductsPage(),
-        routes: [
           GoRoute(
-            path: ':id',
-            name: 'product_detail',
-            builder: (context, state) {
-              final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
-              return UnifiedProductDetailPage(productId: id);
-            },
+            path: '/admin/pesanan/:id',
+            name: 'admin_order_detail',
+            builder: (context, state) => withPositiveId(
+              state.pathParameters['id'],
+              UserRole.administrator,
+              (id) => OrderDetailPage(orderId: id),
+            ),
+          ),
+          GoRoute(
+            path: '/admin/pesanan/:id/ubah',
+            name: 'admin_order_edit',
+            onExit: confirmFormExit,
+            builder: (context, state) => withPositiveId(
+              state.pathParameters['id'],
+              UserRole.administrator,
+              (id) => OrderFormPage(
+                orderId: id,
+                preferredDraftId: state.uri.queryParameters['draft'],
+              ),
+            ),
+          ),
+          GoRoute(
+            path: '/admin/pesanan/:id/revisi',
+            name: 'admin_order_revise',
+            onExit: confirmFormExit,
+            builder: (context, state) => withPositiveId(
+              state.pathParameters['id'],
+              UserRole.administrator,
+              (id) => OrderFormPage(
+                orderId: id,
+                isAdminRevise: true,
+                preferredDraftId: state.uri.queryParameters['draft'],
+              ),
+            ),
+          ),
+          GoRoute(
+            path: '/admin/pesanan/:id/finalisasi',
+            name: 'admin_order_finalize',
+            builder: (context, state) => withPositiveId(
+              state.pathParameters['id'],
+              UserRole.administrator,
+              (id) => OrderFinalizePage(
+                orderId: id,
+                preferredDraftId: state.uri.queryParameters['draft'],
+              ),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.adminTransactions,
+            name: 'admin_transactions',
+            builder: (context, state) =>
+                TransactionsPage(queryParameters: state.uri.queryParameters),
+          ),
+          GoRoute(
+            path: '/admin/riwayat-penjualan/:id',
+            name: 'admin_sale_detail',
+            builder: (context, state) => withPositiveId(
+              state.pathParameters['id'],
+              UserRole.administrator,
+              (id) => SaleDetailPage(saleId: id),
+            ),
+          ),
+          GoRoute(
+            path: '/admin/riwayat-penjualan/:id/struk',
+            name: 'admin_sale_invoice',
+            builder: (context, state) => withPositiveId(
+              state.pathParameters['id'],
+              UserRole.administrator,
+              (id) => InvoicePreviewPage(saleId: id),
+            ),
+          ),
+          GoRoute(
+            path: '/admin/riwayat-penjualan/:id/retur',
+            name: 'admin_sale_return_create',
+            onExit: confirmFormExit,
+            builder: (context, state) => withPositiveId(
+              state.pathParameters['id'],
+              UserRole.administrator,
+              (id) => ReturnCreatePage(
+                saleId: id,
+                preferredDraftId: state.uri.queryParameters['draft'],
+              ),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.adminReturns,
+            name: 'admin_returns',
+            builder: (context, state) =>
+                ReturnsListPage(queryParameters: state.uri.queryParameters),
+          ),
+          GoRoute(
+            path: '/admin/retur/:id',
+            name: 'admin_return_detail',
+            builder: (context, state) => withPositiveId(
+              state.pathParameters['id'],
+              UserRole.administrator,
+              (id) => ReturnDetailPage(
+                returnId: id,
+                preferredDraftId: state.uri.queryParameters['draft'],
+              ),
+            ),
+          ),
+          GoRoute(
+            path: '/admin/retur/:id/bukti',
+            name: 'admin_return_receipt',
+            builder: (context, state) => withPositiveId(
+              state.pathParameters['id'],
+              UserRole.administrator,
+              (id) => ReturnReceiptPreviewPage(returnId: id),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.adminReports,
+            name: 'admin_reports',
+            builder: (context, state) =>
+                AdminReportsPage(queryParameters: state.uri.queryParameters),
+          ),
+          GoRoute(
+            path: AppRoutes.adminSalesUsers,
+            name: 'admin_sales_users',
+            builder: (context, state) =>
+                SalesManagementPage(queryParameters: state.uri.queryParameters),
+          ),
+
+          // --- Sales Canonical Routes ---
+          GoRoute(
+            path: AppRoutes.salesHome,
+            name: 'sales_home',
+            builder: (context, state) => const SalesHomePage(),
+          ),
+          GoRoute(
+            path: AppRoutes.salesProducts,
+            name: 'sales_products',
+            builder: (context, state) =>
+                UnifiedProductsPage(queryParameters: state.uri.queryParameters),
+          ),
+          GoRoute(
+            path: '/sales/barang/:id',
+            name: 'sales_product_detail',
+            builder: (context, state) => withPositiveId(
+              state.pathParameters['id'],
+              UserRole.sales,
+              (id) => UnifiedProductDetailPage(productId: id),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.salesCustomers,
+            name: 'sales_customers',
+            builder: (context, state) =>
+                CustomersPage(queryParameters: state.uri.queryParameters),
+          ),
+          GoRoute(
+            path: '/sales/pelanggan/:id',
+            name: 'sales_customer_detail',
+            builder: (context, state) => withPositiveId(
+              state.pathParameters['id'],
+              UserRole.sales,
+              (id) => CustomerDetailPage(customerId: id),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.salesOrders,
+            name: 'sales_orders',
+            builder: (context, state) =>
+                OrdersPage(queryParameters: state.uri.queryParameters),
+          ),
+          GoRoute(
+            path: AppRoutes.salesOrderCreate,
+            name: 'sales_order_create',
+            onExit: confirmFormExit,
+            builder: (context, state) => OrderFormPage(
+              preferredDraftId: state.uri.queryParameters['draft'],
+            ),
+          ),
+          GoRoute(
+            path: '/sales/pesanan/:id',
+            name: 'sales_order_detail',
+            builder: (context, state) => withPositiveId(
+              state.pathParameters['id'],
+              UserRole.sales,
+              (id) => OrderDetailPage(orderId: id),
+            ),
+          ),
+          GoRoute(
+            path: '/sales/pesanan/:id/ubah',
+            name: 'sales_order_edit',
+            onExit: confirmFormExit,
+            builder: (context, state) => withPositiveId(
+              state.pathParameters['id'],
+              UserRole.sales,
+              (id) => OrderFormPage(
+                orderId: id,
+                preferredDraftId: state.uri.queryParameters['draft'],
+              ),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.salesTransactions,
+            name: 'sales_transactions',
+            builder: (context, state) =>
+                TransactionsPage(queryParameters: state.uri.queryParameters),
+          ),
+          GoRoute(
+            path: '/sales/riwayat-penjualan/:id',
+            name: 'sales_sale_detail',
+            builder: (context, state) => withPositiveId(
+              state.pathParameters['id'],
+              UserRole.sales,
+              (id) => SaleDetailPage(saleId: id),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.salesReturns,
+            name: 'sales_returns',
+            builder: (context, state) =>
+                ReturnsListPage(queryParameters: state.uri.queryParameters),
+          ),
+          GoRoute(
+            path: '/sales/retur/:id',
+            name: 'sales_return_detail',
+            builder: (context, state) => withPositiveId(
+              state.pathParameters['id'],
+              UserRole.sales,
+              (id) => ReturnDetailPage(returnId: id),
+            ),
           ),
         ],
-      ),
-      GoRoute(
-        path: '/sales',
-        name: 'sales_home',
-        builder: (context, state) => const SalesHomePage(),
-      ),
-      GoRoute(
-        path: '/connection',
-        name: 'connection',
-        builder: (context, state) => const ConnectionPage(),
       ),
     ],
   );

@@ -1,0 +1,504 @@
+import 'dart:typed_data';
+
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+
+import '../../../core/utils/decimal_price.dart';
+import '../../inventory/domain/stock_receipt.dart';
+import '../domain/invoice.dart';
+
+enum ReceiptPaperPreset {
+  mm58,
+  mm80,
+  custom;
+
+  String get displayLabel => switch (this) {
+    ReceiptPaperPreset.mm58 => '58 mm',
+    ReceiptPaperPreset.mm80 => '80 mm',
+    ReceiptPaperPreset.custom => 'Ukuran Khusus',
+  };
+}
+
+class ReceiptLayoutLimitException implements Exception {
+  const ReceiptLayoutLimitException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+class PdfRenderOutput {
+  const PdfRenderOutput({
+    required this.bytes,
+    required this.pageFormats,
+    required this.itemCountsPerPage,
+  });
+
+  final Uint8List bytes;
+  final List<PdfPageFormat> pageFormats;
+  final List<int> itemCountsPerPage;
+}
+
+/// Centralized layout configuration for invoice and return receipt PDFs.
+///
+/// Supports 58 mm, 80 mm, and custom receipt widths with content-fitted page
+/// heights and a strict maximum of 15 logical item rows per page.
+class InvoiceLayoutConfig {
+  const InvoiceLayoutConfig({
+    this.preset = ReceiptPaperPreset.mm80,
+    this.customWidthMm = 100.0,
+    this.maxItemsPerPage = 15,
+    this.maxTechnicalPageHeightPt = 4000.0,
+  });
+
+  final ReceiptPaperPreset preset;
+  final double customWidthMm;
+  final int maxItemsPerPage;
+  final double maxTechnicalPageHeightPt;
+
+  double get widthMm => switch (preset) {
+    ReceiptPaperPreset.mm58 => 58.0,
+    ReceiptPaperPreset.mm80 => 80.0,
+    ReceiptPaperPreset.custom => customWidthMm.clamp(48.0, 220.0),
+  };
+
+  double get pageWidthPt => widthMm * PdfPageFormat.mm;
+
+  double get margin => switch (preset) {
+    ReceiptPaperPreset.mm58 => 7.0,
+    ReceiptPaperPreset.mm80 => 10.0,
+    ReceiptPaperPreset.custom => 12.0,
+  };
+
+  double get titleFontSize => switch (preset) {
+    ReceiptPaperPreset.mm58 => 10.0,
+    ReceiptPaperPreset.mm80 => 11.5,
+    ReceiptPaperPreset.custom => 12.5,
+  };
+
+  double get bodyFontSize => switch (preset) {
+    ReceiptPaperPreset.mm58 => 7.0,
+    ReceiptPaperPreset.mm80 => 8.0,
+    ReceiptPaperPreset.custom => 8.5,
+  };
+
+  double get tableFontSize => switch (preset) {
+    ReceiptPaperPreset.mm58 => 6.8,
+    ReceiptPaperPreset.mm80 => 7.5,
+    ReceiptPaperPreset.custom => 8.0,
+  };
+
+  double get smallFontSize => switch (preset) {
+    ReceiptPaperPreset.mm58 => 6.2,
+    ReceiptPaperPreset.mm80 => 7.0,
+    ReceiptPaperPreset.custom => 7.5,
+  };
+
+  double get usableWidth => pageWidthPt - (margin * 2);
+
+  String get profileDescription =>
+      '${preset.displayLabel} (${widthMm.toStringAsFixed(0)} mm)';
+
+  InvoiceLayoutConfig copyWith({
+    ReceiptPaperPreset? preset,
+    double? customWidthMm,
+  }) {
+    return InvoiceLayoutConfig(
+      preset: preset ?? this.preset,
+      customWidthMm: customWidthMm ?? this.customWidthMm,
+      maxItemsPerPage: maxItemsPerPage,
+      maxTechnicalPageHeightPt: maxTechnicalPageHeightPt,
+    );
+  }
+}
+
+/// Measures the exact rendered height in PDF points of [child] constrained to
+/// [usableWidth] using `package:pdf`'s layout engine.
+double measurePdfWidgetHeight(
+  pw.Widget child, {
+  required double usableWidth,
+  required pw.ThemeData theme,
+}) {
+  final tempDoc = pw.Document();
+  final wrapped = pw.Theme(data: theme, child: child);
+  final context = pw.Context(document: tempDoc.document);
+  wrapped.layout(
+    context,
+    pw.BoxConstraints(
+      minWidth: usableWidth,
+      maxWidth: usableWidth,
+      minHeight: 0,
+      maxHeight: double.infinity,
+    ),
+  );
+  return wrapped.box?.height ?? 0.0;
+}
+
+class InvoicePageSlice {
+  const InvoicePageSlice({
+    required this.pageNumber,
+    required this.totalPages,
+    required this.items,
+    required this.startIndex,
+    required this.showMainHeader,
+    required this.showTotalsFooter,
+  });
+
+  final int pageNumber;
+  final int totalPages;
+  final List<InvoiceItem> items;
+  final int startIndex;
+  final bool showMainHeader;
+  final bool showTotalsFooter;
+}
+
+class InvoicePdfRenderer {
+  const InvoicePdfRenderer({this.config = const InvoiceLayoutConfig()});
+
+  final InvoiceLayoutConfig config;
+
+  /// Deterministically chunks [invoice.items] into slices of at most
+  /// [InvoiceLayoutConfig.maxItemsPerPage] (15) logical item rows.
+  List<InvoicePageSlice> paginate(InvoiceData invoice) {
+    final items = invoice.items;
+    if (items.isEmpty) {
+      return const <InvoicePageSlice>[
+        InvoicePageSlice(
+          pageNumber: 1,
+          totalPages: 1,
+          items: <InvoiceItem>[],
+          startIndex: 0,
+          showMainHeader: true,
+          showTotalsFooter: true,
+        ),
+      ];
+    }
+
+    final chunks = <List<InvoiceItem>>[];
+    for (var i = 0; i < items.length; i += config.maxItemsPerPage) {
+      final end = (i + config.maxItemsPerPage < items.length)
+          ? i + config.maxItemsPerPage
+          : items.length;
+      chunks.add(items.sublist(i, end));
+    }
+
+    return _buildSlicesFromChunks(chunks);
+  }
+
+  List<InvoicePageSlice> _buildSlicesFromChunks(
+    List<List<InvoiceItem>> chunks,
+  ) {
+    final totalPages = chunks.length;
+    final slices = <InvoicePageSlice>[];
+    var runningIndex = 0;
+    for (var i = 0; i < totalPages; i++) {
+      final chunk = chunks[i];
+      slices.add(
+        InvoicePageSlice(
+          pageNumber: i + 1,
+          totalPages: totalPages,
+          items: chunk,
+          startIndex: runningIndex,
+          showMainHeader: i == 0,
+          showTotalsFooter: i == totalPages - 1,
+        ),
+      );
+      runningIndex += chunk.length;
+    }
+    return slices;
+  }
+
+  Future<Uint8List> render(InvoiceData invoice) async {
+    final result = await renderDetailed(invoice);
+    return result.bytes;
+  }
+
+  Future<PdfRenderOutput> renderDetailed(InvoiceData invoice) async {
+    final baseFont = pw.Font.helvetica();
+    final boldFont = pw.Font.helveticaBold();
+    final theme = pw.ThemeData.withFont(base: baseFont, bold: boldFont);
+
+    var chunks = paginate(
+      invoice,
+    ).map((s) => List<InvoiceItem>.from(s.items)).toList();
+
+    var i = 0;
+    while (i < chunks.length) {
+      final slices = _buildSlicesFromChunks(chunks);
+      final slice = slices[i];
+      final widget = _buildPageContent(invoice, slice);
+      final contentHeight = measurePdfWidgetHeight(
+        widget,
+        usableWidth: config.usableWidth,
+        theme: theme,
+      );
+      final pageHeight = contentHeight + (config.margin * 2) + 2.0;
+
+      if (pageHeight > config.maxTechnicalPageHeightPt) {
+        if (chunks[i].length > 1) {
+          final moved = chunks[i].removeLast();
+          if (i + 1 < chunks.length &&
+              chunks[i + 1].length < config.maxItemsPerPage) {
+            chunks[i + 1].insert(0, moved);
+          } else {
+            chunks.insert(i + 1, <InvoiceItem>[moved]);
+          }
+          continue;
+        }
+        throw const ReceiptLayoutLimitException(
+          'Satu blok item terlalu panjang untuk dimuat dalam batas teknis halaman cetak.',
+        );
+      }
+      i++;
+    }
+
+    final finalSlices = _buildSlicesFromChunks(chunks);
+    final pageFormats = <PdfPageFormat>[];
+    final itemCounts = <int>[];
+    final doc = pw.Document(theme: theme);
+
+    for (final slice in finalSlices) {
+      final content = _buildPageContent(invoice, slice);
+      final contentHeight = measurePdfWidgetHeight(
+        content,
+        usableWidth: config.usableWidth,
+        theme: theme,
+      );
+      final pageHeight = contentHeight + (config.margin * 2) + 2.0;
+      final pageFormat = PdfPageFormat(config.pageWidthPt, pageHeight);
+      pageFormats.add(pageFormat);
+      itemCounts.add(slice.items.length);
+
+      doc.addPage(
+        pw.Page(
+          pageFormat: pageFormat,
+          margin: pw.EdgeInsets.all(config.margin),
+          build: (_) => content,
+        ),
+      );
+    }
+
+    final bytes = await doc.save();
+    return PdfRenderOutput(
+      bytes: bytes,
+      pageFormats: pageFormats,
+      itemCountsPerPage: itemCounts,
+    );
+  }
+
+  pw.Widget _buildPageContent(InvoiceData invoice, InvoicePageSlice slice) {
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+      mainAxisSize: pw.MainAxisSize.min,
+      children: [
+        if (slice.showMainHeader) ...[
+          _buildMainHeader(invoice),
+          pw.SizedBox(height: 6),
+        ] else ...[
+          pw.Text(
+            'Lanjutan - Halaman ${slice.pageNumber} dari ${slice.totalPages}',
+            style: pw.TextStyle(
+              fontSize: config.smallFontSize,
+              fontWeight: pw.FontWeight.bold,
+            ),
+          ),
+          pw.SizedBox(height: 4),
+        ],
+        pw.Divider(thickness: 0.7, height: 6),
+        ...List<pw.Widget>.generate(slice.items.length, (idx) {
+          final itemNumber = slice.startIndex + idx + 1;
+          return _buildItemBlock(slice.items[idx], itemNumber);
+        }),
+        if (slice.showTotalsFooter) ...[
+          pw.SizedBox(height: 4),
+          _buildTotalsAndPayment(invoice),
+          pw.SizedBox(height: 6),
+          pw.Text(
+            'Terima kasih telah berbelanja di ${invoice.store.name}.',
+            textAlign: pw.TextAlign.center,
+            style: pw.TextStyle(
+              fontSize: config.smallFontSize,
+              color: PdfColors.grey700,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  pw.Widget _buildMainHeader(InvoiceData invoice) {
+    final dateText = _formatDateTime(
+      invoice.transactionAt ?? invoice.totals.paidAt,
+      invoice.displayTimezone,
+    );
+
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+      children: [
+        pw.Text(
+          invoice.store.name,
+          textAlign: pw.TextAlign.center,
+          style: pw.TextStyle(
+            fontSize: config.titleFontSize,
+            fontWeight: pw.FontWeight.bold,
+          ),
+        ),
+        if (invoice.store.address != null)
+          pw.Text(
+            invoice.store.address!,
+            textAlign: pw.TextAlign.center,
+            style: pw.TextStyle(fontSize: config.smallFontSize),
+          ),
+        if (invoice.store.phone != null)
+          pw.Text(
+            'Telp: ${invoice.store.phone!}',
+            textAlign: pw.TextAlign.center,
+            style: pw.TextStyle(fontSize: config.smallFontSize),
+          ),
+        pw.SizedBox(height: 4),
+        pw.Text(
+          'INVOICE PENJUALAN',
+          textAlign: pw.TextAlign.center,
+          style: pw.TextStyle(
+            fontSize: config.bodyFontSize,
+            fontWeight: pw.FontWeight.bold,
+          ),
+        ),
+        pw.SizedBox(height: 6),
+        _infoRow('Tanggal', dateText),
+        _infoRow('Pelanggan', invoice.customerName),
+        if (invoice.salesName != null) _infoRow('Sales', invoice.salesName!),
+      ],
+    );
+  }
+
+  pw.Widget _infoRow(String label, String value) {
+    final labelWidth = switch (config.preset) {
+      ReceiptPaperPreset.mm58 => 44.0,
+      ReceiptPaperPreset.mm80 => 50.0,
+      ReceiptPaperPreset.custom => 56.0,
+    };
+    final style = pw.TextStyle(fontSize: config.bodyFontSize);
+    return pw.Padding(
+      padding: const pw.EdgeInsets.symmetric(vertical: 1),
+      child: pw.Row(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          pw.SizedBox(
+            width: labelWidth,
+            child: pw.Text(label, style: style),
+          ),
+          pw.Text(': ', style: style),
+          pw.Expanded(child: pw.Text(value, style: style)),
+        ],
+      ),
+    );
+  }
+
+  pw.Widget _buildItemBlock(InvoiceItem item, int itemNumber) {
+    final unitLabel = item.unit == StockInputUnit.box ? 'dus' : 'pcs';
+    final hasDiscount = !DecimalPrice.isZero(item.discountAmount);
+    return pw.Container(
+      padding: const pw.EdgeInsets.symmetric(vertical: 3),
+      decoration: const pw.BoxDecoration(
+        border: pw.Border(
+          bottom: pw.BorderSide(color: PdfColors.grey300, width: 0.4),
+        ),
+      ),
+      child: pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+        children: [
+          pw.Text(
+            '$itemNumber. ${item.name}',
+            style: pw.TextStyle(
+              fontSize: config.bodyFontSize,
+              fontWeight: pw.FontWeight.bold,
+            ),
+          ),
+          pw.SizedBox(height: 2),
+          pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            children: [
+              pw.Expanded(
+                child: pw.Text(
+                  '${item.quantity} $unitLabel @ ${DecimalPrice.formatIdr(item.unitPrice)}'
+                  '${hasDiscount ? ' - Pot. ${DecimalPrice.formatIdr(item.discountAmount)}' : ''}',
+                  style: pw.TextStyle(fontSize: config.bodyFontSize),
+                ),
+              ),
+              pw.SizedBox(width: 4),
+              pw.Text(
+                DecimalPrice.formatIdr(item.netLineAmount),
+                style: pw.TextStyle(
+                  fontSize: config.bodyFontSize,
+                  fontWeight: pw.FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  pw.Widget _buildTotalsAndPayment(InvoiceData invoice) {
+    final t = invoice.totals;
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+      children: [
+        _summaryRow(
+          'Subtotal',
+          DecimalPrice.formatIdr(t.subtotalBeforeDiscount),
+        ),
+        _summaryRow('Potongan', DecimalPrice.formatIdr(t.discountTotal)),
+        pw.Divider(thickness: 0.6, height: 6),
+        _summaryRow(
+          'Total Tagihan',
+          DecimalPrice.formatIdr(t.netTotal),
+          bold: true,
+        ),
+        pw.SizedBox(height: 3),
+        _summaryRow('Metode', t.paymentMethod.displayLabel),
+        if (!DecimalPrice.isZero(t.cashApplied))
+          _summaryRow('Tunai digunakan', DecimalPrice.formatIdr(t.cashApplied)),
+        if (!DecimalPrice.isZero(t.transferAmount))
+          _summaryRow('Transfer', DecimalPrice.formatIdr(t.transferAmount)),
+        if (!DecimalPrice.isZero(t.cashTendered))
+          _summaryRow('Tunai diterima', DecimalPrice.formatIdr(t.cashTendered)),
+        if (!DecimalPrice.isZero(t.changeAmount))
+          _summaryRow('Kembalian', DecimalPrice.formatIdr(t.changeAmount)),
+      ],
+    );
+  }
+
+  pw.Widget _summaryRow(String label, String value, {bool bold = false}) {
+    final style = pw.TextStyle(
+      fontSize: config.bodyFontSize,
+      fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+    );
+    return pw.Padding(
+      padding: const pw.EdgeInsets.symmetric(vertical: 1.5),
+      child: pw.Row(
+        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+        children: [
+          pw.Text(label, style: style),
+          pw.Text(value, style: style),
+        ],
+      ),
+    );
+  }
+
+  String _formatDateTime(String? rawIso, String tz) {
+    if (rawIso == null || rawIso.trim().isEmpty) return '-';
+    final parsed = DateTime.tryParse(rawIso.trim());
+    if (parsed == null) return rawIso;
+    final local = parsed.toLocal();
+    final d = local.day.toString().padLeft(2, '0');
+    final m = local.month.toString().padLeft(2, '0');
+    final y = local.year.toString();
+    final hh = local.hour.toString().padLeft(2, '0');
+    final mm = local.minute.toString().padLeft(2, '0');
+    return '$d/$m/$y $hh:$mm';
+  }
+}

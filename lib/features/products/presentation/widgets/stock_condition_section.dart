@@ -1,8 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/drafts/form_draft_coordinator.dart';
+import '../../../../core/drafts/local_draft_record.dart';
+import '../../../../core/drafts/widgets/form_draft_banner.dart';
 import '../../../../core/network/api_failure.dart';
+import '../../../../core/recovery/recovery_repository.dart';
 import '../../../../core/utils/idempotency_key.dart';
+import '../../../../core/widgets/app_snackbar.dart';
 import '../../../inventory/data/inventory_repository.dart';
 import '../../../inventory/domain/inventory_product.dart';
 import '../../../inventory/domain/stock_operation.dart';
@@ -51,9 +56,136 @@ class _StockConditionOperationsPanelState
   bool _ambiguousNetworkError = false;
   String? _idempotencyKey;
   String? _payloadSignature;
+  late final FormDraftCoordinator _conditionCoordinator;
+  late final FormDraftCoordinator _adjustCoordinator;
+
+  @override
+  void initState() {
+    super.initState();
+    _conditionCoordinator = FormDraftCoordinator.of(
+      context,
+      formType: DraftFormType.stockConditionOperation,
+      resourceId: widget.product.id,
+    )..attachPayloadBuilder(_buildConditionPayload);
+    _adjustCoordinator = FormDraftCoordinator.of(
+      context,
+      formType: DraftFormType.stockAdjustment,
+      resourceId: widget.product.id,
+    )..attachPayloadBuilder(_buildAdjustmentPayload);
+    Future.microtask(() async {
+      await _conditionCoordinator.checkForRecoverableDraft();
+      await _adjustCoordinator.checkForRecoverableDraft();
+    });
+  }
+
+  ({
+    Map<String, dynamic> fields,
+    Map<String, dynamic>? versionSnapshot,
+    String? summaryTitle,
+  })
+  _buildConditionPayload() {
+    final p = widget.product;
+    return (
+      fields: <String, dynamic>{
+        'operation_type': _activeOperation?.apiValue,
+        'qty': _condQtyController.text,
+        'unit': _condUnit.apiValue,
+        'reason': _condReasonController.text,
+        'external_reference': _condExtRefController.text,
+      },
+      versionSnapshot: <String, dynamic>{
+        'version': p.version,
+        'pieces_per_box': p.piecesPerBox,
+        'is_active': p.isActive,
+      },
+      summaryTitle: '${p.itemCode} — ${p.name}',
+    );
+  }
+
+  ({
+    Map<String, dynamic> fields,
+    Map<String, dynamic>? versionSnapshot,
+    String? summaryTitle,
+  })
+  _buildAdjustmentPayload() {
+    final p = widget.product;
+    return (
+      fields: <String, dynamic>{
+        'bucket': _adjustBucket.apiValue,
+        'counted_physical_qty': _adjustCountController.text,
+        'reason': _adjustReasonController.text,
+        'external_reference': _adjustExtRefController.text,
+      },
+      versionSnapshot: <String, dynamic>{
+        'version': p.version,
+        'is_active': p.isActive,
+      },
+      summaryTitle: '${p.itemCode} — ${p.name}',
+    );
+  }
+
+  void _applyConditionRecoveredDraft(LocalDraftRecord record) {
+    final f = record.fields;
+    final rawOp = f['operation_type'] as String?;
+    StockOperationType? op;
+    for (final candidate in StockOperationType.values) {
+      if (candidate.apiValue == rawOp) {
+        op = candidate;
+        break;
+      }
+    }
+    setState(() {
+      _activeOperation = op ?? StockOperationType.markUnsellable;
+      _condQtyController.text = (f['qty'] as String?) ?? '1';
+      _condUnit = f['unit'] == 'box' ? StockInputUnit.box : StockInputUnit.pcs;
+      _condReasonController.text = (f['reason'] as String?) ?? '';
+      _condExtRefController.text = (f['external_reference'] as String?) ?? '';
+      _errorMessage = null;
+    });
+    if (record.pendingOperation?.idempotencyKey != null) {
+      _idempotencyKey = record.pendingOperation!.idempotencyKey;
+      _payloadSignature = null;
+    }
+    _conditionCoordinator.evaluateServerSnapshotDrift(
+      savedSnapshot: record.versionSnapshot,
+      latestServerSnapshot: <String, dynamic>{
+        'version': widget.product.version,
+        'pieces_per_box': widget.product.piecesPerBox,
+        'is_active': widget.product.isActive,
+      },
+    );
+  }
+
+  void _applyAdjustmentRecoveredDraft(LocalDraftRecord record) {
+    final f = record.fields;
+    setState(() {
+      _activeOperation = StockOperationType.stockAdjustment;
+      _adjustBucket =
+          StockBucket.tryFromApiValue(f['bucket'] as String?) ??
+          StockBucket.sellable;
+      _adjustCountController.text =
+          (f['counted_physical_qty'] as String?) ?? '';
+      _adjustReasonController.text = (f['reason'] as String?) ?? '';
+      _adjustExtRefController.text = (f['external_reference'] as String?) ?? '';
+      _errorMessage = null;
+    });
+    if (record.pendingOperation?.idempotencyKey != null) {
+      _idempotencyKey = record.pendingOperation!.idempotencyKey;
+      _payloadSignature = null;
+    }
+    _adjustCoordinator.evaluateServerSnapshotDrift(
+      savedSnapshot: record.versionSnapshot,
+      latestServerSnapshot: <String, dynamic>{
+        'version': widget.product.version,
+        'is_active': widget.product.isActive,
+      },
+    );
+  }
 
   @override
   void dispose() {
+    _conditionCoordinator.dispose();
+    _adjustCoordinator.dispose();
     _condQtyController.dispose();
     _condReasonController.dispose();
     _condExtRefController.dispose();
@@ -181,6 +313,41 @@ class _StockConditionOperationsPanelState
       _payloadSignature = sig;
     }
 
+    final recoveryOp = switch (op) {
+      StockOperationType.markUnsellable =>
+        RecoveryOperationType.inventoryMarkUnsellable,
+      StockOperationType.receiveUnsellable =>
+        RecoveryOperationType.inventoryReceiveUnsellable,
+      StockOperationType.restoreSellable =>
+        RecoveryOperationType.inventoryRestoreSellable,
+      StockOperationType.writeOffUnsellable =>
+        RecoveryOperationType.inventoryWriteOffUnsellable,
+      StockOperationType.stockAdjustment =>
+        RecoveryOperationType.inventoryAdjust,
+    };
+
+    final prep = await _conditionCoordinator.prepareMutation(
+      operationName: recoveryOp.apiValue,
+      supportsRecoveryLookup: true,
+      supportsSafeIdempotentReplay: true,
+      idempotencyKey: _idempotencyKey,
+      canonicalPayload: <String, dynamic>{
+        'product_id': p.id,
+        'input_quantity': qty,
+        'input_unit': _condUnit.apiValue,
+        if (expectedPiecesPerBox != null)
+          'expected_pieces_per_box': expectedPiecesPerBox,
+        'reason': reason,
+        if (extRef.isNotEmpty) 'external_reference': extRef,
+      },
+      resourceVersionAtAttempt: p.version,
+    );
+    if (!mounted) return;
+    if (!prep.canProceed) {
+      setState(() => _errorMessage = prep.blockedMessage);
+      return;
+    }
+
     final impact = _buildConditionImpactMessage(p, op, totalPcs);
     final confirmed = await _showConfirmDialog(
       title: 'Konfirmasi ${op.displayLabel}',
@@ -212,18 +379,17 @@ class _StockConditionOperationsPanelState
             externalReference: extRef.isEmpty ? null : extRef,
           );
       if (!mounted) return;
+      await _conditionCoordinator.markSubmitSucceededAndClearDraft();
+      if (!mounted) return;
       setState(() {
         _isSubmitting = false;
         _resetFormAfterSuccess();
       });
       await widget.onOperationSuccess(result);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            '${op.displayLabel} berhasil (${result.operation.operationNumber}).',
-          ),
-        ),
+      AppSnackBar.showSuccess(
+        '${op.displayLabel} berhasil (${result.operation.operationNumber}).',
+        context: context,
       );
     } on PiecesPerBoxConflictFailure catch (failure) {
       if (!mounted) return;
@@ -242,13 +408,21 @@ class _StockConditionOperationsPanelState
       });
     } on ApiFailure catch (failure) {
       if (!mounted) return;
-      final isAmbiguous =
-          failure is NetworkConnectionFailure && failure.isTimeout;
+      final isAmbiguous = failure is NetworkConnectionFailure;
+      if (isAmbiguous) {
+        await _conditionCoordinator.markMutationAmbiguous(
+          errorMessage:
+              'Hasil belum dapat dipastikan karena koneksi terputus/timeout.',
+        );
+      } else {
+        await _conditionCoordinator.markMutationRejected(failure.message);
+      }
+      if (!mounted) return;
       setState(() {
         _isSubmitting = false;
         _errorMessage = isAmbiguous
-            ? 'Status penyimpanan belum dapat dipastikan karena waktu tunggu habis. '
-                  'Periksa riwayat operasi terlebih dahulu atau coba kirim ulang dengan data yang sama.'
+            ? 'Status penyimpanan belum dapat dipastikan. Periksa hasil operasi '
+                  'terlebih dahulu atau kirim ulang dengan data yang sama.'
             : failure.message;
         _ambiguousNetworkError = isAmbiguous;
       });
@@ -280,6 +454,35 @@ class _StockConditionOperationsPanelState
     if (_idempotencyKey == null || _payloadSignature != sig) {
       _idempotencyKey = IdempotencyKey.generateUuidV4();
       _payloadSignature = sig;
+    }
+    if (_adjustCoordinator.hasUnreviewedServerDrift) {
+      setState(() {
+        _errorMessage =
+            'Data barang di server berubah sejak draft dibuat. Tinjau ulang saldo terbaru sebelum menyimpan.';
+      });
+      return;
+    }
+
+    final prep = await _adjustCoordinator.prepareMutation(
+      operationName: RecoveryOperationType.inventoryAdjust.apiValue,
+      supportsRecoveryLookup: true,
+      supportsSafeIdempotentReplay: true,
+      idempotencyKey: _idempotencyKey,
+      canonicalPayload: <String, dynamic>{
+        'product_id': p.id,
+        'stock_bucket': _adjustBucket.apiValue,
+        'counted_physical_qty': counted,
+        'expected_version': version,
+        'expected_system_balance': systemBalance,
+        'reason': reason,
+        if (extRef.isNotEmpty) 'external_reference': extRef,
+      },
+      resourceVersionAtAttempt: version,
+    );
+    if (!mounted) return;
+    if (!prep.canProceed) {
+      setState(() => _errorMessage = prep.blockedMessage);
+      return;
     }
 
     final deltaDesc = delta == 0
@@ -318,20 +521,19 @@ class _StockConditionOperationsPanelState
           );
       if (!mounted) return;
       final isNoOp = result.operation.noOp;
+      await _adjustCoordinator.markSubmitSucceededAndClearDraft();
+      if (!mounted) return;
       setState(() {
         _isSubmitting = false;
         _resetFormAfterSuccess();
       });
       await widget.onOperationSuccess(result);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            isNoOp
-                ? 'Pemeriksaan tercatat tanpa selisih (${result.operation.operationNumber}).'
-                : 'Koreksi stok fisik berhasil (${result.operation.operationNumber}).',
-          ),
-        ),
+      AppSnackBar.showSuccess(
+        isNoOp
+            ? 'Pemeriksaan tercatat tanpa selisih (${result.operation.operationNumber}).'
+            : 'Koreksi stok fisik berhasil (${result.operation.operationNumber}).',
+        context: context,
       );
     } on StockSnapshotConflictFailure catch (failure) {
       if (!mounted) return;
@@ -355,13 +557,21 @@ class _StockConditionOperationsPanelState
       });
     } on ApiFailure catch (failure) {
       if (!mounted) return;
-      final isAmbiguous =
-          failure is NetworkConnectionFailure && failure.isTimeout;
+      final isAmbiguous = failure is NetworkConnectionFailure;
+      if (isAmbiguous) {
+        await _adjustCoordinator.markMutationAmbiguous(
+          errorMessage:
+              'Hasil koreksi stok belum dapat dipastikan karena koneksi terputus/timeout.',
+        );
+      } else {
+        await _adjustCoordinator.markMutationRejected(failure.message);
+      }
+      if (!mounted) return;
       setState(() {
         _isSubmitting = false;
         _errorMessage = isAmbiguous
-            ? 'Status koreksi stok belum dapat dipastikan karena waktu tunggu habis. '
-                  'Periksa riwayat operasi terlebih dahulu atau kirim ulang dengan data yang sama.'
+            ? 'Status koreksi stok belum dapat dipastikan. Periksa hasil operasi '
+                  'terlebih dahulu atau kirim ulang dengan data yang sama.'
             : failure.message;
         _ambiguousNetworkError = isAmbiguous;
       });
@@ -408,6 +618,32 @@ class _StockConditionOperationsPanelState
                 if (_activeOperation != null) ...[
                   const Divider(height: 24),
                   if (_activeOperation == StockOperationType.stockAdjustment)
+                    FormDraftBanner(
+                      coordinator: _adjustCoordinator,
+                      onRestoreDraft: _applyAdjustmentRecoveredDraft,
+                      onOpenVerifiedResult: (_) async {
+                        await _adjustCoordinator
+                            .markSubmitSucceededAndClearDraft();
+                        await widget.onReloadLatestProduct();
+                      },
+                      onRetryWithSameKey: _isSubmitting
+                          ? null
+                          : _submitAdjustment,
+                    )
+                  else
+                    FormDraftBanner(
+                      coordinator: _conditionCoordinator,
+                      onRestoreDraft: _applyConditionRecoveredDraft,
+                      onOpenVerifiedResult: (_) async {
+                        await _conditionCoordinator
+                            .markSubmitSucceededAndClearDraft();
+                        await widget.onReloadLatestProduct();
+                      },
+                      onRetryWithSameKey: _isSubmitting
+                          ? null
+                          : _submitConditionOperation,
+                    ),
+                  if (_activeOperation == StockOperationType.stockAdjustment)
                     _buildAdjustmentForm(theme, colorScheme, p)
                   else
                     _buildConditionForm(
@@ -416,6 +652,25 @@ class _StockConditionOperationsPanelState
                       p,
                       _activeOperation!,
                     ),
+                ] else ...[
+                  FormDraftBanner(
+                    coordinator: _conditionCoordinator,
+                    onRestoreDraft: _applyConditionRecoveredDraft,
+                    onOpenVerifiedResult: (_) async {
+                      await _conditionCoordinator
+                          .markSubmitSucceededAndClearDraft();
+                      await widget.onReloadLatestProduct();
+                    },
+                  ),
+                  FormDraftBanner(
+                    coordinator: _adjustCoordinator,
+                    onRestoreDraft: _applyAdjustmentRecoveredDraft,
+                    onOpenVerifiedResult: (_) async {
+                      await _adjustCoordinator
+                          .markSubmitSucceededAndClearDraft();
+                      await widget.onReloadLatestProduct();
+                    },
+                  ),
                 ],
               ],
             ),
@@ -494,7 +749,10 @@ class _StockConditionOperationsPanelState
                   onChanged: _isSubmitting
                       ? null
                       : (v) {
-                          if (v != null) setState(() => _condUnit = v);
+                          if (v != null) {
+                            setState(() => _condUnit = v);
+                            _conditionCoordinator.scheduleAutosave();
+                          }
                         },
                 ),
               ),
@@ -504,7 +762,10 @@ class _StockConditionOperationsPanelState
                   controller: _condQtyController,
                   enabled: !_isSubmitting,
                   keyboardType: TextInputType.number,
-                  onChanged: (_) => setState(() {}),
+                  onChanged: (_) {
+                    setState(() {});
+                    _conditionCoordinator.scheduleAutosave();
+                  },
                   decoration: InputDecoration(
                     labelText: 'Jumlah (${_condUnit.displayLabel})',
                     border: const OutlineInputBorder(),
@@ -535,6 +796,7 @@ class _StockConditionOperationsPanelState
           TextFormField(
             controller: _condReasonController,
             enabled: !_isSubmitting,
+            onChanged: (_) => _conditionCoordinator.scheduleAutosave(),
             maxLines: 2,
             decoration: const InputDecoration(
               labelText: 'Alasan *',
@@ -553,6 +815,7 @@ class _StockConditionOperationsPanelState
           TextFormField(
             controller: _condExtRefController,
             enabled: !_isSubmitting,
+            onChanged: (_) => _conditionCoordinator.scheduleAutosave(),
             decoration: const InputDecoration(
               labelText: 'Referensi Eksternal (Opsional)',
               border: OutlineInputBorder(),
@@ -565,6 +828,7 @@ class _StockConditionOperationsPanelState
             },
           ),
           const SizedBox(height: 12),
+          const FormOfflineSubmitHint(),
           Wrap(
             spacing: 12,
             runSpacing: 8,
@@ -641,7 +905,10 @@ class _StockConditionOperationsPanelState
                   onChanged: _isSubmitting
                       ? null
                       : (v) {
-                          if (v != null) setState(() => _adjustBucket = v);
+                          if (v != null) {
+                            setState(() => _adjustBucket = v);
+                            _adjustCoordinator.scheduleAutosave();
+                          }
                         },
                 ),
               ),
@@ -662,7 +929,10 @@ class _StockConditionOperationsPanelState
             controller: _adjustCountController,
             enabled: !_isSubmitting,
             keyboardType: TextInputType.number,
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) {
+              setState(() {});
+              _adjustCoordinator.scheduleAutosave();
+            },
             decoration: const InputDecoration(
               labelText: 'Jumlah Fisik Hasil Hitung (pcs) *',
               border: OutlineInputBorder(),
@@ -694,6 +964,7 @@ class _StockConditionOperationsPanelState
           TextFormField(
             controller: _adjustReasonController,
             enabled: !_isSubmitting,
+            onChanged: (_) => _adjustCoordinator.scheduleAutosave(),
             maxLines: 2,
             decoration: const InputDecoration(
               labelText: 'Alasan Koreksi *',
@@ -712,6 +983,7 @@ class _StockConditionOperationsPanelState
           TextFormField(
             controller: _adjustExtRefController,
             enabled: !_isSubmitting,
+            onChanged: (_) => _adjustCoordinator.scheduleAutosave(),
             decoration: const InputDecoration(
               labelText: 'Referensi Eksternal (Opsional)',
               border: OutlineInputBorder(),

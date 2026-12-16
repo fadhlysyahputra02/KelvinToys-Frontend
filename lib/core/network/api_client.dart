@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/app_config.dart';
 import 'api_failure.dart';
+import 'connection_status.dart';
 import 'platform/platform_auth_delegate.dart';
 
 final platformAuthDelegateProvider = Provider<PlatformAuthDelegate>((ref) {
@@ -27,9 +29,11 @@ class ApiClient {
     PlatformAuthDelegate? platformDelegate,
     Dio? dio,
     void Function(ApiFailure failure)? onAuthFailure,
+    void Function(ApiNetworkOutcome outcome)? onNetworkOutcome,
   }) : _config = config,
        _platformDelegate = platformDelegate ?? createPlatformAuthDelegate(),
        _onAuthFailure = onAuthFailure,
+       _onNetworkOutcome = onNetworkOutcome,
        _dio =
            dio ??
            Dio(
@@ -50,6 +54,7 @@ class ApiClient {
   final AppConfig _config;
   final PlatformAuthDelegate _platformDelegate;
   final void Function(ApiFailure failure)? _onAuthFailure;
+  final void Function(ApiNetworkOutcome outcome)? _onNetworkOutcome;
   final Dio _dio;
 
   PlatformAuthDelegate get platformDelegate => _platformDelegate;
@@ -68,7 +73,15 @@ class ApiClient {
         ),
       );
     } on DioException catch (error) {
-      throw _mapDioException(error);
+      developer.log(
+        'API request failed: ${error.requestOptions.method} '
+        '${error.requestOptions.uri.path} '
+        'type=${error.type.name} status=${error.response?.statusCode}',
+        name: 'ApiClient',
+      );
+      final mapped = _mapDioException(error);
+      _notifyNetworkOutcome(mapped);
+      throw mapped;
     }
   }
 
@@ -213,9 +226,19 @@ class ApiClient {
         data: data,
         options: Options(method: method, headers: headers),
       );
+      _onNetworkOutcome?.call(
+        const ApiNetworkOutcome(kind: ApiOutcomeKind.success),
+      );
       return response.data;
     } on DioException catch (error) {
+      developer.log(
+        'API request failed: ${error.requestOptions.method} '
+        '${error.requestOptions.uri.path} '
+        'type=${error.type.name} status=${error.response?.statusCode}',
+        name: 'ApiClient',
+      );
       final mapped = _mapDioException(error);
+      _notifyNetworkOutcome(mapped);
 
       if (mapped is CsrfMismatchFailure &&
           _platformDelegate.usesCookieSession) {
@@ -236,6 +259,35 @@ class ApiClient {
       }
 
       throw mapped;
+    }
+  }
+
+  void _notifyNetworkOutcome(ApiFailure failure) {
+    final cb = _onNetworkOutcome;
+    if (cb == null) return;
+    if (failure is NetworkConnectionFailure) {
+      cb(
+        ApiNetworkOutcome(
+          kind: failure.isTimeout
+              ? ApiOutcomeKind.timeout
+              : ApiOutcomeKind.networkUnreachable,
+          message: failure.message,
+        ),
+      );
+      return;
+    }
+    if (failure is ServerErrorFailure) {
+      cb(
+        ApiNetworkOutcome(
+          kind: ApiOutcomeKind.serverError,
+          message: failure.message,
+        ),
+      );
+      return;
+    }
+    if (failure is! ConfigurationFailure) {
+      // HTTP 401/403/404/409/419/422/429 reached the backend API cleanly.
+      cb(const ApiNetworkOutcome(kind: ApiOutcomeKind.httpResponseError));
     }
   }
 
@@ -264,9 +316,7 @@ class ApiClient {
       case DioExceptionType.connectionError:
         return const NetworkConnectionFailure(
           isTimeout: false,
-          message:
-              'Tidak dapat menghubungi server. Periksa alamat API dan koneksi '
-              'jaringan Anda.',
+          message: 'Tidak dapat terhubung. Periksa koneksi internet Anda.',
         );
       case DioExceptionType.badResponse:
         return _mapBadResponse(error.response);
@@ -283,9 +333,7 @@ class ApiClient {
       case DioExceptionType.unknown:
         return const NetworkConnectionFailure(
           isTimeout: false,
-          message:
-              'Terjadi gangguan jaringan saat menghubungi server. Periksa '
-              'kembali koneksi Anda.',
+          message: 'Tidak dapat terhubung. Periksa koneksi internet Anda.',
         );
     }
   }
@@ -320,8 +368,7 @@ class ApiClient {
       return ServerErrorFailure(
         statusCode: statusCode,
         message:
-            'Terjadi gangguan pada server (HTTP $statusCode). Silakan coba '
-            'beberapa saat lagi.',
+            'Layanan sedang mengalami gangguan. Silakan coba kembali beberapa saat lagi.',
       );
     }
 
@@ -339,20 +386,19 @@ class ApiClient {
       case 'ACCOUNT_DISABLED':
         return AccountDisabledFailure(
           message:
-              serverMessage ??
-              'Akun Anda telah dinonaktifkan oleh administrator.',
+              serverMessage ?? 'Akun Anda sedang dinonaktifkan. Hubungi admin.',
         );
       case 'UNAUTHENTICATED':
         return UnauthenticatedFailure(
           message:
               serverMessage ??
-              'Sesi Anda telah berakhir. Silakan login kembali.',
+              'Sesi Anda telah berakhir. Silakan masuk kembali.',
         );
       case 'FORBIDDEN':
         return ForbiddenFailure(
           message:
               serverMessage ??
-              'Anda tidak memiliki izin untuk mengakses fitur ini.',
+              'Anda tidak memiliki izin untuk membuka halaman ini.',
         );
       case 'NOT_FOUND':
         return NotFoundFailure(
@@ -616,6 +662,60 @@ class ApiClient {
               serverMessage ??
               'Status pesanan sudah berubah dan tidak dapat diproses dengan tindakan ini.',
         );
+      case 'ORDER_NOT_FINALIZED':
+        return OrderNotFinalizedFailure(
+          message:
+              serverMessage ??
+              'Invoice hanya tersedia untuk penjualan yang sudah difinalisasi.',
+        );
+      case 'RETURN_PREVIEW_STALE':
+        return ReturnPreviewStaleFailure(
+          message:
+              serverMessage ??
+              'Data retur berubah. Preview terbaru telah dimuat, silakan periksa ulang.',
+          details: details,
+        );
+      case 'INVALID_REFUND_AMOUNT':
+        return InvalidRefundAmountFailure(
+          message:
+              serverMessage ??
+              'Jumlah tunai dan transfer harus sama persis dengan nominal pengembalian dana.',
+        );
+      case 'REFUND_NOT_REQUIRED':
+        return RefundNotRequiredFailure(
+          message:
+              serverMessage ??
+              'Tidak diperlukan pengembalian dana untuk retur ini.',
+        );
+      case 'RETURN_ALREADY_REFUNDED':
+        return ReturnAlreadyRefundedFailure(
+          message:
+              serverMessage ??
+              'Pengembalian dana untuk retur ini sudah dicatat sebelumnya.',
+        );
+      case 'INSPECTION_QTY_EXCEEDED':
+        return InspectionQtyExceededFailure(
+          message:
+              serverMessage ??
+              'Jumlah layak dan tidak layak jual melebihi sisa yang belum diperiksa.',
+        );
+      case 'REPORT_RANGE_EXCEEDED':
+        return ReportRangeExceededFailure(
+          message:
+              serverMessage ??
+              'Rentang tanggal laporan melebihi batas maksimum yang diizinkan.',
+        );
+      case 'INVALID_DATE_RANGE':
+        return InvalidDateRangeFailure(
+          message:
+              serverMessage ??
+              'Tanggal akhir tidak boleh lebih kecil dari tanggal awal.',
+        );
+      case 'SALE_NOT_FOUND':
+      case 'ORDER_NOT_FOUND':
+        return NotFoundFailure(
+          message: serverMessage ?? 'Data transaksi tidak ditemukan.',
+        );
       case 'ADJUSTMENT_BELOW_RESERVED_STOCK':
         return AdjustmentBelowReservedStockFailure(
           message:
@@ -626,27 +726,27 @@ class ApiClient {
         return IdempotencyResourceDeletedFailure(
           message:
               serverMessage ??
-              'Barang dari hasil operasi sebelumnya telah dihapus. Gunakan '
-                  'idempotency_key baru untuk membuat barang baru.',
+              'Barang dari hasil penyimpanan sebelumnya telah dihapus. Silakan buat ulang.',
         );
       case 'RATE_LIMITED':
         return RateLimitedFailure(
           message:
               serverMessage ??
-              'Terlalu banyak percobaan dalam waktu singkat. Coba lagi nanti.',
+              'Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.',
         );
     }
 
     if (statusCode == 401) {
       return UnauthenticatedFailure(
-        message: serverMessage ?? 'Sesi Anda tidak valid atau telah berakhir.',
+        message:
+            serverMessage ?? 'Sesi Anda telah berakhir. Silakan masuk kembali.',
       );
     }
     if (statusCode == 403) {
       return ForbiddenFailure(
         message:
             serverMessage ??
-            'Anda tidak memiliki izin untuk mengakses fitur ini.',
+            'Anda tidak memiliki izin untuk membuka halaman ini.',
       );
     }
     if (statusCode == 404) {
@@ -657,8 +757,7 @@ class ApiClient {
     if (statusCode == 419) {
       return const CsrfMismatchFailure(
         message:
-            'Token keamanan sesi telah kedaluwarsa dan telah diperbarui. '
-            'Silakan ulangi tindakan Anda.',
+            'Sesi halaman telah berakhir. Muat ulang halaman lalu coba lagi.',
       );
     }
     if (statusCode == 422) {
@@ -675,12 +774,10 @@ class ApiClient {
       );
     }
 
-    final statusText = statusCode != null ? ' (HTTP $statusCode)' : '';
     return HttpResponseFailure(
       statusCode: statusCode,
       message:
-          'Server mengembalikan respons gagal$statusText. Periksa layanan '
-          'backend atau endpoint yang dituju.',
+          'Layanan sedang mengalami gangguan. Silakan coba kembali beberapa saat lagi.',
     );
   }
 
@@ -788,12 +885,18 @@ final apiClientProvider = Provider<ApiClient>((ref) {
   final config = ref.watch(appConfigProvider);
   final platformDelegate = ref.watch(platformAuthDelegateProvider);
   final authEvents = ref.watch(authFailureEventsProvider);
+  final outcomeStream = ref.watch(apiNetworkOutcomeStreamProvider);
   return ApiClient(
     config: config,
     platformDelegate: platformDelegate,
     onAuthFailure: (failure) {
       if (!authEvents.isClosed) {
         authEvents.add(failure);
+      }
+    },
+    onNetworkOutcome: (outcome) {
+      if (!outcomeStream.isClosed) {
+        outcomeStream.add(outcome);
       }
     },
   );

@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/network/api_failure.dart';
+import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/responsive_center_container.dart';
+import '../../../core/widgets/status_badge.dart';
 import '../../auth/domain/user_account.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../data/products_repository.dart';
@@ -76,14 +78,11 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
       ref
           .read(productDetailControllerProvider.notifier)
           .applyUpdatedProduct(updated);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            nextActive
-                ? 'Barang berhasil diaktifkan.'
-                : 'Barang berhasil dinonaktifkan.',
-          ),
-        ),
+      AppSnackBar.showSuccess(
+        nextActive
+            ? 'Barang berhasil diaktifkan.'
+            : 'Barang berhasil dinonaktifkan.',
+        context: context,
       );
     } on VersionConflictFailure catch (failure) {
       if (!mounted) return;
@@ -119,12 +118,7 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
       }
     } on ApiFailure catch (failure) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(failure.message),
-          backgroundColor: Theme.of(context).colorScheme.error,
-        ),
-      );
+      AppSnackBar.showError(failure.message, context: context);
     } finally {
       if (mounted) setState(() => _isUpdatingStatus = false);
     }
@@ -236,20 +230,9 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
                           ),
                         ),
                         if (isAdmin)
-                          Chip(
-                            label: Text(
-                              product.isActive ? 'Aktif' : 'Nonaktif',
-                            ),
-                            backgroundColor: product.isActive
-                                ? colorScheme.primaryContainer
-                                : colorScheme.errorContainer,
-                            labelStyle: TextStyle(
-                              color: product.isActive
-                                  ? colorScheme.onPrimaryContainer
-                                  : colorScheme.onErrorContainer,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
+                          product.isActive
+                              ? StatusBadge.active(colorScheme)
+                              : StatusBadge.inactive(colorScheme),
                       ],
                     ),
                     const Divider(height: 28),
@@ -265,11 +248,6 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
                       label: 'Harga Jual Dus',
                       value: product.formattedPriceBox,
                     ),
-                    if (isAdmin)
-                      _DetailRow(
-                        label: 'Versi Data',
-                        value: 'v${product.version}',
-                      ),
                     if (isAdmin) ...[
                       const SizedBox(height: 20),
                       Wrap(

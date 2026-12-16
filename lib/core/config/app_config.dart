@@ -6,6 +6,8 @@ const String reverbAppKeyEnvKey = 'REVERB_APP_KEY';
 const String reverbHostEnvKey = 'REVERB_HOST';
 const String reverbPortEnvKey = 'REVERB_PORT';
 const String reverbSchemeEnvKey = 'REVERB_SCHEME';
+const String appEnvNamespaceEnvKey = 'APP_ENV_NAMESPACE';
+const String localDraftTtlHoursEnvKey = 'LOCAL_DRAFT_TTL_HOURS';
 
 /// Application configuration loaded from compile-time `--dart-define` values.
 class AppConfig {
@@ -17,6 +19,8 @@ class AppConfig {
     this.reverbHost = '',
     this.reverbPort,
     this.reverbScheme = '',
+    this.explicitEnvNamespace = '',
+    this.localDraftTtl = const Duration(hours: 24),
   });
 
   /// Parses and validates [rawApiBaseUrl] and optional public Reverb config.
@@ -28,9 +32,15 @@ class AppConfig {
     String reverbHost = '',
     String reverbPort = '',
     String reverbScheme = '',
+    String envNamespace = '',
+    int localDraftTtlHours = 24,
   }) {
     final trimmed = rawApiBaseUrl.trim();
     final parsedPort = int.tryParse(reverbPort.trim());
+    final effectiveTtlHours = localDraftTtlHours < 1 ? 24 : localDraftTtlHours;
+    final ttl = Duration(hours: effectiveTtlHours);
+    final trimmedNamespace = envNamespace.trim().toLowerCase();
+
     if (trimmed.isEmpty) {
       return AppConfig._(
         rawApiBaseUrl: rawApiBaseUrl,
@@ -42,6 +52,8 @@ class AppConfig {
         reverbHost: reverbHost.trim(),
         reverbPort: parsedPort,
         reverbScheme: reverbScheme.trim().toLowerCase(),
+        explicitEnvNamespace: trimmedNamespace,
+        localDraftTtl: ttl,
       );
     }
 
@@ -61,6 +73,8 @@ class AppConfig {
         reverbHost: reverbHost.trim(),
         reverbPort: parsedPort,
         reverbScheme: reverbScheme.trim().toLowerCase(),
+        explicitEnvNamespace: trimmedNamespace,
+        localDraftTtl: ttl,
       );
     }
 
@@ -72,6 +86,8 @@ class AppConfig {
       reverbHost: reverbHost.trim(),
       reverbPort: parsedPort,
       reverbScheme: reverbScheme.trim().toLowerCase(),
+      explicitEnvNamespace: trimmedNamespace,
+      localDraftTtl: ttl,
     );
   }
 
@@ -82,12 +98,19 @@ class AppConfig {
     const rHost = String.fromEnvironment(reverbHostEnvKey);
     const rPort = String.fromEnvironment(reverbPortEnvKey);
     const rScheme = String.fromEnvironment(reverbSchemeEnvKey);
+    const rEnvNamespace = String.fromEnvironment(appEnvNamespaceEnvKey);
+    const rTtlHours = int.fromEnvironment(
+      localDraftTtlHoursEnvKey,
+      defaultValue: 24,
+    );
     return AppConfig.fromRaw(
       raw,
       reverbAppKey: rKey,
       reverbHost: rHost,
       reverbPort: rPort,
       reverbScheme: rScheme,
+      envNamespace: rEnvNamespace,
+      localDraftTtlHours: rTtlHours,
     );
   }
 
@@ -98,9 +121,21 @@ class AppConfig {
   final String reverbHost;
   final int? reverbPort;
   final String reverbScheme;
+  final String explicitEnvNamespace;
+  final Duration localDraftTtl;
 
   bool get isValid => baseUri != null && validationError == null;
   bool get hasReverbConfig => isValid && reverbAppKey.isNotEmpty;
+
+  /// Canonical environment namespace used to isolate local drafts between
+  /// staging, local, and production backends.
+  String get envNamespace {
+    if (explicitEnvNamespace.isNotEmpty) return explicitEnvNamespace;
+    final base = baseUri;
+    if (base == null) return 'unconfigured';
+    return '${base.scheme}://${base.host}:${base.port}${base.path}'
+        .toLowerCase();
+  }
 
   /// Public WebSocket URI for Laravel Reverb (Pusher protocol).
   /// Returns `null` when `REVERB_APP_KEY` is not configured.

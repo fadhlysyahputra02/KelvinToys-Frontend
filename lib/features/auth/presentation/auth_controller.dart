@@ -38,10 +38,14 @@ final class AuthUnauthenticated extends AuthState {
   const AuthUnauthenticated({
     this.noticeMessage,
     this.isSessionReplaced = false,
+    this.isAccountDisabled = false,
+    this.isExplicitLogout = false,
   });
 
   final String? noticeMessage;
   final bool isSessionReplaced;
+  final bool isAccountDisabled;
+  final bool isExplicitLogout;
 }
 
 class AuthController extends Notifier<AuthState> {
@@ -111,7 +115,10 @@ class AuthController extends Notifier<AuthState> {
       );
     } on AccountDisabledFailure catch (failure) {
       _clearUserCaches();
-      state = AuthUnauthenticated(noticeMessage: failure.message);
+      state = AuthUnauthenticated(
+        noticeMessage: failure.message,
+        isAccountDisabled: true,
+      );
     } on ApiFailure catch (failure) {
       // Network or 5xx errors must NOT log the user out or allow access.
       state = AuthRestoreFailed(failure);
@@ -156,7 +163,7 @@ class AuthController extends Notifier<AuthState> {
       // Even if network fails during logout, clear local session state.
     } finally {
       _clearUserCaches();
-      state = const AuthUnauthenticated();
+      state = const AuthUnauthenticated(isExplicitLogout: true);
       _isMutatingAuth = false;
     }
   }
@@ -191,6 +198,7 @@ class AuthController extends Notifier<AuthState> {
           _clearUserCaches();
           state = const AuthUnauthenticated(
             noticeMessage: 'Akun Anda telah dinonaktifkan oleh administrator.',
+            isAccountDisabled: true,
           );
           return;
         }
@@ -230,8 +238,15 @@ class AuthController extends Notifier<AuthState> {
       return;
     }
 
-    if (failure is AccountDisabledFailure ||
-        failure is UnauthenticatedFailure) {
+    if (failure is AccountDisabledFailure) {
+      state = AuthUnauthenticated(
+        noticeMessage: failure.message,
+        isAccountDisabled: true,
+      );
+      return;
+    }
+
+    if (failure is UnauthenticatedFailure) {
       state = AuthUnauthenticated(noticeMessage: failure.message);
     }
   }

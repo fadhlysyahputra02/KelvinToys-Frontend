@@ -41,7 +41,7 @@ class StockMovement {
 
   String get movementTypeLabel => switch (movementType) {
     'initial_stock' => 'Stok Awal',
-    'restock' => 'Restock',
+    'restock' => 'Tambah Stok',
     'mark_unsellable' => 'Tandai Tidak Layak Jual',
     'receive_unsellable' => 'Terima Barang Tidak Layak',
     'restore_sellable' => 'Kembalikan ke Layak Jual',

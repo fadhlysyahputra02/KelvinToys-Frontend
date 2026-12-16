@@ -6,6 +6,7 @@ class DecimalPrice {
   DecimalPrice._();
 
   static final RegExp _canonicalRegex = RegExp(r'^\d+(\.\d{1,2})?$');
+  static final RegExp _signedCanonicalRegex = RegExp(r'^-?\d+(\.\d{1,2})?$');
   static final RegExp _thousandGroupRegex = RegExp(r'^\d{1,3}(\.\d{3})+$');
 
   /// Validates and normalizes an Indonesian or standard decimal price input
@@ -163,6 +164,98 @@ class DecimalPrice {
 
   static bool isZero(String canonicalDecimal) {
     return parseBackendDecimal(canonicalDecimal) == '0.00';
+  }
+
+  /// Validates that [value] from the backend is a signed decimal string
+  /// (up to 2 decimal places, e.g. `"-15000.00"` or `"63000.00"`).
+  static String? parseSignedBackendDecimal(dynamic value) {
+    if (value is int) {
+      return '$value.00';
+    }
+    if (value is! String) return null;
+    final trimmed = value.trim();
+    if (!_signedCanonicalRegex.hasMatch(trimmed)) return null;
+    final isNeg = trimmed.startsWith('-');
+    final unsigned = isNeg ? trimmed.substring(1) : trimmed;
+    final parts = unsigned.split('.');
+    final intPart = _stripLeadingZeros(parts[0]);
+    final decPart = parts.length == 2 ? parts[1].padRight(2, '0') : '00';
+    if (intPart == '0' && decPart == '00') {
+      return '0.00';
+    }
+    return isNeg ? '-$intPart.$decPart' : '$intPart.$decPart';
+  }
+
+  /// Formats a signed canonical backend decimal string (`"-15000.50"`) into
+  /// Indonesian display format (`"-Rp 15.000,50"` or `"-Rp 15.000"`).
+  static String formatSignedIdr(String canonicalDecimal) {
+    final normalized = parseSignedBackendDecimal(canonicalDecimal);
+    if (normalized == null) return canonicalDecimal;
+    final isNeg = normalized.startsWith('-');
+    final unsigned = isNeg ? normalized.substring(1) : normalized;
+    final formatted = formatIdr(unsigned);
+    return isNeg ? '-$formatted' : formatted;
+  }
+
+  static bool isNegative(String canonicalDecimal) {
+    final normalized = parseSignedBackendDecimal(canonicalDecimal);
+    return normalized != null && normalized.startsWith('-');
+  }
+
+  /// Sums signed canonical decimal strings using exact `BigInt` arithmetic
+  /// (no `double`) and returns a signed canonical 2-decimal string.
+  static String sumSignedDecimals(Iterable<String> signedDecimals) {
+    var totalCents = BigInt.zero;
+    for (final raw in signedDecimals) {
+      final normalized = parseSignedBackendDecimal(raw);
+      if (normalized == null) continue;
+      final isNeg = normalized.startsWith('-');
+      final unsigned = isNeg ? normalized.substring(1) : normalized;
+      final parts = unsigned.split('.');
+      final cents = BigInt.parse('${parts[0]}${parts[1]}');
+      totalCents += isNeg ? -cents : cents;
+    }
+    if (totalCents == BigInt.zero) return '0.00';
+    final isNeg = totalCents.isNegative;
+    final absCents = isNeg ? -totalCents : totalCents;
+    final padded = absCents.toString().padLeft(3, '0');
+    final intPart = padded.substring(0, padded.length - 2);
+    final decPart = padded.substring(padded.length - 2);
+    return isNeg ? '-$intPart.$decPart' : '$intPart.$decPart';
+  }
+
+  /// Formats a numeric percentage string (e.g. `"21.0526"` or `"21.05"`) into
+  /// Indonesian 2-decimal format (`"21,05%"`) using `BigInt` half-up rounding,
+  /// or `"—"` when `null`.
+  static String formatPercentId(dynamic rawPercent) {
+    if (rawPercent == null) return '—';
+    final rawStr = rawPercent is num
+        ? rawPercent.toString()
+        : rawPercent is String
+        ? rawPercent.trim()
+        : null;
+    if (rawStr == null || rawStr.isEmpty) return '—';
+    final match = RegExp(r'^(-?)(\d+)(?:\.(\d+))?$').firstMatch(rawStr);
+    if (match == null) return '$rawStr%';
+
+    final isNeg = match.group(1) == '-';
+    final intDigits = match.group(2)!;
+    final fracDigits = match.group(3) ?? '';
+
+    final paddedFrac = fracDigits.padRight(3, '0');
+    final twoFrac = paddedFrac.substring(0, 2);
+    final thirdDigit = int.parse(paddedFrac[2]);
+
+    var scaled = BigInt.parse('$intDigits$twoFrac');
+    if (thirdDigit >= 5) {
+      scaled += BigInt.one;
+    }
+    if (scaled == BigInt.zero) return '0,00%';
+
+    final padded = scaled.toString().padLeft(3, '0');
+    final intOut = _stripLeadingZeros(padded.substring(0, padded.length - 2));
+    final decOut = padded.substring(padded.length - 2);
+    return '${isNeg ? '-' : ''}$intOut,$decOut%';
   }
 
   /// Sums canonical decimal strings using exact integer `BigInt` arithmetic

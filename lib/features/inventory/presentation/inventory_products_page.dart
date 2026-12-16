@@ -110,7 +110,7 @@ class _InventoryProductsPageState extends ConsumerState<InventoryProductsPage> {
                         }
                       },
                       icon: const Icon(Icons.add_box_outlined),
-                      label: const Text('Input Restock'),
+                      label: const Text('Input Tambah Stok'),
                     ),
                   ],
                 ),

@@ -315,6 +315,9 @@ class _FakeSalesRepo implements SalesRepository {
   @override
   Future<Sale> fetchSaleDetail(int saleId) async =>
       _makeSale(includeAdminCost: false);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 const _adminUser = UserAccount(
@@ -500,7 +503,7 @@ void main() {
 
         // Enter line discount = 5000 (not 5000 * 6)
         await tester.enterText(
-          find.widgetWithText(TextFormField, 'Diskon baris (Rp)'),
+          find.widgetWithText(TextFormField, 'Potongan total baris (Rp)'),
           '5000',
         );
         await tester.pump(const Duration(milliseconds: 450));
@@ -544,11 +547,11 @@ void main() {
         );
 
         // Submit -> confirms -> triggers BelowCost -> ack -> retries with SAME idempotency_key
-        await tester.ensureVisible(find.text('Finalisasi Penjualan'));
-        await tester.tap(find.text('Finalisasi Penjualan'));
+        await tester.ensureVisible(find.text('Selesaikan Penjualan'));
+        await tester.tap(find.text('Selesaikan Penjualan'));
         await tester.pumpAndSettle();
         await tester.tap(
-          find.widgetWithText(FilledButton, 'Finalisasi Penjualan'),
+          find.widgetWithText(FilledButton, 'Selesaikan Penjualan'),
         );
         await tester.pumpAndSettle();
 
@@ -563,7 +566,7 @@ void main() {
 
         // Navigated to SaleDetailPage (read-only, no Print/Retur buttons)
         expect(find.text('SL-20261214155000-XY12AB'), findsWidgets);
-        expect(find.text('Final (Lunas)'), findsOneWidget);
+        expect(find.text('Penjualan Selesai'), findsOneWidget);
         expect(find.text('Print'), findsNothing);
         expect(find.text('Retur'), findsNothing);
       },
@@ -643,11 +646,11 @@ void main() {
           '60000',
         );
         await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text('Finalisasi Penjualan'));
-        await tester.tap(find.text('Finalisasi Penjualan'));
+        await tester.ensureVisible(find.text('Selesaikan Penjualan'));
+        await tester.tap(find.text('Selesaikan Penjualan'));
         await tester.pumpAndSettle();
         await tester.tap(
-          find.widgetWithText(FilledButton, 'Finalisasi Penjualan'),
+          find.widgetWithText(FilledButton, 'Selesaikan Penjualan'),
         );
         await tester.pumpAndSettle();
 

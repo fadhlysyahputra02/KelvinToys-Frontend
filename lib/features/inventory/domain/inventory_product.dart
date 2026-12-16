@@ -16,6 +16,7 @@ class InventoryProduct {
     this.availableStock,
     this.inventoryRevision = 0,
     this.unsellableStock,
+    this.returnPendingInspectionStock,
     required this.isActive,
     this.latestCostPiece,
     this.hasStockHistory,
@@ -40,6 +41,9 @@ class InventoryProduct {
 
   /// Admin-only unsellable stock balance (`null` on sales responses).
   final int? unsellableStock;
+
+  /// Admin-only stock awaiting return inspection (`null` on sales responses).
+  final int? returnPendingInspectionStock;
   final bool isActive;
 
   int get effectiveAvailableStock =>
@@ -112,6 +116,9 @@ class InventoryProduct {
     final rawDeleteBlockReason = json['delete_block_reason'];
     final rawVersion = json['version'];
     final rawUnsellable = json['unsellable_stock'];
+    final rawPendingInspection =
+        json['return_pending_inspection_stock'] ??
+        json['return_pending_inspection'];
     final rawReserved = json['reserved_stock'];
     final rawTempReserved = json['temp_reserved_stock'];
     final rawAvailable = json['available_stock'];
@@ -130,6 +137,9 @@ class InventoryProduct {
       availableStock: rawAvailable is int ? rawAvailable : null,
       inventoryRevision: rawInventoryRevision is int ? rawInventoryRevision : 0,
       unsellableStock: rawUnsellable is int ? rawUnsellable : null,
+      returnPendingInspectionStock: rawPendingInspection is int
+          ? rawPendingInspection
+          : null,
       isActive: isActive,
       latestCostPiece: latestCost,
       hasStockHistory: rawHasHistory is bool ? rawHasHistory : null,

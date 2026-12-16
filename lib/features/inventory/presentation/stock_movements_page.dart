@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/routes.dart';
 import '../../../core/widgets/responsive_center_container.dart';
+import '../../../core/widgets/responsive_layout.dart';
 import '../domain/stock_receipt.dart';
 import 'stock_movements_controller.dart';
 
@@ -34,29 +36,26 @@ class _StockMovementsPageState extends ConsumerState<StockMovementsPage> {
     final colorScheme = theme.colorScheme;
 
     return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          tooltip: 'Kembali',
-          onPressed: () => context.go('/inventory'),
-          icon: const Icon(Icons.arrow_back),
-        ),
-        title: const Text('Riwayat Pergerakan Stok'),
-        actions: [
-          IconButton(
-            tooltip: 'Muat Ulang',
-            onPressed: state.isLoading
-                ? null
-                : () => controller.loadMovements(),
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
       body: SafeArea(
         child: ResponsiveCenterContainer(
-          maxWidth: 880,
+          maxWidth: 960,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              PageHeader(
+                title: 'Riwayat Pergerakan Stok',
+                onBack: () => context.go(AppRoutes.adminProducts),
+                backTooltip: 'Kembali ke Barang & Stok',
+                actions: [
+                  IconButton(
+                    tooltip: 'Muat Ulang',
+                    onPressed: state.isLoading
+                        ? null
+                        : () => controller.loadMovements(),
+                    icon: const Icon(Icons.refresh),
+                  ),
+                ],
+              ),
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
@@ -72,7 +71,7 @@ class _StockMovementsPageState extends ConsumerState<StockMovementsPage> {
                       ),
                       ButtonSegment<StockReceiptType?>(
                         value: StockReceiptType.restock,
-                        label: Text('Restock'),
+                        label: Text('Tambah Stok'),
                       ),
                     ],
                     selected: <StockReceiptType?>{state.typeFilter},

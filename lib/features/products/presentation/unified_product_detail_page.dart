@@ -4,11 +4,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/routes.dart';
+import '../../../core/drafts/form_draft_coordinator.dart';
+import '../../../core/drafts/local_draft_record.dart';
+import '../../../core/drafts/widgets/form_draft_banner.dart';
+import '../../../core/navigation/navigation_guard.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/realtime/reverb_client.dart';
+import '../../../core/recovery/recovery_repository.dart';
 import '../../../core/utils/decimal_price.dart';
 import '../../../core/utils/idempotency_key.dart';
+import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/responsive_center_container.dart';
+import '../../../core/widgets/responsive_layout.dart';
+import '../../../core/widgets/status_badge.dart';
 import '../../auth/domain/user_account.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../inventory/data/inventory_repository.dart';
@@ -26,9 +35,18 @@ import 'widgets/stock_condition_section.dart';
 enum _HistoryTab { receipts, movements, operations, costHistory }
 
 class UnifiedProductDetailPage extends ConsumerStatefulWidget {
-  const UnifiedProductDetailPage({required this.productId, super.key});
+  const UnifiedProductDetailPage({
+    required this.productId,
+    this.focusEdit = false,
+    this.initialTabParam,
+    this.preferredDraftId,
+    super.key,
+  });
 
   final int productId;
+  final bool focusEdit;
+  final String? initialTabParam;
+  final String? preferredDraftId;
 
   @override
   ConsumerState<UnifiedProductDetailPage> createState() =>
@@ -60,6 +78,8 @@ class _UnifiedProductDetailPageState
   final _priceBoxController = TextEditingController();
   bool _isActive = true;
   bool _hasUnsavedDraft = false;
+  bool _bypassLeaveGuard = false;
+  VoidCallback? _unregisterGuard;
   bool _isSavingEdit = false;
   bool _isDeleting = false;
   String? _editError;
@@ -80,6 +100,9 @@ class _UnifiedProductDetailPageState
   bool _stockAmbiguousNetwork = false;
   String? _stockIdempotencyKey;
   String? _stockPayloadSignature;
+  late final FormDraftCoordinator _editCoordinator;
+  late final FormDraftCoordinator _stockCoordinator;
+  late final FormDraftCoordinator _costCoordinator;
 
   // Bagian C2 — Ubah Modal inline form
   bool _showCostForm = false;
@@ -104,10 +127,46 @@ class _UnifiedProductDetailPageState
   @override
   void initState() {
     super.initState();
+    _editCoordinator = FormDraftCoordinator.of(
+      context,
+      formType: DraftFormType.productEdit,
+      resourceId: widget.productId,
+      preferredDraftId: widget.preferredDraftId,
+    )..attachPayloadBuilder(_buildEditPayload);
+    _stockCoordinator = FormDraftCoordinator.of(
+      context,
+      formType: DraftFormType.productInlineStockReceipt,
+      resourceId: widget.productId,
+      preferredDraftId: widget.preferredDraftId,
+    )..attachPayloadBuilder(_buildInlineStockPayload);
+    _costCoordinator = FormDraftCoordinator.of(
+      context,
+      formType: DraftFormType.productInlineCostAdjust,
+      resourceId: widget.productId,
+      preferredDraftId: widget.preferredDraftId,
+    )..attachPayloadBuilder(_buildInlineCostPayload);
+    _historyTab = switch (widget.initialTabParam?.toLowerCase()) {
+      'pergerakan' => _HistoryTab.movements,
+      'operasi' => _HistoryTab.operations,
+      'modal' => _HistoryTab.costHistory,
+      _ => _HistoryTab.receipts,
+    };
     WidgetsBinding.instance.addObserver(this);
+    _unregisterGuard = ref
+        .read(navigationGuardRegistryProvider)
+        .register(_confirmLeavePage);
     Future.microtask(_loadProduct);
     _listenRealtime();
     _startPolling();
+  }
+
+  Future<bool> _confirmLeavePage() async {
+    if (_bypassLeaveGuard) return true;
+    final canLeave = await _ensureNoUnsavedDraft();
+    if (canLeave && mounted) {
+      _bypassLeaveGuard = true;
+    }
+    return canLeave;
   }
 
   void _listenRealtime() {
@@ -160,8 +219,180 @@ class _UnifiedProductDetailPageState
     _lifecycleState = state;
   }
 
+  ({
+    Map<String, dynamic> fields,
+    Map<String, dynamic>? versionSnapshot,
+    String? summaryTitle,
+  })
+  _buildEditPayload() {
+    final p = _product;
+    return (
+      fields: <String, dynamic>{
+        'item_code': _itemCodeController.text,
+        'name': _nameController.text,
+        'pieces_per_box': _piecesPerBoxController.text,
+        'selling_price_piece': _pricePieceController.text,
+        'selling_price_box': _priceBoxController.text,
+        'is_active': _isActive,
+      },
+      versionSnapshot: p == null
+          ? null
+          : <String, dynamic>{
+              'version': p.version,
+              'pieces_per_box': p.piecesPerBox,
+              'selling_price_piece': p.sellingPricePiece,
+              'selling_price_box': p.sellingPriceBox,
+              'latest_cost_piece': p.latestCostPiece,
+              'is_active': p.isActive,
+            },
+      summaryTitle: p != null ? '${p.itemCode} — ${p.name}' : null,
+    );
+  }
+
+  ({
+    Map<String, dynamic> fields,
+    Map<String, dynamic>? versionSnapshot,
+    String? summaryTitle,
+  })
+  _buildInlineStockPayload() {
+    final p = _product;
+    return (
+      fields: <String, dynamic>{
+        'receipt_type':
+            (_activeStockAction ?? StockReceiptType.restock).apiValue,
+        'unit': _stockUnit.apiValue,
+        'qty': _stockQtyController.text,
+        'cost': _stockCostController.text,
+        'set_as_latest_cost': _setAsLatestCost,
+        'notes': _stockNotesController.text,
+      },
+      versionSnapshot: p == null
+          ? null
+          : <String, dynamic>{
+              'version': p.version,
+              'pieces_per_box': p.piecesPerBox,
+              'latest_cost_piece': p.latestCostPiece,
+              'is_active': p.isActive,
+            },
+      summaryTitle: p != null ? '${p.itemCode} — ${p.name}' : null,
+    );
+  }
+
+  ({
+    Map<String, dynamic> fields,
+    Map<String, dynamic>? versionSnapshot,
+    String? summaryTitle,
+  })
+  _buildInlineCostPayload() {
+    final p = _product;
+    return (
+      fields: <String, dynamic>{
+        'latest_cost_piece': _newCostController.text,
+        'reason': _costReasonController.text,
+      },
+      versionSnapshot: p == null
+          ? null
+          : <String, dynamic>{
+              'version': p.version,
+              'latest_cost_piece': p.latestCostPiece,
+              'selling_price_piece': p.sellingPricePiece,
+              'selling_price_box': p.sellingPriceBox,
+              'is_active': p.isActive,
+            },
+      summaryTitle: p != null ? '${p.itemCode} — ${p.name}' : null,
+    );
+  }
+
+  void _applyRecoveredEditDraft(LocalDraftRecord record) {
+    final f = record.fields;
+    setState(() {
+      _itemCodeController.text = (f['item_code'] as String?) ?? '';
+      _nameController.text = (f['name'] as String?) ?? '';
+      _piecesPerBoxController.text = (f['pieces_per_box'] as String?) ?? '';
+      _pricePieceController.text = (f['selling_price_piece'] as String?) ?? '';
+      _priceBoxController.text = (f['selling_price_box'] as String?) ?? '';
+      if (f['is_active'] is bool) _isActive = f['is_active'] as bool;
+      _hasUnsavedDraft = true;
+      _ackSimilarName = false;
+      _ackEditBelowCost = false;
+      _editError = null;
+    });
+    final p = _product;
+    if (p != null) {
+      _editCoordinator.evaluateServerSnapshotDrift(
+        savedSnapshot: record.versionSnapshot,
+        latestServerSnapshot: <String, dynamic>{
+          'version': p.version,
+          'pieces_per_box': p.piecesPerBox,
+          'selling_price_piece': p.sellingPricePiece,
+          'selling_price_box': p.sellingPriceBox,
+          'latest_cost_piece': p.latestCostPiece,
+          'is_active': p.isActive,
+        },
+      );
+    }
+  }
+
+  void _applyRecoveredInlineStockDraft(LocalDraftRecord record) {
+    final f = record.fields;
+    setState(() {
+      _activeStockAction = f['receipt_type'] == 'initial_stock'
+          ? StockReceiptType.initialStock
+          : StockReceiptType.restock;
+      _stockUnit = f['unit'] == 'box' ? StockInputUnit.box : StockInputUnit.pcs;
+      _stockQtyController.text = (f['qty'] as String?) ?? '1';
+      _stockCostController.text = (f['cost'] as String?) ?? '';
+      _setAsLatestCost = f['set_as_latest_cost'] == true;
+      _stockNotesController.text = (f['notes'] as String?) ?? '';
+      _stockError = null;
+    });
+    if (record.pendingOperation?.idempotencyKey != null) {
+      _stockIdempotencyKey = record.pendingOperation!.idempotencyKey;
+      _stockPayloadSignature = null;
+    }
+    final p = _product;
+    if (p != null) {
+      _stockCoordinator.evaluateServerSnapshotDrift(
+        savedSnapshot: record.versionSnapshot,
+        latestServerSnapshot: <String, dynamic>{
+          'version': p.version,
+          'pieces_per_box': p.piecesPerBox,
+          'latest_cost_piece': p.latestCostPiece,
+          'is_active': p.isActive,
+        },
+      );
+    }
+  }
+
+  void _applyRecoveredInlineCostDraft(LocalDraftRecord record) {
+    final f = record.fields;
+    setState(() {
+      _showCostForm = true;
+      _newCostController.text = (f['latest_cost_piece'] as String?) ?? '';
+      _costReasonController.text = (f['reason'] as String?) ?? '';
+      _costError = null;
+    });
+    final p = _product;
+    if (p != null) {
+      _costCoordinator.evaluateServerSnapshotDrift(
+        savedSnapshot: record.versionSnapshot,
+        latestServerSnapshot: <String, dynamic>{
+          'version': p.version,
+          'latest_cost_piece': p.latestCostPiece,
+          'selling_price_piece': p.sellingPricePiece,
+          'selling_price_box': p.sellingPriceBox,
+          'is_active': p.isActive,
+        },
+      );
+    }
+  }
+
   @override
   void dispose() {
+    _editCoordinator.dispose();
+    _stockCoordinator.dispose();
+    _costCoordinator.dispose();
+    _unregisterGuard?.call();
     WidgetsBinding.instance.removeObserver(this);
     _pollingTimer?.cancel();
     _realtimeDebounce?.cancel();
@@ -209,6 +440,9 @@ class _UnifiedProductDetailPageState
       final auth = ref.read(authControllerProvider);
       if (auth is AuthAuthenticated &&
           auth.user.role == UserRole.administrator) {
+        await _editCoordinator.checkForRecoverableDraft();
+        await _stockCoordinator.checkForRecoverableDraft();
+        await _costCoordinator.checkForRecoverableDraft();
         await _loadHistory(page: 1);
       }
     } on ApiFailure catch (failure) {
@@ -282,6 +516,7 @@ class _UnifiedProductDetailPageState
       if (nameChanged) _ackSimilarName = false;
       if (priceChanged) _ackEditBelowCost = false;
     });
+    _editCoordinator.scheduleAutosave();
   }
 
   Future<bool> _ensureNoUnsavedDraft() async {
@@ -308,6 +543,8 @@ class _UnifiedProductDetailPageState
       ),
     );
     if (discard == true && _product != null && mounted) {
+      await _editCoordinator.discardDraft();
+      if (!mounted) return false;
       setState(() => _syncEditControllersFromProduct(_product!));
       return true;
     }
@@ -318,6 +555,13 @@ class _UnifiedProductDetailPageState
   Future<void> _saveProductChanges() async {
     if (_isSavingEdit || _product == null) return;
     if (!(_editFormKey.currentState?.validate() ?? false)) return;
+    if (_editCoordinator.hasUnreviewedServerDrift) {
+      setState(() {
+        _editError =
+            'Data barang di server berubah sejak draft dibuat. Tandai sudah meninjau perubahan sebelum menyimpan.';
+      });
+      return;
+    }
 
     final piecesPerBox = int.tryParse(_piecesPerBoxController.text.trim());
     final pricePiece = DecimalPrice.normalizeInput(_pricePieceController.text);
@@ -327,6 +571,28 @@ class _UnifiedProductDetailPageState
         pricePiece == null ||
         priceBox == null ||
         version == null) {
+      return;
+    }
+
+    final prep = await _editCoordinator.prepareMutation(
+      operationName: 'admin.products.update',
+      supportsRecoveryLookup: false,
+      supportsSafeIdempotentReplay: false,
+      canonicalPayload: <String, dynamic>{
+        'product_id': _product!.id,
+        'item_code': _itemCodeController.text.trim(),
+        'name': _nameController.text.trim(),
+        'pieces_per_box': piecesPerBox,
+        'selling_price_piece': pricePiece,
+        'selling_price_box': priceBox,
+        'is_active': _isActive,
+        'version': version,
+      },
+      resourceVersionAtAttempt: version,
+    );
+    if (!mounted) return;
+    if (!prep.canProceed) {
+      setState(() => _editError = prep.blockedMessage);
       return;
     }
 
@@ -353,8 +619,11 @@ class _UnifiedProductDetailPageState
           );
       if (!mounted) return;
       _didMutate = true;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Perubahan barang berhasil disimpan.')),
+      await _editCoordinator.markSubmitSucceededAndClearDraft();
+      if (!mounted) return;
+      AppSnackBar.showSuccess(
+        'Perubahan barang berhasil disimpan.',
+        context: context,
       );
       await _loadProduct(preserveDraft: false);
     } on SimilarNameConfirmationFailure catch (failure) {
@@ -383,11 +652,23 @@ class _UnifiedProductDetailPageState
       await _handleVersionConflict(failure);
     } on ValidationFailure catch (failure) {
       if (!mounted) return;
+      await _editCoordinator.markMutationRejected(failure.message);
+      if (!mounted) return;
       setState(() {
         _editError = failure.message;
         _editFieldErrors = failure.fieldErrors;
       });
+    } on NetworkConnectionFailure catch (failure) {
+      if (!mounted) return;
+      const msg =
+          'Hasil perubahan barang belum dapat dipastikan karena koneksi terputus/timeout. '
+          'Muat ulang detail barang sebelum mengirim ulang.';
+      await _editCoordinator.markMutationAmbiguous(errorMessage: msg);
+      if (!mounted) return;
+      setState(() => _editError = '${failure.message} $msg');
     } on ApiFailure catch (failure) {
+      if (!mounted) return;
+      await _editCoordinator.markMutationRejected(failure.message);
       if (!mounted) return;
       setState(() => _editError = failure.message);
     } finally {
@@ -433,12 +714,7 @@ class _UnifiedProductDetailPageState
       await _handleVersionConflict(failure);
     } on ApiFailure catch (failure) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(failure.message),
-          backgroundColor: Theme.of(context).colorScheme.error,
-        ),
-      );
+      AppSnackBar.showError(failure.message, context: context);
     } finally {
       if (mounted) setState(() => _isSavingEdit = false);
     }
@@ -498,10 +774,17 @@ class _UnifiedProductDetailPageState
           .deleteProduct(id: p.id, version: version);
       if (!mounted) return;
       _didMutate = true;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Barang ${result.itemCode} berhasil dihapus.')),
+      _hasUnsavedDraft = false;
+      _bypassLeaveGuard = true;
+      AppSnackBar.showSuccess(
+        'Barang ${result.itemCode} berhasil dihapus.',
+        context: context,
       );
-      context.pop(true);
+      if (context.canPop()) {
+        context.pop(true);
+      } else {
+        context.go(AppRoutes.adminProducts);
+      }
     } on ProductDeleteBlockedFailure catch (failure) {
       if (!mounted) return;
       setState(() => _isDeleting = false);
@@ -513,12 +796,7 @@ class _UnifiedProductDetailPageState
     } on ApiFailure catch (failure) {
       if (!mounted) return;
       setState(() => _isDeleting = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(failure.message),
-          backgroundColor: Theme.of(context).colorScheme.error,
-        ),
-      );
+      AppSnackBar.showError(failure.message, context: context);
     } finally {
       if (mounted && _isDeleting) {
         setState(() => _isDeleting = false);
@@ -601,6 +879,13 @@ class _UnifiedProductDetailPageState
       _stockIdempotencyKey = IdempotencyKey.generateUuidV4();
       _stockPayloadSignature = sig;
     }
+    if (_stockCoordinator.hasUnreviewedServerDrift) {
+      setState(() {
+        _stockError =
+            'Data barang di server berubah sejak draft dibuat. Tinjau ulang perubahan sebelum menyimpan.';
+      });
+      return;
+    }
 
     if (!acknowledgeZeroCost && !acknowledgeBelowCost) {
       final totalPcs = _stockUnit == StockInputUnit.box
@@ -617,6 +902,29 @@ class _UnifiedProductDetailPageState
         confirmLabel: 'Konfirmasi',
       );
       if (confirmed != true || !mounted) return;
+    }
+
+    final prep = await _stockCoordinator.prepareMutation(
+      operationName: _activeStockAction == StockReceiptType.initialStock
+          ? RecoveryOperationType.inventoryInitialStock.apiValue
+          : RecoveryOperationType.inventoryRestock.apiValue,
+      supportsRecoveryLookup: true,
+      supportsSafeIdempotentReplay: true,
+      idempotencyKey: _stockIdempotencyKey,
+      canonicalPayload: <String, dynamic>{
+        'product_id': _product!.id,
+        'input_quantity': item.inputQuantity,
+        'input_unit': item.inputUnit.apiValue,
+        'unit_cost_piece': item.unitCostPiece,
+        'set_as_latest_cost': item.setAsLatestCost,
+        'notes': _stockNotesController.text.trim(),
+      },
+      resourceVersionAtAttempt: _product!.version,
+    );
+    if (!mounted) return;
+    if (!prep.canProceed) {
+      setState(() => _stockError = prep.blockedMessage);
+      return;
     }
 
     setState(() {
@@ -650,16 +958,15 @@ class _UnifiedProductDetailPageState
       _stockQtyController.text = '1';
       _stockCostController.clear();
       _stockNotesController.clear();
+      await _stockCoordinator.markSubmitSucceededAndClearDraft();
+      if (!mounted) return;
       setState(() {
         _activeStockAction = null;
         _isSubmittingStock = false;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Dokumen ${result.receipt.receiptNumber} berhasil diposting.',
-          ),
-        ),
+      AppSnackBar.showSuccess(
+        'Dokumen ${result.receipt.receiptNumber} berhasil diposting.',
+        context: context,
       );
       await _loadProduct(preserveDraft: false);
     } on ZeroCostConfirmationFailure catch (failure) {
@@ -695,14 +1002,18 @@ class _UnifiedProductDetailPageState
       await _loadProduct(preserveDraft: false);
     } on NetworkConnectionFailure catch (failure) {
       if (!mounted) return;
+      const msg =
+          'Hasil belum dapat dipastikan. Periksa riwayat/hasil penerimaan terlebih dahulu atau kirim ulang dengan key yang sama.';
+      await _stockCoordinator.markMutationAmbiguous(errorMessage: msg);
+      if (!mounted) return;
       setState(() {
         _isSubmittingStock = false;
-        _stockError =
-            '${failure.message} Status penyimpanan belum diketahui. Periksa '
-            'riwayat penerimaan di bawah sebelum memulai operasi baru.';
+        _stockError = '${failure.message} $msg';
         _stockAmbiguousNetwork = true;
       });
     } on ApiFailure catch (failure) {
+      if (!mounted) return;
+      await _stockCoordinator.markMutationRejected(failure.message);
       if (!mounted) return;
       setState(() {
         _isSubmittingStock = false;
@@ -732,10 +1043,35 @@ class _UnifiedProductDetailPageState
   }) async {
     if (_isSavingCost || _product == null) return;
     if (!(_costFormKey.currentState?.validate() ?? false)) return;
+    if (_costCoordinator.hasUnreviewedServerDrift) {
+      setState(() {
+        _costError =
+            'Data barang/modal di server berubah sejak draft dibuat. Tinjau ulang sebelum menyimpan.';
+      });
+      return;
+    }
 
     final cost = DecimalPrice.normalizeInput(_newCostController.text);
     final version = _product!.version;
     if (cost == null || version == null) return;
+
+    final prep = await _costCoordinator.prepareMutation(
+      operationName: 'admin.products.cost_update',
+      supportsRecoveryLookup: false,
+      supportsSafeIdempotentReplay: false,
+      canonicalPayload: <String, dynamic>{
+        'product_id': _product!.id,
+        'version': version,
+        'latest_cost_piece': cost,
+        'reason': _costReasonController.text.trim(),
+      },
+      resourceVersionAtAttempt: version,
+    );
+    if (!mounted) return;
+    if (!prep.canProceed) {
+      setState(() => _costError = prep.blockedMessage);
+      return;
+    }
 
     setState(() {
       _isSavingCost = true;
@@ -756,12 +1092,15 @@ class _UnifiedProductDetailPageState
       if (!mounted) return;
       _didMutate = true;
       _costReasonController.clear();
+      await _costCoordinator.markSubmitSucceededAndClearDraft();
+      if (!mounted) return;
       setState(() {
         _showCostForm = false;
         _isSavingCost = false;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Modal terbaru berhasil diperbarui.')),
+      AppSnackBar.showSuccess(
+        'Modal terbaru berhasil diperbarui.',
+        context: context,
       );
       await _loadProduct(preserveDraft: false);
     } on ZeroCostConfirmationFailure catch (failure) {
@@ -792,7 +1131,19 @@ class _UnifiedProductDetailPageState
       if (!mounted) return;
       setState(() => _isSavingCost = false);
       await _handleVersionConflict(failure);
+    } on NetworkConnectionFailure catch (failure) {
+      if (!mounted) return;
+      const msg =
+          'Hasil perubahan modal belum dapat dipastikan. Periksa tab Riwayat Modal sebelum mengirim ulang.';
+      await _costCoordinator.markMutationAmbiguous(errorMessage: msg);
+      if (!mounted) return;
+      setState(() {
+        _isSavingCost = false;
+        _costError = '${failure.message} $msg';
+      });
     } on ApiFailure catch (failure) {
+      if (!mounted) return;
+      await _costCoordinator.markMutationRejected(failure.message);
       if (!mounted) return;
       setState(() {
         _isSavingCost = false;
@@ -962,71 +1313,100 @@ class _UnifiedProductDetailPageState
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authControllerProvider);
-    final isAdmin =
-        authState is AuthAuthenticated &&
-        authState.user.role == UserRole.administrator;
+    final role = authState is AuthAuthenticated
+        ? authState.user.role
+        : UserRole.sales;
+    final isAdmin = role == UserRole.administrator;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          onPressed: () => context.pop(_didMutate),
-          icon: const Icon(Icons.arrow_back),
-        ),
-        title: Text(_product?.name ?? 'Detail Barang & Stok'),
-        actions: [
-          IconButton(
-            tooltip: 'Muat Ulang',
-            onPressed: _isLoading
-                ? null
-                : () async {
-                    if (await _ensureNoUnsavedDraft()) {
-                      await _loadProduct(preserveDraft: false);
+    void navigateBack() {
+      if (context.canPop()) {
+        context.pop(_didMutate);
+      } else {
+        context.go(AppRoutes.productsFor(role));
+      }
+    }
+
+    return PopScope(
+      canPop: _bypassLeaveGuard || !_hasUnsavedDraft,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        final canLeave = await _confirmLeavePage();
+        if (canLeave && context.mounted) {
+          navigateBack();
+        }
+      },
+      child: Scaffold(
+        body: SafeArea(
+          child: ResponsiveCenterContainer(
+            maxWidth: 960,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                PageHeader(
+                  title: _product?.name ?? 'Detail Barang & Stok',
+                  subtitle: _product != null
+                      ? 'Kode: ${_product!.itemCode}'
+                      : null,
+                  onBack: () async {
+                    if (await _confirmLeavePage() && context.mounted) {
+                      navigateBack();
                     }
                   },
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: ResponsiveCenterContainer(
-          maxWidth: 920,
-          child: _isLoading
-              ? const Card(
-                  child: Padding(
-                    padding: EdgeInsets.all(32),
-                    child: Center(child: CircularProgressIndicator()),
-                  ),
-                )
-              : _loadError != null
-              ? Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          _loadError!.title,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            color: colorScheme.error,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(_loadError!.message),
-                        const SizedBox(height: 16),
-                        FilledButton(
-                          onPressed: () => _loadProduct(),
-                          child: const Text('Coba Lagi'),
-                        ),
-                      ],
+                  actions: [
+                    IconButton(
+                      tooltip: 'Muat Ulang',
+                      onPressed: _isLoading
+                          ? null
+                          : () async {
+                              if (await _ensureNoUnsavedDraft()) {
+                                await _loadProduct(preserveDraft: false);
+                              }
+                            },
+                      icon: const Icon(Icons.refresh),
                     ),
-                  ),
-                )
-              : isAdmin
-              ? _buildAdminBody(theme, colorScheme)
-              : _buildSalesBody(theme, colorScheme),
+                  ],
+                ),
+                if (_isLoading)
+                  const Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(32),
+                      child: Center(child: CircularProgressIndicator()),
+                    ),
+                  )
+                else if (_loadError != null)
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _loadError!.title,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              color: colorScheme.error,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(_loadError!.message),
+                          const SizedBox(height: 16),
+                          FilledButton(
+                            onPressed: () => _loadProduct(),
+                            child: const Text('Coba Lagi'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                else if (isAdmin)
+                  _buildAdminBody(theme, colorScheme)
+                else
+                  _buildSalesBody(theme, colorScheme),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -1103,7 +1483,7 @@ class _UnifiedProductDetailPageState
           child: ExpansionTile(
             initiallyExpanded: true,
             title: const Text(
-              'A. Identitas & Harga Jual',
+              'Informasi barang & harga',
               style: TextStyle(fontWeight: FontWeight.bold),
             ),
             children: [
@@ -1120,7 +1500,7 @@ class _UnifiedProductDetailPageState
           child: ExpansionTile(
             initiallyExpanded: _activeStockAction != null || _showCostForm,
             title: const Text(
-              'C. Tindakan Restock / Ubah Modal',
+              'Tindakan tambah stok & modal',
               style: TextStyle(fontWeight: FontWeight.bold),
             ),
             children: [
@@ -1136,7 +1516,7 @@ class _UnifiedProductDetailPageState
           clipBehavior: Clip.antiAlias,
           child: ExpansionTile(
             title: const Text(
-              'D. Riwayat Persediaan & Modal',
+              'Riwayat persediaan & modal',
               style: TextStyle(fontWeight: FontWeight.bold),
             ),
             children: [
@@ -1172,18 +1552,9 @@ class _UnifiedProductDetailPageState
                     ),
                   ),
                 ),
-                Chip(
-                  label: Text(p.isActive ? 'Aktif' : 'Nonaktif'),
-                  backgroundColor: p.isActive
-                      ? colorScheme.primaryContainer
-                      : colorScheme.errorContainer,
-                  labelStyle: TextStyle(
-                    color: p.isActive
-                        ? colorScheme.onPrimaryContainer
-                        : colorScheme.onErrorContainer,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+                p.isActive
+                    ? StatusBadge.active(colorScheme)
+                    : StatusBadge.inactive(colorScheme),
               ],
             ),
             const SizedBox(height: 12),
@@ -1223,12 +1594,17 @@ class _UnifiedProductDetailPageState
                   ),
                 ),
                 Text(
+                  'Menunggu inspeksi retur: ${p.returnPendingInspectionStock ?? 0} pcs',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(
                   'Modal terbaru: ${p.formattedLatestCost}',
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                Text('Versi: v${p.version ?? 1}'),
               ],
             ),
             _buildBookingsSummaryBlock(theme, colorScheme),
@@ -1291,7 +1667,7 @@ class _UnifiedProductDetailPageState
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'A. Identitas & Harga Jual',
+              'Informasi barang & harga',
               style: theme.textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.bold,
               ),
@@ -1310,6 +1686,16 @@ class _UnifiedProductDetailPageState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          FormDraftBanner(
+            coordinator: _editCoordinator,
+            onRestoreDraft: _applyRecoveredEditDraft,
+            onDiscardDraft: () {
+              if (_product != null) {
+                setState(() => _syncEditControllersFromProduct(_product!));
+              }
+            },
+            onCheckManualResult: () => _loadProduct(preserveDraft: false),
+          ),
           if (_editError != null) ...[
             Container(
               padding: const EdgeInsets.all(12),
@@ -1404,7 +1790,7 @@ class _UnifiedProductDetailPageState
                   ),
                   onChanged: (_) => _markDraftChanged(priceChanged: true),
                   decoration: InputDecoration(
-                    labelText: 'Harga Jual Dus',
+                    labelText: 'Harga Jual per Dus (Total 1 Dus)',
                     prefixText: 'Rp ',
                     border: const OutlineInputBorder(),
                     errorText:
@@ -1418,6 +1804,7 @@ class _UnifiedProductDetailPageState
             ],
           ),
           const SizedBox(height: 16),
+          const FormOfflineSubmitHint(),
           Wrap(
             spacing: 12,
             runSpacing: 12,
@@ -1472,7 +1859,7 @@ class _UnifiedProductDetailPageState
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'C. Tindakan Restock / Ubah Modal',
+              'Tindakan tambah stok & modal',
               style: theme.textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.bold,
               ),
@@ -1516,6 +1903,28 @@ class _UnifiedProductDetailPageState
             ),
           ],
         ),
+        if (_activeStockAction == null) ...[
+          const SizedBox(height: 8),
+          FormDraftBanner(
+            coordinator: _stockCoordinator,
+            onRestoreDraft: _applyRecoveredInlineStockDraft,
+            onOpenVerifiedResult: (lookup) async {
+              await _stockCoordinator.markSubmitSucceededAndClearDraft();
+              if (!mounted) return;
+              if (lookup.resourceId != null) {
+                context.push(AppRoutes.adminReceiptDetail(lookup.resourceId!));
+              } else {
+                await _loadProduct(preserveDraft: false);
+              }
+            },
+          ),
+        ],
+        if (!_showCostForm)
+          FormDraftBanner(
+            coordinator: _costCoordinator,
+            onRestoreDraft: _applyRecoveredInlineCostDraft,
+            onCheckManualResult: () => _loadProduct(preserveDraft: false),
+          ),
         if (_activeStockAction != null) ...[
           const Divider(height: 28),
           _buildInlineStockForm(theme, colorScheme, p),
@@ -1570,10 +1979,26 @@ class _UnifiedProductDetailPageState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          FormDraftBanner(
+            coordinator: _stockCoordinator,
+            onRestoreDraft: _applyRecoveredInlineStockDraft,
+            onOpenVerifiedResult: (lookup) async {
+              await _stockCoordinator.markSubmitSucceededAndClearDraft();
+              if (!mounted) return;
+              if (lookup.resourceId != null) {
+                context.push(AppRoutes.adminReceiptDetail(lookup.resourceId!));
+              } else {
+                await _loadProduct(preserveDraft: false);
+              }
+            },
+            onRetryWithSameKey: _isSubmittingStock
+                ? null
+                : () => _submitStock(),
+          ),
           Text(
             _activeStockAction == StockReceiptType.initialStock
                 ? 'Form Input Stok Awal'
-                : 'Form Tambah Stok (Restock)',
+                : 'Form Tambah Stok',
             style: theme.textTheme.titleSmall?.copyWith(
               fontWeight: FontWeight.bold,
             ),
@@ -1601,6 +2026,7 @@ class _UnifiedProductDetailPageState
                 width: 160,
                 child: DropdownButtonFormField<StockInputUnit>(
                   initialValue: _stockUnit,
+                  isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'Satuan',
                     border: OutlineInputBorder(),
@@ -1616,7 +2042,10 @@ class _UnifiedProductDetailPageState
                   onChanged: _isSubmittingStock
                       ? null
                       : (v) {
-                          if (v != null) setState(() => _stockUnit = v);
+                          if (v != null) {
+                            setState(() => _stockUnit = v);
+                            _stockCoordinator.scheduleAutosave();
+                          }
                         },
                 ),
               ),
@@ -1626,7 +2055,10 @@ class _UnifiedProductDetailPageState
                   controller: _stockQtyController,
                   enabled: !_isSubmittingStock,
                   keyboardType: TextInputType.number,
-                  onChanged: (_) => setState(() {}),
+                  onChanged: (_) {
+                    setState(() {});
+                    _stockCoordinator.scheduleAutosave();
+                  },
                   decoration: InputDecoration(
                     labelText: 'Jumlah (${_stockUnit.displayLabel})',
                     border: const OutlineInputBorder(),
@@ -1646,7 +2078,10 @@ class _UnifiedProductDetailPageState
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
-                  onChanged: (_) => setState(() {}),
+                  onChanged: (_) {
+                    setState(() {});
+                    _stockCoordinator.scheduleAutosave();
+                  },
                   decoration: const InputDecoration(
                     labelText: 'Modal penerimaan per pcs',
                     prefixText: 'Rp ',
@@ -1672,17 +2107,22 @@ class _UnifiedProductDetailPageState
             value: p.latestCostPiece == null ? true : _setAsLatestCost,
             onChanged: _isSubmittingStock || p.latestCostPiece == null
                 ? null
-                : (v) => setState(() => _setAsLatestCost = v),
+                : (v) {
+                    setState(() => _setAsLatestCost = v);
+                    _stockCoordinator.scheduleAutosave();
+                  },
           ),
           TextFormField(
             controller: _stockNotesController,
             enabled: !_isSubmittingStock,
+            onChanged: (_) => _stockCoordinator.scheduleAutosave(),
             decoration: const InputDecoration(
               labelText: 'Catatan (Opsional)',
               border: OutlineInputBorder(),
             ),
           ),
           const SizedBox(height: 12),
+          const FormOfflineSubmitHint(),
           Wrap(
             spacing: 12,
             runSpacing: 12,
@@ -1694,7 +2134,7 @@ class _UnifiedProductDetailPageState
                       ? 'Simpan Ulang'
                       : _activeStockAction == StockReceiptType.initialStock
                       ? 'Konfirmasi Stok Awal'
-                      : 'Konfirmasi Restock',
+                      : 'Konfirmasi Tambah Stok',
                 ),
               ),
               TextButton(
@@ -1720,6 +2160,11 @@ class _UnifiedProductDetailPageState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          FormDraftBanner(
+            coordinator: _costCoordinator,
+            onRestoreDraft: _applyRecoveredInlineCostDraft,
+            onCheckManualResult: () => _loadProduct(preserveDraft: false),
+          ),
           Text(
             'Form Ubah Modal Terbaru',
             style: theme.textTheme.titleSmall?.copyWith(
@@ -1750,6 +2195,7 @@ class _UnifiedProductDetailPageState
           TextFormField(
             controller: _newCostController,
             enabled: !_isSavingCost,
+            onChanged: (_) => _costCoordinator.scheduleAutosave(),
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: const InputDecoration(
               labelText: 'Modal Baru per Pcs',
@@ -1764,6 +2210,7 @@ class _UnifiedProductDetailPageState
           TextFormField(
             controller: _costReasonController,
             enabled: !_isSavingCost,
+            onChanged: (_) => _costCoordinator.scheduleAutosave(),
             decoration: const InputDecoration(
               labelText: 'Alasan Perubahan Modal',
               border: OutlineInputBorder(),
@@ -1773,6 +2220,7 @@ class _UnifiedProductDetailPageState
                 : null,
           ),
           const SizedBox(height: 12),
+          const FormOfflineSubmitHint(),
           Wrap(
             spacing: 12,
             runSpacing: 12,
@@ -1802,7 +2250,7 @@ class _UnifiedProductDetailPageState
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'D. Riwayat Persediaan & Modal',
+              'Riwayat persediaan & modal',
               style: theme.textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.bold,
               ),
@@ -1938,7 +2386,7 @@ class _UnifiedProductDetailPageState
                 title: Text(r.receiptNumber),
                 subtitle: Text('${r.type.displayLabel} • Oleh ${r.actorName}'),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: () => context.push('/admin/inventory/receipts/${r.id}'),
+                onTap: () => context.push(AppRoutes.adminReceiptDetail(r.id)),
               ),
             ),
             _HistoryPager(

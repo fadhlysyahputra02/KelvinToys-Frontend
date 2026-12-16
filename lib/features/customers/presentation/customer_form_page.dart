@@ -2,15 +2,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/routes.dart';
+import '../../../core/drafts/form_draft_coordinator.dart';
+import '../../../core/drafts/local_draft_record.dart';
+import '../../../core/drafts/widgets/form_draft_banner.dart';
+import '../../../core/navigation/navigation_guard.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/widgets/responsive_center_container.dart';
+import '../../../core/widgets/responsive_layout.dart';
 import '../data/customers_repository.dart';
 import '../domain/customer.dart';
 
 class CustomerFormPage extends ConsumerStatefulWidget {
-  const CustomerFormPage({this.customerId, super.key});
+  const CustomerFormPage({this.customerId, this.preferredDraftId, super.key});
 
   final int? customerId;
+  final String? preferredDraftId;
 
   bool get isEditing => customerId != null;
 
@@ -27,21 +34,114 @@ class _CustomerFormPageState extends ConsumerState<CustomerFormPage> {
   bool _isLoadingInitial = false;
   ApiFailure? _loadError;
   bool _isSubmitting = false;
+  bool _hasUnsavedChanges = false;
+  bool _bypassLeaveGuard = false;
+  VoidCallback? _unregisterGuard;
   String? _errorMessage;
   Map<String, List<String>> _fieldErrors = const <String, List<String>>{};
+  late final FormDraftCoordinator _draftCoordinator;
 
   @override
   void initState() {
     super.initState();
+    _draftCoordinator = FormDraftCoordinator.of(
+      context,
+      formType: DraftFormType.customerForm,
+      resourceId: widget.customerId,
+      preferredDraftId: widget.preferredDraftId,
+    )..attachPayloadBuilder(_buildDraftPayload);
+    _unregisterGuard = ref
+        .read(navigationGuardRegistryProvider)
+        .register(_confirmLeave);
     if (widget.isEditing) {
       _loadCustomerForEdit();
+    } else {
+      Future.microtask(_draftCoordinator.checkForRecoverableDraft);
+    }
+  }
+
+  ({
+    Map<String, dynamic> fields,
+    Map<String, dynamic>? versionSnapshot,
+    String? summaryTitle,
+  })
+  _buildDraftPayload() {
+    final trimmedName = _nameController.text.trim();
+    return (
+      fields: <String, dynamic>{
+        'name': _nameController.text,
+        'is_active': _isActive,
+      },
+      versionSnapshot: _version != null
+          ? <String, dynamic>{'version': _version, 'is_active': _isActive}
+          : null,
+      summaryTitle: trimmedName.isEmpty
+          ? (widget.isEditing ? 'Pelanggan #${widget.customerId}' : null)
+          : trimmedName,
+    );
+  }
+
+  void _applyRecoveredDraft(LocalDraftRecord record) {
+    final f = record.fields;
+    setState(() {
+      _nameController.text = (f['name'] as String?) ?? '';
+      if (!widget.isEditing && f['is_active'] is bool) {
+        _isActive = f['is_active'] as bool;
+      }
+      _hasUnsavedChanges = true;
+      _errorMessage = null;
+    });
+    if (widget.isEditing && _version != null) {
+      _draftCoordinator.evaluateServerSnapshotDrift(
+        savedSnapshot: record.versionSnapshot,
+        latestServerSnapshot: <String, dynamic>{
+          'version': _version,
+          'is_active': _isActive,
+        },
+      );
     }
   }
 
   @override
   void dispose() {
+    _draftCoordinator.dispose();
+    _unregisterGuard?.call();
     _nameController.dispose();
     super.dispose();
+  }
+
+  Future<bool> _confirmLeave() async {
+    if (_bypassLeaveGuard || !_hasUnsavedChanges) return true;
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Keluar dari Form Pelanggan?'),
+        content: const Text(
+          'Perubahan yang belum disimpan akan hilang jika Anda keluar.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Tetap di Halaman'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Keluar'),
+          ),
+        ],
+      ),
+    );
+    if (leave == true) {
+      await _draftCoordinator.flushSaveNow();
+      if (mounted) {
+        setState(() {
+          _hasUnsavedChanges = false;
+          _bypassLeaveGuard = true;
+        });
+      }
+      return true;
+    }
+    return false;
   }
 
   Future<void> _loadCustomerForEdit() async {
@@ -57,6 +157,7 @@ class _CustomerFormPageState extends ConsumerState<CustomerFormPage> {
       if (!mounted) return;
       _applyCustomerToForm(customer);
       setState(() => _isLoadingInitial = false);
+      await _draftCoordinator.checkForRecoverableDraft();
     } on ApiFailure catch (failure) {
       if (!mounted) return;
       setState(() {
@@ -70,6 +171,7 @@ class _CustomerFormPageState extends ConsumerState<CustomerFormPage> {
     _nameController.text = customer.name;
     _isActive = customer.isActive;
     _version = customer.version;
+    _hasUnsavedChanges = false;
     _errorMessage = null;
     _fieldErrors = const <String, List<String>>{};
   }
@@ -77,6 +179,31 @@ class _CustomerFormPageState extends ConsumerState<CustomerFormPage> {
   Future<void> _submit({bool acknowledgeSimilarName = false}) async {
     if (_isSubmitting) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (_draftCoordinator.hasUnreviewedServerDrift) {
+      setState(() {
+        _errorMessage =
+            'Data pelanggan di server berubah sejak draft dibuat. Tandai sudah meninjau perubahan terlebih dahulu.';
+      });
+      return;
+    }
+
+    final prep = await _draftCoordinator.prepareMutation(
+      operationName: widget.isEditing ? 'customers.update' : 'customers.create',
+      supportsRecoveryLookup: false,
+      supportsSafeIdempotentReplay: false,
+      canonicalPayload: <String, dynamic>{
+        if (widget.isEditing) 'id': widget.customerId,
+        'name': _nameController.text.trim(),
+        if (!widget.isEditing) 'is_active': _isActive,
+        if (_version != null) 'version': _version,
+      },
+      resourceVersionAtAttempt: _version,
+    );
+    if (!mounted) return;
+    if (!prep.canProceed) {
+      setState(() => _errorMessage = prep.blockedMessage);
+      return;
+    }
 
     setState(() {
       _isSubmitting = true;
@@ -91,7 +218,7 @@ class _CustomerFormPageState extends ConsumerState<CustomerFormPage> {
         if (currentVersion == null) {
           setState(() {
             _errorMessage =
-                'Versi data customer tidak tersedia. Muat ulang halaman.';
+                'Versi data pelanggan tidak tersedia. Muat ulang halaman.';
           });
           return;
         }
@@ -110,7 +237,15 @@ class _CustomerFormPageState extends ConsumerState<CustomerFormPage> {
       }
 
       if (!mounted) return;
-      context.pop(true);
+      _hasUnsavedChanges = false;
+      _bypassLeaveGuard = true;
+      await _draftCoordinator.markSubmitSucceededAndClearDraft();
+      if (!mounted) return;
+      if (context.canPop()) {
+        context.pop(true);
+      } else {
+        context.go(AppRoutes.adminCustomers);
+      }
     } on SimilarNameConfirmationFailure catch (failure) {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
@@ -126,11 +261,26 @@ class _CustomerFormPageState extends ConsumerState<CustomerFormPage> {
       return;
     } on ValidationFailure catch (failure) {
       if (!mounted) return;
+      await _draftCoordinator.markMutationRejected(failure.message);
+      if (!mounted) return;
       setState(() {
         _errorMessage = failure.message;
         _fieldErrors = failure.fieldErrors;
       });
+    } on NetworkConnectionFailure catch (failure) {
+      if (!mounted) return;
+      const msg =
+          'Hasil belum dapat dipastikan. Karena operasi pelanggan tidak memakai '
+          'idempotency_key, jangan langsung mengirim ulang create/update; '
+          'periksa daftar pelanggan terlebih dahulu.';
+      await _draftCoordinator.markMutationAmbiguous(errorMessage: msg);
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = '${failure.message} $msg';
+      });
     } on ApiFailure catch (failure) {
+      if (!mounted) return;
+      await _draftCoordinator.markMutationRejected(failure.message);
       if (!mounted) return;
       setState(() {
         _errorMessage = failure.message;
@@ -147,7 +297,7 @@ class _CustomerFormPageState extends ConsumerState<CustomerFormPage> {
       context: context,
       barrierDismissible: false,
       builder: (context) => AlertDialog(
-        title: const Text('Nama Customer Sama/Mirip Ditemukan'),
+        title: const Text('Nama Pelanggan Sama/Mirip Ditemukan'),
         content: SizedBox(
           width: 440,
           child: SingleChildScrollView(
@@ -224,125 +374,172 @@ class _CustomerFormPageState extends ConsumerState<CustomerFormPage> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          widget.isEditing ? 'Ubah Customer' : 'Tambah Customer Langganan',
-        ),
-      ),
-      body: SafeArea(
-        child: ResponsiveCenterContainer(
-          maxWidth: 580,
-          child: _isLoadingInitial
-              ? const Card(
-                  child: Padding(
-                    padding: EdgeInsets.all(32),
-                    child: Center(child: CircularProgressIndicator()),
-                  ),
-                )
-              : _loadError != null
-              ? Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          _loadError!.title,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            color: colorScheme.error,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(_loadError!.message),
-                        const SizedBox(height: 16),
-                        FilledButton(
-                          onPressed: _loadCustomerForEdit,
-                          child: const Text('Coba Lagi'),
-                        ),
-                      ],
+    return PopScope(
+      canPop: _bypassLeaveGuard || !_hasUnsavedChanges,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        final leave = await _confirmLeave();
+        if (leave && context.mounted) {
+          if (context.canPop()) {
+            context.pop(false);
+          } else {
+            context.go(AppRoutes.adminCustomers);
+          }
+        }
+      },
+      child: Scaffold(
+        body: SafeArea(
+          child: ResponsiveCenterContainer(
+            maxWidth: 620,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                PageHeader(
+                  title: widget.isEditing
+                      ? 'Ubah Pelanggan'
+                      : 'Tambah Pelanggan Langganan',
+                  onBack: () async {
+                    if (await _confirmLeave() && context.mounted) {
+                      if (context.canPop()) {
+                        context.pop(false);
+                      } else {
+                        context.go(AppRoutes.adminCustomers);
+                      }
+                    }
+                  },
+                ),
+                if (_isLoadingInitial)
+                  const Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(32),
+                      child: Center(child: CircularProgressIndicator()),
                     ),
-                  ),
-                )
-              : Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Form(
-                      key: _formKey,
+                  )
+                else if (_loadError != null)
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (_errorMessage != null) ...[
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: colorScheme.errorContainer,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Text(
-                                _errorMessage!,
-                                style: TextStyle(
-                                  color: colorScheme.onErrorContainer,
-                                ),
-                              ),
+                          Text(
+                            _loadError!.title,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              color: colorScheme.error,
+                              fontWeight: FontWeight.bold,
                             ),
-                            const SizedBox(height: 16),
-                          ],
-                          TextFormField(
-                            controller: _nameController,
-                            enabled: !_isSubmitting,
-                            decoration: InputDecoration(
-                              labelText: 'Nama Customer',
-                              hintText: 'Contoh: Toko Bintang Mainan',
-                              border: const OutlineInputBorder(),
-                              errorText: _fieldErrors['name']?.firstOrNull,
-                            ),
-                            validator: (value) {
-                              final trimmed = value?.trim() ?? '';
-                              if (trimmed.isEmpty) {
-                                return 'Nama customer wajib diisi.';
-                              }
-                              if (trimmed.length > 255) {
-                                return 'Nama customer maksimal 255 karakter.';
-                              }
-                              return null;
-                            },
                           ),
-                          if (!widget.isEditing) ...[
-                            const SizedBox(height: 12),
-                            SwitchListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: const Text('Customer Aktif'),
-                              value: _isActive,
-                              onChanged: _isSubmitting
-                                  ? null
-                                  : (value) =>
-                                        setState(() => _isActive = value),
-                            ),
-                          ],
-                          const SizedBox(height: 20),
+                          const SizedBox(height: 8),
+                          Text(_loadError!.message),
+                          const SizedBox(height: 16),
                           FilledButton(
-                            onPressed: _isSubmitting ? null : _submit,
-                            child: _isSubmitting
-                                ? const SizedBox(
-                                    width: 20,
-                                    height: 20,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : Text(
-                                    widget.isEditing
-                                        ? 'Simpan Perubahan'
-                                        : 'Simpan Customer',
-                                  ),
+                            onPressed: _loadCustomerForEdit,
+                            child: const Text('Coba Lagi'),
                           ),
                         ],
                       ),
                     ),
+                  )
+                else
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Form(
+                        key: _formKey,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            FormDraftBanner(
+                              coordinator: _draftCoordinator,
+                              onRestoreDraft: _applyRecoveredDraft,
+                              onCheckManualResult: () {
+                                _bypassLeaveGuard = true;
+                                context.go(AppRoutes.adminCustomers);
+                              },
+                            ),
+                            if (_errorMessage != null) ...[
+                              Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: colorScheme.errorContainer,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  _errorMessage!,
+                                  style: TextStyle(
+                                    color: colorScheme.onErrorContainer,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                            ],
+                            TextFormField(
+                              controller: _nameController,
+                              enabled: !_isSubmitting,
+                              onChanged: (_) {
+                                setState(() => _hasUnsavedChanges = true);
+                                _draftCoordinator.scheduleAutosave();
+                              },
+                              decoration: InputDecoration(
+                                labelText: 'Nama Pelanggan',
+                                hintText: 'Contoh: Toko Bintang Mainan',
+                                border: const OutlineInputBorder(),
+                                errorText: _fieldErrors['name']?.firstOrNull,
+                              ),
+                              validator: (value) {
+                                final trimmed = value?.trim() ?? '';
+                                if (trimmed.isEmpty) {
+                                  return 'Nama pelanggan wajib diisi.';
+                                }
+                                if (trimmed.length > 255) {
+                                  return 'Nama pelanggan maksimal 255 karakter.';
+                                }
+                                return null;
+                              },
+                            ),
+                            if (!widget.isEditing) ...[
+                              const SizedBox(height: 12),
+                              SwitchListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text('Pelanggan Aktif'),
+                                value: _isActive,
+                                onChanged: _isSubmitting
+                                    ? null
+                                    : (value) {
+                                        setState(() {
+                                          _isActive = value;
+                                          _hasUnsavedChanges = true;
+                                        });
+                                        _draftCoordinator.scheduleAutosave();
+                                      },
+                              ),
+                            ],
+                            const SizedBox(height: 20),
+                            const FormOfflineSubmitHint(),
+                            FilledButton(
+                              onPressed: _isSubmitting ? null : _submit,
+                              child: _isSubmitting
+                                  ? const SizedBox(
+                                      width: 20,
+                                      height: 20,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : Text(
+                                      widget.isEditing
+                                          ? 'Simpan Perubahan'
+                                          : 'Simpan Pelanggan',
+                                    ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
-                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

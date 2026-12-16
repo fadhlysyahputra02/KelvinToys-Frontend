@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../app/routes.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/utils/decimal_price.dart';
 import '../../../core/widgets/responsive_center_container.dart';
+import '../../../core/widgets/responsive_layout.dart';
+import '../../../core/widgets/status_badge.dart';
 import '../../auth/domain/user_account.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../orders/domain/order.dart';
@@ -56,35 +60,57 @@ class _SaleDetailPageState extends ConsumerState<SaleDetailPage> {
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authControllerProvider);
-    final isAdmin =
-        authState is AuthAuthenticated &&
-        authState.user.role == UserRole.administrator;
+    final role = authState is AuthAuthenticated
+        ? authState.user.role
+        : UserRole.sales;
+    final isAdmin = role == UserRole.administrator;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(_sale?.saleNumber ?? 'Detail Penjualan'),
-        actions: [
-          IconButton(
-            tooltip: 'Muat Ulang',
-            onPressed: _isLoading ? null : _loadSale,
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
       body: SafeArea(
         child: ResponsiveCenterContainer(
-          maxWidth: 920,
-          child: _isLoading
-              ? const Card(
+          maxWidth: 960,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PageHeader(
+                title: _sale?.saleNumber ?? 'Detail Penjualan',
+                onBack: () => context.canPop()
+                    ? context.pop()
+                    : context.go(AppRoutes.transactionsFor(role)),
+                actions: [
+                  if (isAdmin && _sale != null) ...[
+                    OutlinedButton.icon(
+                      onPressed: () => context.push(
+                        AppRoutes.adminSaleReturnCreate(_sale!.id),
+                      ),
+                      icon: const Icon(Icons.assignment_return_outlined),
+                      label: const Text('Retur Barang'),
+                    ),
+                    FilledButton.tonalIcon(
+                      onPressed: () =>
+                          context.push(AppRoutes.adminSaleInvoice(_sale!.id)),
+                      icon: const Icon(Icons.receipt_long_outlined),
+                      label: const Text('Invoice'),
+                    ),
+                  ],
+                  IconButton(
+                    tooltip: 'Muat Ulang',
+                    onPressed: _isLoading ? null : _loadSale,
+                    icon: const Icon(Icons.refresh),
+                  ),
+                ],
+              ),
+              if (_isLoading)
+                const Card(
                   child: Padding(
                     padding: EdgeInsets.all(32),
                     child: Center(child: CircularProgressIndicator()),
                   ),
                 )
-              : _loadError != null
-              ? Card(
+              else if (_loadError != null)
+                Card(
                   child: Padding(
                     padding: const EdgeInsets.all(24),
                     child: Column(
@@ -99,7 +125,10 @@ class _SaleDetailPageState extends ConsumerState<SaleDetailPage> {
                     ),
                   ),
                 )
-              : _buildBody(theme, colorScheme, isAdmin),
+              else
+                _buildBody(theme, colorScheme, isAdmin),
+            ],
+          ),
         ),
       ),
     );
@@ -128,19 +157,17 @@ class _SaleDetailPageState extends ConsumerState<SaleDetailPage> {
                         ),
                       ),
                     ),
-                    Chip(
-                      label: const Text('Final (Lunas)'),
-                      backgroundColor: colorScheme.primaryContainer,
-                      labelStyle: TextStyle(
-                        color: colorScheme.onPrimaryContainer,
-                        fontWeight: FontWeight.w600,
-                      ),
+                    StatusBadge(
+                      label: 'Penjualan Selesai',
+                      icon: Icons.check_circle_outline,
+                      backgroundColor: colorScheme.secondaryContainer,
+                      foregroundColor: colorScheme.onSecondaryContainer,
                     ),
                   ],
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Customer: ${s.displayCustomerName}'
+                  'Pelanggan: ${s.displayCustomerName}'
                   '${s.customerType == OrderCustomerType.master
                       ? ' (Langganan)'
                       : s.customerType == OrderCustomerType.manual
@@ -152,7 +179,7 @@ class _SaleDetailPageState extends ConsumerState<SaleDetailPage> {
                 if (s.finalizedBy != null)
                   Text('Diproses Admin: ${s.finalizedBy!.name}'),
                 if (p.paidAt != null)
-                  Text('Waktu Finalisasi: ${p.paidAt!.toLocal()}'),
+                  Text('Waktu Selesai: ${p.paidAt!.toLocal()}'),
                 if (s.notes != null) Text('Catatan: ${s.notes}'),
               ],
             ),
@@ -199,9 +226,19 @@ class _SaleDetailPageState extends ConsumerState<SaleDetailPage> {
                                   'Diskon: -${DecimalPrice.formatIdr(item.discountAmount)}',
                                   style: theme.textTheme.bodySmall,
                                 ),
-                              if (isAdmin && item.lineCostTotal != null)
+                              if (isAdmin &&
+                                  (item.unitCostSnapshot != null ||
+                                      item.lineCostTotal != null ||
+                                      item.lineGrossProfit != null))
                                 Text(
-                                  'HPP Baris: ${DecimalPrice.formatIdr(item.lineCostTotal!)}',
+                                  [
+                                    if (item.unitCostSnapshot != null)
+                                      'Modal/pcs saat penjualan: ${DecimalPrice.formatIdr(item.unitCostSnapshot!)}',
+                                    if (item.lineCostTotal != null)
+                                      'Total modal barang: ${DecimalPrice.formatIdr(item.lineCostTotal!)}',
+                                    if (item.lineGrossProfit != null)
+                                      'Laba kotor: ${DecimalPrice.formatSignedIdr(item.lineGrossProfit!)}',
+                                  ].join(' • '),
                                   style: theme.textTheme.bodySmall,
                                 ),
                             ],
@@ -219,7 +256,7 @@ class _SaleDetailPageState extends ConsumerState<SaleDetailPage> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text('Gross Total'),
+                    const Text('Penjualan Sebelum Diskon'),
                     Text(DecimalPrice.formatIdr(s.grossTotal)),
                   ],
                 ),
@@ -235,7 +272,7 @@ class _SaleDetailPageState extends ConsumerState<SaleDetailPage> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'Total Penjualan (Net)',
+                      'Penjualan Setelah Diskon',
                       style: theme.textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.bold,
                       ),
@@ -254,9 +291,25 @@ class _SaleDetailPageState extends ConsumerState<SaleDetailPage> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text('Total HPP', style: theme.textTheme.bodySmall),
+                      Text(
+                        'Total Modal Barang Terjual',
+                        style: theme.textTheme.bodySmall,
+                      ),
                       Text(
                         DecimalPrice.formatIdr(s.costTotal!),
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ],
+                if (isAdmin && s.grossProfit != null) ...[
+                  const SizedBox(height: 2),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('Laba Kotor', style: theme.textTheme.bodySmall),
+                      Text(
+                        DecimalPrice.formatSignedIdr(s.grossProfit!),
                         style: theme.textTheme.bodySmall,
                       ),
                     ],
@@ -283,10 +336,10 @@ class _SaleDetailPageState extends ConsumerState<SaleDetailPage> {
                 Text('Metode: ${p.paymentMethod.displayLabel}'),
                 Text('Transfer: ${DecimalPrice.formatIdr(p.transferAmount)}'),
                 Text(
-                  'Cash Diterima: ${DecimalPrice.formatIdr(p.cashTendered)}',
+                  'Tunai Diterima: ${DecimalPrice.formatIdr(p.cashTendered)}',
                 ),
                 Text(
-                  'Cash Digunakan: ${DecimalPrice.formatIdr(p.cashApplied)}',
+                  'Tunai Digunakan: ${DecimalPrice.formatIdr(p.cashApplied)}',
                 ),
                 Text('Kembalian: ${DecimalPrice.formatIdr(p.changeAmount)}'),
                 if (p.transferReference != null)

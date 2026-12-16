@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/drafts/widgets/form_draft_banner.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/utils/decimal_price.dart';
 import '../../../core/widgets/responsive_center_container.dart';
@@ -465,10 +466,12 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
                               decimal: true,
                             ),
                             decoration: InputDecoration(
-                              labelText: 'Harga Jual Pcs',
+                              labelText: 'Harga Jual per Pcs',
                               prefixText: 'Rp ',
-                              helperText:
-                                  'Contoh: 45000 atau 45.000,50 (maks 2 desimal)',
+                              suffixIcon: const FieldHelpIcon(
+                                message:
+                                    'Contoh: 45000 atau 45.000,50 (maksimal 2 desimal).',
+                              ),
                               border: const OutlineInputBorder(),
                               errorText: _fieldErrors['selling_price_piece']
                                   ?.firstOrNull,
@@ -489,10 +492,12 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
                               decimal: true,
                             ),
                             decoration: InputDecoration(
-                              labelText: 'Harga Jual Dus',
+                              labelText: 'Harga Jual per Dus (Total 1 Dus)',
                               prefixText: 'Rp ',
-                              helperText:
-                                  'Diatur terpisah per produk. Contoh: 510000',
+                              suffixIcon: const FieldHelpIcon(
+                                message:
+                                    'Harga jual total untuk satu dus utuh; diatur terpisah dari harga per pcs.',
+                              ),
                               border: const OutlineInputBorder(),
                               errorText: _fieldErrors['selling_price_box']
                                   ?.firstOrNull,

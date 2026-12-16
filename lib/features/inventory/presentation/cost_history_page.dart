@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:go_router/go_router.dart';
+
+import '../../../app/routes.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/utils/decimal_price.dart';
 import '../../../core/widgets/responsive_center_container.dart';
+import '../../../core/widgets/responsive_layout.dart';
 import '../data/inventory_repository.dart';
 import '../domain/cost_history.dart';
 
@@ -56,19 +60,36 @@ class _CostHistoryPageState extends ConsumerState<CostHistoryPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Riwayat Modal Terbaru')),
       body: SafeArea(
         child: ResponsiveCenterContainer(
           maxWidth: 780,
-          child: _isLoading
-              ? const Card(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PageHeader(
+                title: 'Riwayat Modal Terbaru',
+                onBack: () => context.canPop()
+                    ? context.pop()
+                    : context.go(
+                        AppRoutes.adminProductDetail(widget.productId),
+                      ),
+                actions: [
+                  IconButton(
+                    tooltip: 'Muat Ulang',
+                    onPressed: _isLoading ? null : () => _load(_page),
+                    icon: const Icon(Icons.refresh),
+                  ),
+                ],
+              ),
+              if (_isLoading)
+                const Card(
                   child: Padding(
                     padding: EdgeInsets.all(32),
                     child: Center(child: CircularProgressIndicator()),
                   ),
                 )
-              : _error != null
-              ? Card(
+              else if (_error != null)
+                Card(
                   child: Padding(
                     padding: const EdgeInsets.all(24),
                     child: Column(
@@ -84,7 +105,8 @@ class _CostHistoryPageState extends ConsumerState<CostHistoryPage> {
                     ),
                   ),
                 )
-              : Column(
+              else
+                Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Card(
@@ -199,6 +221,8 @@ class _CostHistoryPageState extends ConsumerState<CostHistoryPage> {
                     ],
                   ],
                 ),
+            ],
+          ),
         ),
       ),
     );

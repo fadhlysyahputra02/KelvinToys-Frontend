@@ -62,6 +62,7 @@ abstract interface class ReverbClient {
       'private-inventory.product.$productId';
 
   ReverbConnectionState get currentState;
+  String? get lastError;
   Stream<ReverbConnectionState> get connectionStateStream;
   Stream<InventoryAvailabilityEvent> get availabilityEvents;
 
@@ -92,6 +93,7 @@ class WebSocketReverbClient implements ReverbClient {
       StreamController<InventoryAvailabilityEvent>.broadcast();
 
   ReverbConnectionState _state = ReverbConnectionState.disconnected;
+  String? _lastError;
   WebSocketChannel? _channel;
   StreamSubscription<dynamic>? _subscription;
   Timer? _reconnectTimer;
@@ -99,6 +101,7 @@ class WebSocketReverbClient implements ReverbClient {
   bool _shouldStayConnected = false;
   bool _disposed = false;
   int _reconnectAttempt = 0;
+  int _generation = 0;
   final Set<String> _desiredChannels = <String>{
     ReverbClient.inventoryUpdatesChannel,
   };
@@ -107,6 +110,9 @@ class WebSocketReverbClient implements ReverbClient {
   @override
   ReverbConnectionState get currentState =>
       _config.hasReverbConfig ? _state : ReverbConnectionState.disabled;
+
+  @override
+  String? get lastError => _lastError;
 
   @override
   Stream<ReverbConnectionState> get connectionStateStream =>
@@ -136,20 +142,35 @@ class WebSocketReverbClient implements ReverbClient {
     }
 
     _shouldStayConnected = true;
+    _lastError = null;
     _reconnectTimer?.cancel();
+    final generation = ++_generation;
     _setState(ReverbConnectionState.connecting);
 
     try {
       final channel = _channelFactory(wsUri);
       _channel = channel;
+      unawaited(
+        channel.ready.catchError((Object error, StackTrace _) {
+          _handleDisconnect(
+            isError: true,
+            generation: generation,
+            error: error,
+          );
+        }),
+      );
       _subscription = channel.stream.listen(
         _handleMessage,
-        onError: (_) => _handleDisconnect(isError: true),
-        onDone: () => _handleDisconnect(isError: false),
+        onError: (Object error) => _handleDisconnect(
+          isError: true,
+          generation: generation,
+          error: error,
+        ),
+        onDone: () => _handleDisconnect(isError: false, generation: generation),
         cancelOnError: true,
       );
-    } catch (_) {
-      _handleDisconnect(isError: true);
+    } catch (error) {
+      _handleDisconnect(isError: true, generation: generation, error: error);
     }
   }
 
@@ -177,6 +198,7 @@ class WebSocketReverbClient implements ReverbClient {
       if (data is Map<String, dynamic> && data['socket_id'] is String) {
         _socketId = data['socket_id'] as String;
         _reconnectAttempt = 0;
+        _lastError = null;
         _setState(ReverbConnectionState.connected);
         for (final ch in _desiredChannels.toList()) {
           await _authorizeAndSubscribe(ch);
@@ -227,13 +249,15 @@ class WebSocketReverbClient implements ReverbClient {
         });
       }
     } on ApiFailure catch (failure) {
+      _lastError = failure.message;
       if (failure is SessionReplacedFailure ||
           failure is UnauthenticatedFailure ||
           failure is AccountDisabledFailure) {
         await disconnect();
       }
-    } catch (_) {
+    } catch (error) {
       // Leave unsubscribed; fallback polling remains active if needed.
+      _lastError = _sanitizeError(error);
     }
   }
 
@@ -265,13 +289,28 @@ class WebSocketReverbClient implements ReverbClient {
     }
   }
 
-  void _handleDisconnect({required bool isError}) {
+  String _sanitizeError(Object error) {
+    final text = error.toString().trim();
+    return text.isEmpty ? 'Koneksi WebSocket Reverb gagal.' : text;
+  }
+
+  void _handleDisconnect({
+    required bool isError,
+    required int generation,
+    Object? error,
+  }) {
+    if (_disposed || generation != _generation) return;
+    _generation++;
+
     _subscription?.cancel();
     _subscription = null;
     _channel = null;
     _socketId = null;
     _subscribedChannels.clear();
-    if (_disposed) return;
+
+    if (isError && error != null) {
+      _lastError = _sanitizeError(error);
+    }
 
     _setState(
       isError
@@ -295,19 +334,24 @@ class WebSocketReverbClient implements ReverbClient {
 
   @override
   Future<void> disconnect() async {
+    final generation = ++_generation;
     _shouldStayConnected = false;
+    _lastError = null;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
     _socketId = null;
     _subscribedChannels.clear();
-    await _subscription?.cancel();
+    final subscription = _subscription;
+    final channel = _channel;
     _subscription = null;
+    _channel = null;
+    await subscription?.cancel();
     try {
-      await _channel?.sink.close();
+      await channel?.sink.close();
     } catch (_) {
       // Ignore close errors.
     }
-    _channel = null;
+    if (_disposed || generation != _generation) return;
     _setState(
       _config.hasReverbConfig
           ? ReverbConnectionState.disconnected
@@ -327,14 +371,27 @@ class WebSocketReverbClient implements ReverbClient {
   }
 }
 
+final webSocketChannelFactoryProvider = Provider<WebSocketChannelFactory>(
+  (ref) => WebSocketChannel.connect,
+);
+
 final reverbClientProvider = Provider<ReverbClient>((ref) {
   final config = ref.watch(appConfigProvider);
   final apiClient = ref.watch(apiClientProvider);
-  final client = WebSocketReverbClient(config: config, apiClient: apiClient);
+  final channelFactory = ref.watch(webSocketChannelFactoryProvider);
+  final client = WebSocketReverbClient(
+    config: config,
+    apiClient: apiClient,
+    channelFactory: channelFactory,
+  );
 
   ref.listen<AuthState>(authControllerProvider, (previous, next) {
     if (next is AuthAuthenticated) {
-      client.connect();
+      if (previous is AuthAuthenticated && previous.user.id != next.user.id) {
+        client.disconnect().then((_) => client.connect());
+      } else {
+        client.connect();
+      }
     } else {
       client.disconnect();
     }

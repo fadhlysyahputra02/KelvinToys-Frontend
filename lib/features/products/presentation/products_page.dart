@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/network/api_failure.dart';
+import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/responsive_center_container.dart';
+import '../../../core/widgets/status_badge.dart';
 import '../../auth/domain/user_account.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../domain/product.dart';
@@ -70,26 +72,18 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
           .read(productsControllerProvider.notifier)
           .updateProductStatus(product: product, isActive: nextActive);
       if (updated == null || !mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            nextActive
-                ? 'Barang berhasil diaktifkan.'
-                : 'Barang berhasil dinonaktifkan.',
-          ),
-        ),
+      AppSnackBar.showSuccess(
+        nextActive
+            ? 'Barang berhasil diaktifkan.'
+            : 'Barang berhasil dinonaktifkan.',
+        context: context,
       );
     } on VersionConflictFailure catch (failure) {
       if (!mounted) return;
       await _showVersionConflictDialog(failure.message);
     } on ApiFailure catch (failure) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(failure.message),
-          backgroundColor: Theme.of(context).colorScheme.error,
-        ),
-      );
+      AppSnackBar.showError(failure.message, context: context);
     }
   }
 
@@ -399,18 +393,9 @@ class _ProductListCard extends StatelessWidget {
                     ),
                   ),
                   if (isAdmin)
-                    Chip(
-                      label: Text(product.isActive ? 'Aktif' : 'Nonaktif'),
-                      backgroundColor: product.isActive
-                          ? colorScheme.primaryContainer
-                          : colorScheme.errorContainer,
-                      labelStyle: TextStyle(
-                        color: product.isActive
-                            ? colorScheme.onPrimaryContainer
-                            : colorScheme.onErrorContainer,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
+                    product.isActive
+                        ? StatusBadge.active(colorScheme)
+                        : StatusBadge.inactive(colorScheme),
                 ],
               ),
               const SizedBox(height: 10),

@@ -161,7 +161,7 @@ class CustomersController extends Notifier<CustomersState> {
       state = state.copyWith(
         isLoading: false,
         error: const InvalidResponseFormatFailure(
-          message: 'Gagal memuat daftar customer langganan.',
+          message: 'Gagal memuat daftar pelanggan langganan.',
         ),
       );
     }

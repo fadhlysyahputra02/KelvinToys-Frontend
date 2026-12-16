@@ -13,7 +13,7 @@ enum StockReceiptType {
 
   String get displayLabel => switch (this) {
     StockReceiptType.initialStock => 'Stok Awal',
-    StockReceiptType.restock => 'Restock',
+    StockReceiptType.restock => 'Tambah Stok',
   };
 
   static StockReceiptType fromApiValue(dynamic value) {

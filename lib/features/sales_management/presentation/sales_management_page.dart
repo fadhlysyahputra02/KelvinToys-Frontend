@@ -2,13 +2,23 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/routes.dart';
 import '../../../core/network/api_failure.dart';
+import '../../../core/network/connection_status.dart';
+import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/responsive_center_container.dart';
+import '../../../core/widgets/responsive_layout.dart';
+import '../../../core/widgets/status_badge.dart';
 import '../../auth/domain/user_account.dart';
 import 'sales_management_controller.dart';
 
 class SalesManagementPage extends ConsumerStatefulWidget {
-  const SalesManagementPage({super.key});
+  const SalesManagementPage({
+    this.queryParameters = const <String, String>{},
+    super.key,
+  });
+
+  final Map<String, String> queryParameters;
 
   @override
   ConsumerState<SalesManagementPage> createState() =>
@@ -23,9 +33,37 @@ class _SalesManagementPageState extends ConsumerState<SalesManagementPage> {
     super.initState();
     Future.microtask(() {
       if (mounted) {
-        ref.read(salesManagementControllerProvider.notifier).loadSales(page: 1);
+        final page = int.tryParse(widget.queryParameters['page'] ?? '') ?? 1;
+        final rawStatus = widget.queryParameters['status']?.toLowerCase();
+        final statusFilter = switch (rawStatus) {
+          'aktif' => true,
+          'nonaktif' => false,
+          _ => null,
+        };
+        ref
+            .read(salesManagementControllerProvider.notifier)
+            .loadSales(
+              page: page < 1 ? 1 : page,
+              statusFilter: statusFilter,
+              updateStatusFilter: true,
+            );
       }
     });
+  }
+
+  void _syncUrlQuery(int page, bool? statusFilter) {
+    final params = <String, String>{};
+    if (statusFilter != null) {
+      params['status'] = statusFilter ? 'aktif' : 'nonaktif';
+    }
+    if (page > 1) {
+      params['page'] = '$page';
+    }
+    final uri = Uri(
+      path: AppRoutes.adminSalesUsers,
+      queryParameters: params.isEmpty ? null : params,
+    );
+    context.go(uri.toString());
   }
 
   @override
@@ -41,8 +79,9 @@ class _SalesManagementPageState extends ConsumerState<SalesManagementPage> {
       builder: (context) => _CreateSalesDialog(ref: ref),
     );
     if (created == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Akun sales berhasil ditambahkan.')),
+      AppSnackBar.showSuccess(
+        'Akun sales berhasil ditambahkan.',
+        context: context,
       );
     }
   }
@@ -54,13 +93,20 @@ class _SalesManagementPageState extends ConsumerState<SalesManagementPage> {
       builder: (context) => _EditSalesNameDialog(ref: ref, account: account),
     );
     if (updated == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Nama akun sales berhasil diperbarui.')),
+      AppSnackBar.showSuccess(
+        'Nama akun sales berhasil diperbarui.',
+        context: context,
       );
     }
   }
 
   Future<void> _confirmToggleStatus(UserAccount account) async {
+    if (ref.read(connectionStatusProvider).isApiOffline) {
+      _showErrorSnackBar(
+        'API tidak dapat dijangkau. Periksa koneksi terlebih dahulu sebelum mengubah status akun.',
+      );
+      return;
+    }
     final nextActive = !account.isActive;
     final actionLabel = nextActive ? 'Aktifkan' : 'Nonaktifkan';
 
@@ -95,14 +141,11 @@ class _SalesManagementPageState extends ConsumerState<SalesManagementPage> {
           .read(salesManagementControllerProvider.notifier)
           .updateSalesStatus(id: account.id, isActive: nextActive);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            nextActive
-                ? 'Akun sales berhasil diaktifkan.'
-                : 'Akun sales berhasil dinonaktifkan.',
-          ),
-        ),
+      AppSnackBar.showSuccess(
+        nextActive
+            ? 'Akun sales berhasil diaktifkan.'
+            : 'Akun sales berhasil dinonaktifkan.',
+        context: context,
       );
     } on ApiFailure catch (failure) {
       if (!mounted) return;
@@ -117,19 +160,12 @@ class _SalesManagementPageState extends ConsumerState<SalesManagementPage> {
       builder: (context) => _ResetPasswordDialog(ref: ref, account: account),
     );
     if (message != null && mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message)));
+      AppSnackBar.showSuccess(message, context: context);
     }
   }
 
   void _showErrorSnackBar(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: Theme.of(context).colorScheme.error,
-      ),
-    );
+    AppSnackBar.showError(message, context: context);
   }
 
   @override
@@ -138,34 +174,43 @@ class _SalesManagementPageState extends ConsumerState<SalesManagementPage> {
     final controller = ref.read(salesManagementControllerProvider.notifier);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final isCompactViewport =
+        ResponsiveBreakpoints.of(context) == ScreenSizeClass.compact;
 
     return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          tooltip: 'Kembali ke Beranda Admin',
-          onPressed: () => context.go('/admin'),
-          icon: const Icon(Icons.arrow_back),
-        ),
-        title: const Text('Pengguna Sales'),
-        actions: [
-          IconButton(
-            tooltip: 'Muat Ulang',
-            onPressed: state.isLoading ? null : () => controller.loadSales(),
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: state.isSubmitting ? null : _openCreateDialog,
-        icon: const Icon(Icons.person_add_alt_1),
-        label: const Text('Tambah Sales'),
-      ),
+      floatingActionButton: isCompactViewport
+          ? FloatingActionButton.extended(
+              onPressed: state.isSubmitting ? null : _openCreateDialog,
+              icon: const Icon(Icons.person_add_alt_1),
+              label: const Text('Tambah Sales'),
+            )
+          : null,
       body: SafeArea(
         child: ResponsiveCenterContainer(
-          maxWidth: 880,
+          maxWidth: 1040,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              PageHeader(
+                title: 'Pengguna Sales',
+                onBack: () => context.go(AppRoutes.adminHome),
+                backTooltip: 'Kembali ke Beranda Admin',
+                actions: [
+                  IconButton(
+                    tooltip: 'Muat Ulang',
+                    onPressed: state.isLoading
+                        ? null
+                        : () => controller.loadSales(),
+                    icon: const Icon(Icons.refresh),
+                  ),
+                  if (!isCompactViewport)
+                    FilledButton.icon(
+                      onPressed: state.isSubmitting ? null : _openCreateDialog,
+                      icon: const Icon(Icons.person_add_alt_1, size: 18),
+                      label: const Text('Tambah Sales'),
+                    ),
+                ],
+              ),
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
@@ -214,11 +259,13 @@ class _SalesManagementPageState extends ConsumerState<SalesManagementPage> {
                         ],
                         selected: <bool?>{state.statusFilter},
                         onSelectionChanged: (selection) {
+                          final nextStatus = selection.first;
                           controller.loadSales(
                             page: 1,
-                            statusFilter: selection.first,
+                            statusFilter: nextStatus,
                             updateStatusFilter: true,
                           );
+                          _syncUrlQuery(1, nextStatus);
                         },
                       ),
                     ],
@@ -299,12 +346,16 @@ class _SalesManagementPageState extends ConsumerState<SalesManagementPage> {
                   _PaginationBar(
                     pagination: state.pagination!,
                     isLoading: state.isLoading,
-                    onPrevious: () => controller.loadSales(
-                      page: state.pagination!.currentPage - 1,
-                    ),
-                    onNext: () => controller.loadSales(
-                      page: state.pagination!.currentPage + 1,
-                    ),
+                    onPrevious: () {
+                      final target = state.pagination!.currentPage - 1;
+                      controller.loadSales(page: target);
+                      _syncUrlQuery(target, state.statusFilter);
+                    },
+                    onNext: () {
+                      final target = state.pagination!.currentPage + 1;
+                      controller.loadSales(page: target);
+                      _syncUrlQuery(target, state.statusFilter);
+                    },
                   ),
               ],
               const SizedBox(height: 72),
@@ -346,12 +397,12 @@ class _SalesAccountCard extends StatelessWidget {
               children: [
                 CircleAvatar(
                   backgroundColor: account.isActive
-                      ? colorScheme.primaryContainer
+                      ? colorScheme.surfaceContainerLow
                       : colorScheme.surfaceContainerHighest,
                   child: Icon(
                     Icons.person_outline,
                     color: account.isActive
-                        ? colorScheme.onPrimaryContainer
+                        ? colorScheme.primary
                         : colorScheme.onSurfaceVariant,
                   ),
                 ),
@@ -375,18 +426,9 @@ class _SalesAccountCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                Chip(
-                  label: Text(account.isActive ? 'Aktif' : 'Nonaktif'),
-                  backgroundColor: account.isActive
-                      ? colorScheme.primaryContainer
-                      : colorScheme.errorContainer,
-                  labelStyle: TextStyle(
-                    color: account.isActive
-                        ? colorScheme.onPrimaryContainer
-                        : colorScheme.onErrorContainer,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+                account.isActive
+                    ? StatusBadge.active(colorScheme)
+                    : StatusBadge.inactive(colorScheme),
               ],
             ),
             const SizedBox(height: 12),
@@ -451,8 +493,9 @@ class _PaginationBar extends StatelessWidget {
               'Halaman ${pagination.currentPage} dari ${pagination.lastPage} '
               '(${pagination.total} akun)',
             ),
-            Row(
-              mainAxisSize: MainAxisSize.min,
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
               children: [
                 OutlinedButton(
                   onPressed: !isLoading && pagination.hasPreviousPage
@@ -460,7 +503,6 @@ class _PaginationBar extends StatelessWidget {
                       : null,
                   child: const Text('Sebelumnya'),
                 ),
-                const SizedBox(width: 8),
                 OutlinedButton(
                   onPressed: !isLoading && pagination.hasNextPage
                       ? onNext
@@ -508,6 +550,13 @@ class _CreateSalesDialogState extends State<_CreateSalesDialog> {
   Future<void> _submit() async {
     if (_isSubmitting) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (widget.ref.read(connectionStatusProvider).isApiOffline) {
+      setState(
+        () => _errorMessage =
+            'API tidak dapat dijangkau. Password tidak disimpan secara lokal; periksa koneksi lalu coba kembali.',
+      );
+      return;
+    }
 
     setState(() {
       _isSubmitting = true;
@@ -531,6 +580,12 @@ class _CreateSalesDialogState extends State<_CreateSalesDialog> {
         _errorMessage = failure.message;
         _fieldErrors = failure.fieldErrors;
       });
+    } on NetworkConnectionFailure catch (failure) {
+      if (!mounted) return;
+      setState(
+        () => _errorMessage =
+            '${failure.message} Hasil belum dapat dipastikan (password tidak disimpan di outbox lokal). Muat ulang daftar Pengguna Sales untuk memeriksa apakah akun sudah terbuat sebelum mencoba lagi.',
+      );
     } on ApiFailure catch (failure) {
       if (!mounted) return;
       setState(() => _errorMessage = failure.message);
@@ -688,6 +743,13 @@ class _EditSalesNameDialogState extends State<_EditSalesNameDialog> {
   Future<void> _submit() async {
     if (_isSubmitting) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (widget.ref.read(connectionStatusProvider).isApiOffline) {
+      setState(
+        () => _errorMessage =
+            'API tidak dapat dijangkau. Periksa koneksi terlebih dahulu sebelum menyimpan.',
+      );
+      return;
+    }
 
     setState(() {
       _isSubmitting = true;
@@ -706,6 +768,12 @@ class _EditSalesNameDialogState extends State<_EditSalesNameDialog> {
         _errorMessage = failure.message;
         _fieldErrors = failure.fieldErrors;
       });
+    } on NetworkConnectionFailure catch (failure) {
+      if (!mounted) return;
+      setState(
+        () => _errorMessage =
+            '${failure.message} Hasil belum dapat dipastikan. Muat ulang daftar sales terlebih dahulu sebelum mencoba ulang.',
+      );
     } on ApiFailure catch (failure) {
       if (!mounted) return;
       setState(() => _errorMessage = failure.message);
@@ -825,6 +893,13 @@ class _ResetPasswordDialogState extends State<_ResetPasswordDialog> {
     );
 
     if (confirmed != true || !mounted) return;
+    if (widget.ref.read(connectionStatusProvider).isApiOffline) {
+      setState(
+        () => _errorMessage =
+            'API tidak dapat dijangkau. Password tidak disimpan di perangkat; periksa koneksi lalu coba kembali.',
+      );
+      return;
+    }
 
     setState(() {
       _isSubmitting = true;
@@ -846,6 +921,12 @@ class _ResetPasswordDialogState extends State<_ResetPasswordDialog> {
         _errorMessage = failure.message;
         _fieldErrors = failure.fieldErrors;
       });
+    } on NetworkConnectionFailure catch (failure) {
+      if (!mounted) return;
+      setState(
+        () => _errorMessage =
+            '${failure.message} Hasil reset password belum dapat dipastikan (password tidak disimpan secara lokal). Periksa status sesi/sales dan pastikan password baru dengan hati-hati sebelum mencoba lagi.',
+      );
     } on ApiFailure catch (failure) {
       if (!mounted) return;
       setState(() => _errorMessage = failure.message);

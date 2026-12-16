@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_failure.dart';
+import '../domain/invoice.dart';
 import '../domain/sale.dart';
 
 abstract interface class SalesRepository {
@@ -30,6 +31,16 @@ abstract interface class SalesRepository {
   });
 
   Future<Sale> fetchSaleDetail(int saleId);
+
+  Future<InvoiceData> fetchSaleInvoice(int saleId);
+
+  Future<InvoiceData> fetchOrderInvoice(int orderId);
+
+  Future<void> recordInvoiceEvent({
+    required int saleId,
+    required String action,
+    String? channel,
+  });
 }
 
 class ApiSalesRepository implements SalesRepository {
@@ -123,6 +134,33 @@ class ApiSalesRepository implements SalesRepository {
       );
     }
     return Sale.fromJson(data['sale'] ?? data);
+  }
+
+  @override
+  Future<InvoiceData> fetchSaleInvoice(int saleId) async {
+    final json = await _apiClient.get('/admin/sales/$saleId/invoice');
+    return InvoiceData.fromEnvelope(json);
+  }
+
+  @override
+  Future<InvoiceData> fetchOrderInvoice(int orderId) async {
+    final json = await _apiClient.get('/admin/orders/$orderId/invoice');
+    return InvoiceData.fromEnvelope(json);
+  }
+
+  @override
+  Future<void> recordInvoiceEvent({
+    required int saleId,
+    required String action,
+    String? channel,
+  }) async {
+    await _apiClient.post(
+      '/admin/sales/$saleId/invoice-events',
+      data: <String, dynamic>{
+        'action': action,
+        if (channel != null) 'channel': channel,
+      },
+    );
   }
 }
 

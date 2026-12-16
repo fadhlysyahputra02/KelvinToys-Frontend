@@ -39,7 +39,7 @@ Future<bool> showOrderConfirmDialog(
             children: [
               if (orderNumber != null) Text('Nomor: $orderNumber'),
               Text(
-                'Customer: $customerName',
+                'Pelanggan: $customerName',
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 12),

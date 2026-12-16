@@ -4,9 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/routes.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/utils/idempotency_key.dart';
+import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/responsive_center_container.dart';
+import '../../../core/widgets/responsive_layout.dart';
 import '../../auth/domain/user_account.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../inventory/data/inventory_repository.dart';
@@ -207,12 +210,9 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage>
         _didMutate = true;
         _isSubmitting = false;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Pesanan ${res.order.orderNumber} berhasil dikonfirmasi dan stok dibooking.',
-          ),
-        ),
+      AppSnackBar.showSuccess(
+        'Pesanan ${res.order.orderNumber} berhasil dikonfirmasi dan stok dibooking.',
+        context: context,
       );
     } on OrderSnapshotConflictFailure catch (failure) {
       if (!mounted) return;
@@ -270,10 +270,9 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage>
         _didMutate = true;
         _isSubmitting = false;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Pesanan ${res.order.orderNumber} telah dibatalkan.'),
-        ),
+      AppSnackBar.showSuccess(
+        'Pesanan ${res.order.orderNumber} telah dibatalkan.',
+        context: context,
       );
     } on ApiFailure catch (failure) {
       if (!mounted) return;
@@ -287,39 +286,42 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage>
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authControllerProvider);
-    final isAdmin =
-        authState is AuthAuthenticated &&
-        authState.user.role == UserRole.administrator;
+    final role = authState is AuthAuthenticated
+        ? authState.user.role
+        : UserRole.sales;
+    final isAdmin = role == UserRole.administrator;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
     return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          onPressed: () => context.pop(_didMutate),
-          icon: const Icon(Icons.arrow_back),
-        ),
-        title: Text(_order?.orderNumber ?? 'Detail Pesanan'),
-        actions: [
-          IconButton(
-            tooltip: 'Muat Ulang',
-            onPressed: _isLoading ? null : _loadOrder,
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
       body: SafeArea(
         child: ResponsiveCenterContainer(
-          maxWidth: 920,
-          child: _isLoading
-              ? const Card(
+          maxWidth: 960,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PageHeader(
+                title: _order?.orderNumber ?? 'Detail Pesanan',
+                onBack: () => context.canPop()
+                    ? context.pop(_didMutate)
+                    : context.go(AppRoutes.ordersFor(role)),
+                actions: [
+                  IconButton(
+                    tooltip: 'Muat Ulang',
+                    onPressed: _isLoading ? null : _loadOrder,
+                    icon: const Icon(Icons.refresh),
+                  ),
+                ],
+              ),
+              if (_isLoading)
+                const Card(
                   child: Padding(
                     padding: EdgeInsets.all(32),
                     child: Center(child: CircularProgressIndicator()),
                   ),
                 )
-              : _loadError != null
-              ? Card(
+              else if (_loadError != null)
+                Card(
                   child: Padding(
                     padding: const EdgeInsets.all(24),
                     child: Column(
@@ -334,13 +336,21 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage>
                     ),
                   ),
                 )
-              : _buildBody(theme, colorScheme, isAdmin),
+              else
+                _buildBody(theme, colorScheme, isAdmin, role),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildBody(ThemeData theme, ColorScheme colorScheme, bool isAdmin) {
+  Widget _buildBody(
+    ThemeData theme,
+    ColorScheme colorScheme,
+    bool isAdmin,
+    UserRole role,
+  ) {
     final o = _order!;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -379,7 +389,7 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage>
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Customer: ${o.displayCustomerName}'
+                  'Pelanggan: ${o.displayCustomerName}'
                   '${o.customerType == OrderCustomerType.master
                       ? ' (Langganan)'
                       : o.customerType == OrderCustomerType.manual
@@ -397,7 +407,6 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage>
                 if (o.cancellationReason != null)
                   Text('Alasan pembatalan: ${o.cancellationReason}'),
                 if (o.notes != null) Text('Catatan: ${o.notes}'),
-                Text('Versi: v${o.version}'),
               ],
             ),
           ),
@@ -479,7 +488,7 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage>
                     ? null
                     : () async {
                         final updated = await context.push<bool>(
-                          '/orders/${o.id}/edit',
+                          AppRoutes.orderEditFor(role, o.id),
                         );
                         if (updated == true && mounted) {
                           _didMutate = true;
@@ -501,7 +510,7 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage>
               FilledButton.icon(
                 onPressed: _isSubmitting
                     ? null
-                    : () => context.push('/admin/orders/${o.id}/finalize'),
+                    : () => context.push(AppRoutes.adminOrderFinalize(o.id)),
                 icon: const Icon(Icons.point_of_sale),
                 label: const Text('Proses Pembayaran'),
               ),
@@ -510,7 +519,7 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage>
                     ? null
                     : () async {
                         final revised = await context.push<bool>(
-                          '/admin/orders/${o.id}/revise',
+                          AppRoutes.adminOrderRevise(o.id),
                         );
                         if (revised == true && mounted) {
                           _didMutate = true;
@@ -534,7 +543,8 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage>
               ),
             if (o.status == OrderStatus.finalized && o.saleId != null)
               FilledButton.tonalIcon(
-                onPressed: () => context.push('/transactions/${o.saleId}'),
+                onPressed: () =>
+                    context.push(AppRoutes.saleDetailFor(role, o.saleId!)),
                 icon: const Icon(Icons.receipt_outlined),
                 label: const Text('Lihat Detail Penjualan'),
               ),

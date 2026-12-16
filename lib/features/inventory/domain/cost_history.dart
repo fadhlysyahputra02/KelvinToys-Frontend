@@ -9,7 +9,7 @@ enum CostChangeSource {
 
   String get displayLabel => switch (this) {
     CostChangeSource.initialStock => 'Stok Awal',
-    CostChangeSource.restock => 'Restock',
+    CostChangeSource.restock => 'Tambah Stok',
     CostChangeSource.manualAdjustment => 'Perubahan Manual',
   };
 

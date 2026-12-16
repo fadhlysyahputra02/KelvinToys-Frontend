@@ -5,8 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kelvin_toys/app/app.dart';
 import 'package:kelvin_toys/core/config/app_config.dart';
+import 'package:kelvin_toys/core/network/api_client.dart';
 import 'package:kelvin_toys/core/network/api_failure.dart';
 import 'package:kelvin_toys/core/realtime/reverb_client.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:kelvin_toys/features/auth/data/auth_repository.dart';
 import 'package:kelvin_toys/features/auth/domain/user_account.dart';
 import 'package:kelvin_toys/features/customers/data/customers_repository.dart';
@@ -53,6 +55,9 @@ class _FakeReverbClient implements ReverbClient {
 
   @override
   ReverbConnectionState get currentState => _state;
+
+  @override
+  String? get lastError => null;
 
   @override
   Stream<ReverbConnectionState> get connectionStateStream =>
@@ -616,5 +621,168 @@ void main() {
         expect(invRepo.fetchListCalls, greaterThan(callsAfterLoad + 1));
       },
     );
+
+    testWidgets(
+      'KelvinToysApp eagerly initializes reverbClientProvider and connects on post-login home route after session restore',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1000, 1200));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final openedUris = <Uri>[];
+        final incoming = StreamController<dynamic>.broadcast();
+        final outgoing = StreamController<dynamic>.broadcast();
+        final readyCompleter = Completer<void>()..complete();
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appConfigProvider.overrideWithValue(
+                AppConfig.fromRaw(
+                  'http://localhost:8000/api/v1',
+                  reverbAppKey: '59a154c157d767bf89bb',
+                  reverbHost: '127.0.0.1',
+                  reverbPort: '8081',
+                  reverbScheme: 'ws',
+                ),
+              ),
+              authRepositoryProvider.overrideWithValue(_FakeAuthRepo(_salesA)),
+              webSocketChannelFactoryProvider.overrideWithValue((uri) {
+                openedUris.add(uri);
+                return _FakeWebSocketChannel(
+                  stream: incoming.stream,
+                  sink: _FakeWebSocketSink(outgoing.sink),
+                  ready: readyCompleter.future,
+                );
+              }),
+            ],
+            child: const KelvinToysApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Still on SalesHomePage (did not navigate to /products or /orders/new).
+        expect(find.text('Kelvin Toys — Sales'), findsOneWidget);
+        expect(openedUris, hasLength(1));
+        expect(
+          openedUris.single.toString(),
+          'ws://127.0.0.1:8081/app/59a154c157d767bf89bb'
+          '?protocol=7&client=js&version=8.4.0&flash=false',
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        unawaited(incoming.close());
+        unawaited(outgoing.close());
+      },
+    );
+
+    test(
+      'WebSocketReverbClient records lastError on connection failure and clears it on connection_established',
+      () async {
+        final incoming = StreamController<dynamic>.broadcast();
+        final outgoing = StreamController<dynamic>.broadcast();
+        final readyCompleter = Completer<void>();
+        addTearDown(() async {
+          await incoming.close();
+          await outgoing.close();
+        });
+
+        final config = AppConfig.fromRaw(
+          'http://localhost:8000/api/v1',
+          reverbAppKey: '59a154c157d767bf89bb',
+          reverbHost: '127.0.0.1',
+          reverbPort: '8081',
+          reverbScheme: 'ws',
+        );
+        final apiClient = ApiClient(config: config);
+        var attempt = 0;
+
+        final client = WebSocketReverbClient(
+          config: config,
+          apiClient: apiClient,
+          channelFactory: (_) {
+            attempt++;
+            if (attempt == 1) {
+              return _FakeWebSocketChannel(
+                stream: incoming.stream,
+                sink: _FakeWebSocketSink(outgoing.sink),
+                ready: readyCompleter.future,
+              );
+            }
+            return _FakeWebSocketChannel(
+              stream: incoming.stream,
+              sink: _FakeWebSocketSink(outgoing.sink),
+              ready: Future<void>.value(),
+            );
+          },
+        );
+        addTearDown(client.dispose);
+
+        await client.connect();
+        final failure = WebSocketChannelException(
+          'WebSocket connection failed.',
+        );
+        readyCompleter.completeError(failure);
+        await Future<void>.delayed(Duration.zero);
+
+        expect(client.currentState, ReverbConnectionState.error);
+        expect(client.lastError, contains('WebSocket connection failed.'));
+
+        await client.disconnect();
+        expect(client.lastError, isNull);
+        expect(client.currentState, ReverbConnectionState.disconnected);
+
+        await client.connect();
+        incoming.add(
+          '{"event":"pusher:connection_established","data":"{\\"socket_id\\":\\"123.456\\"}"}',
+        );
+        await Future<void>.delayed(Duration.zero);
+
+        expect(client.currentState, ReverbConnectionState.connected);
+        expect(client.lastError, isNull);
+      },
+    );
   });
+}
+
+class _FakeWebSocketSink implements WebSocketSink {
+  _FakeWebSocketSink(this._inner);
+
+  final StreamSink<dynamic> _inner;
+
+  @override
+  void add(dynamic data) => _inner.add(data);
+
+  @override
+  void addError(Object error, [StackTrace? stackTrace]) =>
+      _inner.addError(error, stackTrace);
+
+  @override
+  Future<void> addStream(Stream<dynamic> stream) => _inner.addStream(stream);
+
+  @override
+  Future<void> close([int? closeCode, String? closeReason]) => _inner.close();
+
+  @override
+  Future<void> get done => _inner.done;
+}
+
+class _FakeWebSocketChannel implements WebSocketChannel {
+  _FakeWebSocketChannel({
+    required this.stream,
+    required this.sink,
+    required this.ready,
+  });
+
+  @override
+  final Stream<dynamic> stream;
+
+  @override
+  final WebSocketSink sink;
+
+  @override
+  final Future<void> ready;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

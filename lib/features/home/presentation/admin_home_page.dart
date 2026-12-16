@@ -2,254 +2,288 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/routes.dart';
+import '../../../core/drafts/widgets/form_draft_banner.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/responsive_center_container.dart';
+import '../../../core/widgets/status_badge.dart';
 import '../../auth/presentation/auth_controller.dart';
 
-class AdminHomePage extends ConsumerStatefulWidget {
-  const AdminHomePage({super.key});
+class _HomeMenuItem {
+  const _HomeMenuItem({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.route,
+  });
 
-  @override
-  ConsumerState<AdminHomePage> createState() => _AdminHomePageState();
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final String route;
 }
 
-class _AdminHomePageState extends ConsumerState<AdminHomePage> {
-  bool _isLoggingOut = false;
+class AdminHomePage extends ConsumerWidget {
+  const AdminHomePage({super.key});
 
-  Future<void> _logout() async {
-    if (_isLoggingOut) return;
-    setState(() => _isLoggingOut = true);
-    try {
-      await ref.read(authControllerProvider.notifier).logout();
-    } finally {
-      if (mounted) {
-        setState(() => _isLoggingOut = false);
-      }
-    }
-  }
+  static const List<_HomeMenuItem> _menuItems = <_HomeMenuItem>[
+    _HomeMenuItem(
+      icon: Icons.receipt_long_outlined,
+      title: 'Semua Pesanan',
+      subtitle:
+          'Periksa pesanan sales, booking stok, revisi, dan pembatalan pesanan.',
+      route: AppRoutes.adminOrders,
+    ),
+    _HomeMenuItem(
+      icon: Icons.inventory_2_outlined,
+      title: 'Barang & Stok',
+      subtitle:
+          'Kelola master barang, stok layak jual, booking, tidak layak jual, '
+          'modal terbaru, tambah stok, dan riwayat persediaan.',
+      route: AppRoutes.adminProducts,
+    ),
+    _HomeMenuItem(
+      icon: Icons.store_mall_directory_outlined,
+      title: 'Pelanggan Langganan',
+      subtitle:
+          'Kelola master pelanggan langganan: daftar, tambah, ubah nama, '
+          'dan status aktif.',
+      route: AppRoutes.adminCustomers,
+    ),
+    _HomeMenuItem(
+      icon: Icons.assignment_return_outlined,
+      title: 'Retur Penjualan',
+      subtitle:
+          'Kelola retur barang, catat pengembalian uang, pemeriksaan kondisi '
+          'barang, dan cetak bukti retur.',
+      route: AppRoutes.adminReturns,
+    ),
+    _HomeMenuItem(
+      icon: Icons.bar_chart_outlined,
+      title: 'Laporan Penjualan & Laba Kotor',
+      subtitle:
+          'Lihat ringkasan harian/bulanan, laba kotor, pergerakan '
+          'pembayaran/pengembalian uang, rekap sales, dan rekap produk.',
+      route: AppRoutes.adminReports,
+    ),
+    _HomeMenuItem(
+      icon: Icons.group_outlined,
+      title: 'Pengguna Sales',
+      subtitle:
+          'Kelola akun sales: lihat daftar, tambah akun, ubah nama, '
+          'aktifkan/nonaktifkan, dan reset password.',
+      route: AppRoutes.adminSalesUsers,
+    ),
+    _HomeMenuItem(
+      icon: Icons.point_of_sale_outlined,
+      title: 'Riwayat Penjualan',
+      subtitle: 'Lihat transaksi penjualan final, diskon, dan pembayaran.',
+      route: AppRoutes.adminTransactions,
+    ),
+  ];
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final authState = ref.watch(authControllerProvider);
     final user = authState is AuthAuthenticated ? authState.user : null;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Kelvin Toys — Administrator'),
-        actions: [
-          TextButton.icon(
-            onPressed: _isLoggingOut ? null : _logout,
-            icon: _isLoggingOut
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.logout),
-            label: const Text('Keluar'),
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
       body: SafeArea(
         child: ResponsiveCenterContainer(
+          maxWidth: 1120,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Row(
-                    children: [
-                      CircleAvatar(
-                        radius: 26,
-                        backgroundColor: colorScheme.primaryContainer,
-                        child: Icon(
-                          Icons.admin_panel_settings_outlined,
-                          color: colorScheme.onPrimaryContainer,
+              Container(
+                decoration: BoxDecoration(
+                  color: colorScheme.surface,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: AppTheme.orangeBorderTint),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x0F1C1917),
+                      blurRadius: 14,
+                      offset: Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(
+                      height: 4,
+                      decoration: const BoxDecoration(
+                        gradient: AppTheme.brandGradient,
+                        borderRadius: BorderRadius.vertical(
+                          top: Radius.circular(18),
                         ),
                       ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              user?.name ?? '-',
-                              style: theme.textTheme.titleLarge?.copyWith(
-                                fontWeight: FontWeight.bold,
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Wrap(
+                        spacing: 16,
+                        runSpacing: 12,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        alignment: WrapAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 48,
+                                height: 48,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  gradient: AppTheme.brandGradient,
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: const Icon(
+                                  Icons.admin_panel_settings_outlined,
+                                  color: Colors.white,
+                                  size: 24,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Username: ${user?.username ?? '-'}',
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
+                              const SizedBox(width: 14),
+                              Flexible(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Kelvin Toys — Administrator',
+                                      style: theme.textTheme.titleMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: -0.2,
+                                          ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '${user?.name ?? '-'} • Username: ${user?.username ?? '-'}',
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                            color: colorScheme.onSurfaceVariant,
+                                          ),
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
-                          ],
-                        ),
+                            ],
+                          ),
+                          StatusBadge(
+                            label: user?.role.displayLabel ?? 'Administrator',
+                            icon: Icons.verified_user_outlined,
+                            backgroundColor: AppTheme.orangeSoftTint,
+                            foregroundColor: AppTheme.deepOrange,
+                            borderColor: AppTheme.orangeBorderTint,
+                          ),
+                        ],
                       ),
-                      Chip(
-                        label: Text(user?.role.displayLabel ?? 'Administrator'),
-                        backgroundColor: colorScheme.primaryContainer,
-                        labelStyle: TextStyle(
-                          color: colorScheme.onPrimaryContainer,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: 16),
-              Card(
-                clipBehavior: Clip.antiAlias,
-                child: ListTile(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 12,
-                  ),
-                  leading: Icon(
-                    Icons.receipt_long_outlined,
-                    size: 32,
-                    color: colorScheme.primary,
-                  ),
-                  title: const Text(
-                    'Semua Pesanan',
-                    style: TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: const Text(
-                    'Periksa pesanan sales, booking stok, revisi, dan '
-                    'pembatalan pesanan.',
-                  ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => context.go('/orders'),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Card(
-                clipBehavior: Clip.antiAlias,
-                child: ListTile(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 12,
-                  ),
-                  leading: Icon(
-                    Icons.inventory_2_outlined,
-                    size: 32,
-                    color: colorScheme.primary,
-                  ),
-                  title: const Text(
-                    'Barang & Stok',
-                    style: TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: const Text(
-                    'Kelola master barang, stok layak jual, booking, tidak layak '
-                    'jual, modal terbaru, restock, dan riwayat persediaan.',
-                  ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => context.go('/products'),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Card(
-                clipBehavior: Clip.antiAlias,
-                child: ListTile(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 12,
-                  ),
-                  leading: Icon(
-                    Icons.store_mall_directory_outlined,
-                    size: 32,
-                    color: colorScheme.primary,
-                  ),
-                  title: const Text(
-                    'Customer Langganan',
-                    style: TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: const Text(
-                    'Kelola master customer langganan: daftar, tambah, ubah '
-                    'nama, dan status aktif.',
-                  ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => context.go('/customers'),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Card(
-                clipBehavior: Clip.antiAlias,
-                child: ListTile(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 12,
-                  ),
-                  leading: Icon(
-                    Icons.group_outlined,
-                    size: 32,
-                    color: colorScheme.primary,
-                  ),
-                  title: const Text(
-                    'Pengguna Sales',
-                    style: TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: const Text(
-                    'Kelola akun sales: lihat daftar, tambah akun, ubah nama, '
-                    'aktifkan/nonaktifkan, dan reset password.',
-                  ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => context.go('/admin/sales'),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Card(
-                clipBehavior: Clip.antiAlias,
-                child: ListTile(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 12,
-                  ),
-                  leading: Icon(
-                    Icons.point_of_sale_outlined,
-                    size: 32,
-                    color: colorScheme.primary,
-                  ),
-                  title: const Text(
-                    'Riwayat Penjualan',
-                    style: TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: const Text(
-                    'Lihat transaksi penjualan final, diskon, dan pembayaran.',
-                  ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => context.go('/transactions'),
-                ),
-              ),
+              const UnfinishedDraftsHomeSection(),
               const SizedBox(height: 16),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        Icons.info_outline_rounded,
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final width = constraints.maxWidth;
+                  final columns = width >= 920 ? 3 : (width >= 600 ? 2 : 1);
+                  const spacing = 12.0;
+                  final cardWidth =
+                      (width - (spacing * (columns - 1))) / columns;
+
+                  return Wrap(
+                    spacing: spacing,
+                    runSpacing: spacing,
+                    children: _menuItems
+                        .map(
+                          (item) => SizedBox(
+                            width: cardWidth,
+                            child: _HomeMenuCard(
+                              item: item,
+                              onTap: () => context.go(item.route),
+                            ),
+                          ),
+                        )
+                        .toList(growable: false),
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HomeMenuCard extends StatelessWidget {
+  const _HomeMenuCard({required this.item, required this.onTap});
+
+  final _HomeMenuItem item;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: AppTheme.orangeSoftTint,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppTheme.orangeBorderTint),
+                ),
+                child: Icon(item.icon, color: AppTheme.primaryOrange),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.title,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      item.subtitle,
+                      style: theme.textTheme.bodySmall?.copyWith(
                         color: colorScheme.onSurfaceVariant,
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          'Cetak invoice/PDF, retur/refund, dan laporan laba '
-                          'belum tersedia pada Tahap 5B.',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: colorScheme.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: AppTheme.deepOrange,
                 ),
               ),
             ],

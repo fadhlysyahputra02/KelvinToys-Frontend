@@ -4,10 +4,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/routes.dart';
+import '../../../core/drafts/form_draft_coordinator.dart';
+import '../../../core/drafts/local_draft_record.dart';
+import '../../../core/drafts/widgets/form_draft_banner.dart';
 import '../../../core/network/api_failure.dart';
+import '../../../core/recovery/recovery_repository.dart';
 import '../../../core/utils/decimal_price.dart';
 import '../../../core/utils/idempotency_key.dart';
+import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/responsive_center_container.dart';
+import '../../../core/widgets/responsive_layout.dart';
 import '../../inventory/presentation/inventory_products_controller.dart';
 import '../../orders/data/orders_repository.dart';
 import '../../orders/domain/order.dart';
@@ -16,9 +23,14 @@ import '../data/sales_repository.dart';
 import '../domain/sale.dart';
 
 class OrderFinalizePage extends ConsumerStatefulWidget {
-  const OrderFinalizePage({required this.orderId, super.key});
+  const OrderFinalizePage({
+    required this.orderId,
+    this.preferredDraftId,
+    super.key,
+  });
 
   final int orderId;
+  final String? preferredDraftId;
 
   @override
   ConsumerState<OrderFinalizePage> createState() => _OrderFinalizePageState();
@@ -49,15 +61,115 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
   bool _isAmbiguousTimeout = false;
   String? _idempotencyKey;
   String? _payloadSignature;
+  late final FormDraftCoordinator _draftCoordinator;
 
   @override
   void initState() {
     super.initState();
+    _draftCoordinator = FormDraftCoordinator.of(
+      context,
+      formType: DraftFormType.orderFinalize,
+      resourceId: widget.orderId,
+      preferredDraftId: widget.preferredDraftId,
+    )..attachPayloadBuilder(_buildDraftPayload);
     Future.microtask(_loadPreview);
+  }
+
+  ({
+    Map<String, dynamic> fields,
+    Map<String, dynamic>? versionSnapshot,
+    String? summaryTitle,
+  })
+  _buildDraftPayload() {
+    final p = _preview;
+    final discountsMap = <String, String>{
+      for (final entry in _discountControllers.entries)
+        '${entry.key}': entry.value.text,
+    };
+    return (
+      fields: <String, dynamic>{
+        'payment_method': _paymentMethod.name,
+        'cash_tendered': _cashController.text,
+        'transfer_amount': _transferController.text,
+        'transfer_reference': _transferRefController.text,
+        'transfer_confirmed_manually': _transferConfirmedManually,
+        'notes': _notesController.text,
+        'discounts': discountsMap,
+      },
+      versionSnapshot: p == null
+          ? null
+          : <String, dynamic>{
+              'version': p.version,
+              'preview_fingerprint': p.previewFingerprint,
+            },
+      summaryTitle: p != null
+          ? '${p.orderNumber} (${p.displayCustomerName})'
+          : 'Pesanan #${widget.orderId}',
+    );
+  }
+
+  Future<void> _applyRecoveredDraft(LocalDraftRecord record) async {
+    final f = record.fields;
+    final rawMethod = f['payment_method'] as String?;
+    final parsedMethod = PaymentMethod.values
+        .where((m) => m.name == rawMethod)
+        .firstOrNull;
+    final rawDiscounts = f['discounts'];
+
+    setState(() {
+      if (parsedMethod != null) _paymentMethod = parsedMethod;
+      _cashController.text = (f['cash_tendered'] as String?) ?? '';
+      _transferController.text = (f['transfer_amount'] as String?) ?? '';
+      _transferRefController.text = (f['transfer_reference'] as String?) ?? '';
+      _transferConfirmedManually = f['transfer_confirmed_manually'] == true;
+      _notesController.text = (f['notes'] as String?) ?? '';
+      _acknowledgeBelowCost = false;
+      _submitError = null;
+      if (rawDiscounts is Map) {
+        for (final entry in rawDiscounts.entries) {
+          final id = int.tryParse(entry.key.toString());
+          if (id != null) {
+            final ctrl = _discountControllers.putIfAbsent(
+              id,
+              TextEditingController.new,
+            );
+            ctrl.text = entry.value?.toString() ?? '';
+          }
+        }
+      }
+    });
+    if (record.pendingOperation?.idempotencyKey != null) {
+      _idempotencyKey = record.pendingOperation!.idempotencyKey;
+      _payloadSignature = null;
+    }
+
+    // Revalidate preview & compare version/cost/fingerprint against latest server state.
+    final pBefore = _preview;
+    if (pBefore != null) {
+      _draftCoordinator.evaluateServerSnapshotDrift(
+        savedSnapshot: record.versionSnapshot,
+        latestServerSnapshot: <String, dynamic>{
+          'version': pBefore.version,
+          'preview_fingerprint': pBefore.previewFingerprint,
+        },
+      );
+    }
+    await _loadPreview(isInitial: false);
+    final pAfter = _preview;
+    if (pAfter != null) {
+      _draftCoordinator.evaluateServerSnapshotDrift(
+        savedSnapshot: record.versionSnapshot,
+        latestServerSnapshot: <String, dynamic>{
+          'version': pAfter.version,
+          'preview_fingerprint': pAfter.previewFingerprint,
+        },
+      );
+    }
   }
 
   @override
   void dispose() {
+    _draftCoordinator.dispose();
     _previewDebounce?.cancel();
     _cashController.dispose();
     _transferController.dispose();
@@ -119,6 +231,9 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
         _isRefreshingPreview = false;
         _acknowledgeBelowCost = false;
       });
+      if (isInitial) {
+        await _draftCoordinator.checkForRecoverableDraft();
+      }
     } on ApiFailure catch (failure) {
       if (!mounted || epoch != _previewEpoch) return;
       setState(() {
@@ -154,6 +269,7 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
     _previewDebounce = Timer(const Duration(milliseconds: 400), () {
       if (mounted) {
         _loadPreview(isInitial: false);
+        _draftCoordinator.scheduleAutosave();
       }
     });
   }
@@ -276,6 +392,13 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
   Future<void> _submitFinalize({bool skipConfirmDialog = false}) async {
     final p = _preview;
     if (_isSubmitting || _isRefreshingPreview || p == null) return;
+    if (_draftCoordinator.hasUnreviewedServerDrift) {
+      setState(() {
+        _submitError =
+            'Data/preview pesanan berubah di server sejak draft dibuat. Tandai sudah meninjau perubahan sebelum finalisasi.';
+      });
+      return;
+    }
     if (p.unsetCostItems.isNotEmpty) {
       setState(() {
         _submitError =
@@ -296,9 +419,9 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
         context: context,
         barrierDismissible: false,
         builder: (context) => AlertDialog(
-          title: const Text('Finalisasi Penjualan?'),
+          title: const Text('Selesaikan Penjualan?'),
           content: Text(
-            'Customer: ${p.displayCustomerName}\n'
+            'Pelanggan: ${p.displayCustomerName}\n'
             'Sales: ${p.owner?.name ?? '-'}\n'
             'Total Tagihan: ${DecimalPrice.formatIdr(p.totals.netTotal)}\n'
             'Transfer: ${DecimalPrice.formatIdr(pay.transferAmount)}\n'
@@ -313,7 +436,7 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
             ),
             FilledButton(
               onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Finalisasi Penjualan'),
+              child: const Text('Selesaikan Penjualan'),
             ),
           ],
         ),
@@ -330,6 +453,30 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
     if (_idempotencyKey == null || _payloadSignature != sig) {
       _idempotencyKey = IdempotencyKey.generateUuidV4();
       _payloadSignature = sig;
+    }
+
+    final prep = await _draftCoordinator.prepareMutation(
+      operationName: RecoveryOperationType.ordersFinalize.apiValue,
+      supportsRecoveryLookup: true,
+      supportsSafeIdempotentReplay: true,
+      idempotencyKey: _idempotencyKey,
+      canonicalPayload: <String, dynamic>{
+        'order_id': p.orderId,
+        'expected_version': p.version,
+        'preview_fingerprint': p.previewFingerprint,
+        'discounts': discounts.map((d) => d.toJson()).toList(),
+        'transfer_amount': pay.transferAmount,
+        'cash_tendered': pay.cashTendered,
+        'transfer_reference': _transferRefController.text.trim(),
+        'notes': _notesController.text.trim(),
+      },
+      resourceVersionAtAttempt: p.version,
+      cashOrRefundHandedOverFlag: true,
+    );
+    if (!mounted) return;
+    if (!prep.canProceed) {
+      setState(() => _submitError = prep.blockedMessage);
+      return;
     }
 
     setState(() {
@@ -359,16 +506,15 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
       ref
           .read(inventoryProductsControllerProvider.notifier)
           .loadProducts(background: true);
+      await _draftCoordinator.markSubmitSucceededAndClearDraft();
+      if (!mounted) return;
 
       setState(() => _isSubmitting = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Penjualan ${res.sale.saleNumber} berhasil difinalisasi.',
-          ),
-        ),
+      AppSnackBar.showSuccess(
+        'Penjualan ${res.sale.saleNumber} berhasil difinalisasi.',
+        context: context,
       );
-      context.pushReplacement('/transactions/${res.sale.id}');
+      context.pushReplacement(AppRoutes.adminSaleDetail(res.sale.id));
     } on BelowCostConfirmationFailure catch (failure) {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
@@ -416,15 +562,22 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
       }
     } on NetworkConnectionFailure catch (failure) {
       if (!mounted) return;
+      const msg =
+          'Hasil belum dapat dipastikan karena koneksi terputus/timeout. '
+          'Karena Anda sudah mengonfirmasi pembayaran, JANGAN menyerahkan atau meminta pembayaran uang lagi sebelum memeriksa hasil di server.';
+      await _draftCoordinator.markMutationAmbiguous(
+        errorMessage: msg,
+        cashOrRefundHandedOverFlag: true,
+      );
+      if (!mounted) return;
       setState(() {
         _isSubmitting = false;
-        _isAmbiguousTimeout = failure.isTimeout;
-        _submitError = failure.isTimeout
-            ? 'Waktu tunggu habis dan hasil finalisasi belum pasti. '
-                  'Periksa hasil penjualan berdasarkan pesanan atau coba kirim ulang dengan data yang sama.'
-            : failure.message;
+        _isAmbiguousTimeout = true;
+        _submitError = '${failure.message} $msg';
       });
     } on ApiFailure catch (failure) {
+      if (!mounted) return;
+      await _draftCoordinator.markMutationRejected(failure.message);
       if (!mounted) return;
       setState(() {
         _isSubmitting = false;
@@ -442,7 +595,9 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
       if (order.status == OrderStatus.finalized && order.saleId != null) {
-        context.pushReplacement('/transactions/${order.saleId}');
+        await _draftCoordinator.markSubmitSucceededAndClearDraft();
+        if (!mounted) return;
+        context.pushReplacement(AppRoutes.adminSaleDetail(order.saleId!));
       } else {
         setState(() {
           _submitError =
@@ -465,30 +620,36 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
     final colorScheme = theme.colorScheme;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Review & Finalisasi Penjualan'),
-        actions: [
-          IconButton(
-            tooltip: 'Muat Ulang Preview',
-            onPressed: (_isLoading || _isSubmitting)
-                ? null
-                : () => _loadPreview(isInitial: false),
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
       body: SafeArea(
         child: ResponsiveCenterContainer(
           maxWidth: 960,
-          child: _isLoading
-              ? const Card(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PageHeader(
+                title: 'Tinjau & Selesaikan Penjualan',
+                onBack: () => context.canPop()
+                    ? context.pop()
+                    : context.go(AppRoutes.adminOrderDetail(widget.orderId)),
+                actions: [
+                  IconButton(
+                    tooltip: 'Muat Ulang Preview',
+                    onPressed: (_isLoading || _isSubmitting)
+                        ? null
+                        : () => _loadPreview(isInitial: false),
+                    icon: const Icon(Icons.refresh),
+                  ),
+                ],
+              ),
+              if (_isLoading)
+                const Card(
                   child: Padding(
                     padding: EdgeInsets.all(32),
                     child: Center(child: CircularProgressIndicator()),
                   ),
                 )
-              : _loadError != null
-              ? Card(
+              else if (_loadError != null)
+                Card(
                   child: Padding(
                     padding: const EdgeInsets.all(24),
                     child: Column(
@@ -503,7 +664,10 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
                     ),
                   ),
                 )
-              : _buildContent(theme, colorScheme),
+              else
+                _buildContent(theme, colorScheme),
+            ],
+          ),
         ),
       ),
     );
@@ -518,6 +682,24 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          FormDraftBanner(
+            coordinator: _draftCoordinator,
+            onRestoreDraft: _applyRecoveredDraft,
+            onOpenVerifiedResult: (lookup) async {
+              await _draftCoordinator.markSubmitSucceededAndClearDraft();
+              if (!mounted) return;
+              if (lookup.resourceId != null) {
+                context.pushReplacement(
+                  AppRoutes.adminSaleDetail(lookup.resourceId!),
+                );
+              } else {
+                await _reconcileOrderAfterTimeout();
+              }
+            },
+            onRetryWithSameKey: _isSubmitting
+                ? null
+                : () => _submitFinalize(skipConfirmDialog: true),
+          ),
           if (_isRefreshingPreview) const LinearProgressIndicator(),
           Card(
             child: Padding(
@@ -540,7 +722,7 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
                             ? null
                             : () async {
                                 final revised = await context.push<bool>(
-                                  '/admin/orders/${p.orderId}/revise',
+                                  AppRoutes.adminOrderRevise(p.orderId),
                                 );
                                 if (revised == true && mounted) {
                                   await _loadPreview(isInitial: false);
@@ -552,9 +734,8 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
                     ],
                   ),
                   const SizedBox(height: 6),
-                  Text('Customer: ${p.displayCustomerName}'),
+                  Text('Pelanggan: ${p.displayCustomerName}'),
                   Text('Sales Pemilik: ${p.owner?.name ?? '-'}'),
-                  Text('Versi Pesanan: v${p.version}'),
                 ],
               ),
             ),
@@ -676,7 +857,7 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
                             ),
                             Text(
                               'Modal/pcs: ${item.latestCostPiece == null ? 'Belum ditetapkan' : DecimalPrice.formatIdr(item.latestCostPiece!)} • '
-                              'HPP Baris: ${item.lineCostTotal == null ? '-' : DecimalPrice.formatIdr(item.lineCostTotal!)}',
+                              'Total modal barang: ${item.lineCostTotal == null ? '-' : DecimalPrice.formatIdr(item.lineCostTotal!)}',
                               style: theme.textTheme.bodySmall,
                             ),
                             const SizedBox(height: 8),
@@ -696,8 +877,11 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
                                         ),
                                     onChanged: (_) => _onDiscountChanged(),
                                     decoration: const InputDecoration(
-                                      labelText: 'Diskon baris (Rp)',
-                                      helperText: 'Total nominal baris',
+                                      labelText: 'Potongan total baris (Rp)',
+                                      suffixIcon: FieldHelpIcon(
+                                        message:
+                                            'Potongan ini adalah diskon total untuk baris item tersebut, bukan potongan per pcs.',
+                                      ),
                                       border: OutlineInputBorder(),
                                       isDense: true,
                                     ),
@@ -772,7 +956,10 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text('Total HPP', style: theme.textTheme.bodySmall),
+                        Text(
+                          'Total Modal Barang Terjual',
+                          style: theme.textTheme.bodySmall,
+                        ),
                         Text(
                           DecimalPrice.formatIdr(p.totals.costTotal!),
                           style: theme.textTheme.bodySmall,
@@ -809,10 +996,13 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
                     selected: <PaymentMethod>{_paymentMethod},
                     onSelectionChanged: _isSubmitting
                         ? null
-                        : (s) => setState(() {
-                            _paymentMethod = s.first;
-                            _submitError = null;
-                          }),
+                        : (s) {
+                            setState(() {
+                              _paymentMethod = s.first;
+                              _submitError = null;
+                            });
+                            _draftCoordinator.scheduleAutosave();
+                          },
                   ),
                   const SizedBox(height: 12),
                   if (_paymentMethod == PaymentMethod.transfer ||
@@ -840,7 +1030,10 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
-                      onChanged: (_) => setState(() {}),
+                      onChanged: (_) {
+                        setState(() {});
+                        _draftCoordinator.scheduleAutosave();
+                      },
                       decoration: const InputDecoration(
                         labelText: 'Nominal Transfer (Rp) *',
                         border: OutlineInputBorder(),
@@ -856,7 +1049,10 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
-                      onChanged: (_) => setState(() {}),
+                      onChanged: (_) {
+                        setState(() {});
+                        _draftCoordinator.scheduleAutosave();
+                      },
                       decoration: const InputDecoration(
                         labelText: 'Uang Tunai Diterima (Rp) *',
                         border: OutlineInputBorder(),
@@ -869,6 +1065,7 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
                     TextFormField(
                       controller: _transferRefController,
                       enabled: !_isSubmitting,
+                      onChanged: (_) => _draftCoordinator.scheduleAutosave(),
                       decoration: const InputDecoration(
                         labelText: 'Referensi Transfer (Opsional)',
                         hintText: 'Contoh: BCA-REF-8821',
@@ -881,9 +1078,12 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
                       value: _transferConfirmedManually,
                       onChanged: _isSubmitting
                           ? null
-                          : (v) => setState(
-                              () => _transferConfirmedManually = v ?? false,
-                            ),
+                          : (v) {
+                              setState(
+                                () => _transferConfirmedManually = v ?? false,
+                              );
+                              _draftCoordinator.scheduleAutosave();
+                            },
                       title: const Text(
                         'Saya telah memeriksa mutasi/bukti penerimaan transfer secara manual.',
                       ),
@@ -907,12 +1107,14 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
                   TextFormField(
                     controller: _notesController,
                     enabled: !_isSubmitting,
+                    onChanged: (_) => _draftCoordinator.scheduleAutosave(),
                     decoration: const InputDecoration(
                       labelText: 'Catatan Penjualan (Opsional)',
                       border: OutlineInputBorder(),
                     ),
                   ),
                   const SizedBox(height: 16),
+                  const FormOfflineSubmitHint(),
                   FilledButton.icon(
                     onPressed:
                         (_isSubmitting ||
@@ -924,7 +1126,7 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
                     label: Text(
                       _isSubmitting
                           ? 'Memfinalisasi...'
-                          : 'Finalisasi Penjualan',
+                          : 'Selesaikan Penjualan',
                     ),
                   ),
                 ],

@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/back_navigation.dart';
+import '../../../app/routes.dart';
 import '../../../core/network/api_failure.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import 'auth_controller.dart';
 
@@ -17,6 +20,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   final _formKey = GlobalKey<FormState>();
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _doubleBackTracker = DoubleBackExitTracker();
 
   bool _obscurePassword = true;
   bool _isSubmitting = false;
@@ -85,150 +89,202 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    return Scaffold(
-      body: SafeArea(
-        child: ResponsiveCenterContainer(
-          maxWidth: 460,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(
-                width: 64,
-                height: 64,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: colorScheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Icon(
-                  Icons.storefront_rounded,
-                  size: 36,
-                  color: colorScheme.onPrimaryContainer,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Kelvin Toys',
-                style: theme.textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Masuk ke aplikasi kasir & stok',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 24),
-              if (noticeMessage != null) ...[
-                _BannerBox(
-                  icon: Icons.info_outline_rounded,
-                  message: noticeMessage,
-                  backgroundColor: colorScheme.secondaryContainer,
-                  foregroundColor: colorScheme.onSecondaryContainer,
-                ),
-                const SizedBox(height: 16),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        await _doubleBackTracker.handleRootBack(
+          now: ref.read(backExitClockProvider),
+          onExit: ref.read(appExitActionProvider),
+        );
+      },
+      child: Scaffold(
+        body: DecoratedBox(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: <Color>[
+                AppTheme.orangeSoftTint,
+                AppTheme.canvasBackground,
               ],
-              if (_errorMessage != null) ...[
-                _BannerBox(
-                  icon: Icons.error_outline_rounded,
-                  message: _errorMessage!,
-                  backgroundColor: colorScheme.errorContainer,
-                  foregroundColor: colorScheme.onErrorContainer,
-                ),
-                const SizedBox(height: 16),
-              ],
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Form(
-                    key: _formKey,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        TextFormField(
-                          controller: _usernameController,
-                          enabled: !_isSubmitting,
-                          textInputAction: TextInputAction.next,
-                          autocorrect: false,
-                          decoration: InputDecoration(
-                            labelText: 'Username',
-                            prefixIcon: const Icon(Icons.person_outline),
-                            border: const OutlineInputBorder(),
-                            errorText: _fieldErrors['username']?.firstOrNull,
-                          ),
-                          validator: (value) {
-                            if (value == null || value.trim().isEmpty) {
-                              return 'Username wajib diisi.';
-                            }
-                            return null;
-                          },
-                        ),
-                        const SizedBox(height: 16),
-                        TextFormField(
-                          controller: _passwordController,
-                          enabled: !_isSubmitting,
-                          obscureText: _obscurePassword,
-                          textInputAction: TextInputAction.done,
-                          onFieldSubmitted: (_) => _submit(),
-                          decoration: InputDecoration(
-                            labelText: 'Password',
-                            prefixIcon: const Icon(Icons.lock_outline),
-                            border: const OutlineInputBorder(),
-                            errorText: _fieldErrors['password']?.firstOrNull,
-                            suffixIcon: IconButton(
-                              tooltip: _obscurePassword
-                                  ? 'Tampilkan password'
-                                  : 'Sembunyikan password',
-                              onPressed: _isSubmitting
-                                  ? null
-                                  : () => setState(() {
-                                      _obscurePassword = !_obscurePassword;
-                                    }),
-                              icon: Icon(
-                                _obscurePassword
-                                    ? Icons.visibility_outlined
-                                    : Icons.visibility_off_outlined,
-                              ),
+              stops: <double>[0.0, 0.45],
+            ),
+          ),
+          child: SafeArea(
+            child: ResponsiveCenterContainer(
+              maxWidth: 460,
+              centerVertically: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 68,
+                      height: 68,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        gradient: AppTheme.brandGradient,
+                        borderRadius: BorderRadius.circular(18),
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppTheme.primaryOrange.withValues(
+                              alpha: 0.28,
                             ),
+                            blurRadius: 16,
+                            offset: const Offset(0, 6),
                           ),
-                          validator: (value) {
-                            if (value == null || value.isEmpty) {
-                              return 'Password wajib diisi.';
-                            }
-                            return null;
-                          },
-                        ),
-                        const SizedBox(height: 20),
-                        FilledButton(
-                          onPressed: _isSubmitting ? null : _submit,
-                          child: _isSubmitting
-                              ? const SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Text('Masuk'),
-                        ),
-                      ],
+                        ],
+                      ),
+                      child: const Icon(
+                        Icons.storefront_rounded,
+                        size: 36,
+                        color: Colors.white,
+                      ),
                     ),
                   ),
-                ),
+                  const SizedBox(height: 18),
+                  Text(
+                    'Kelvin Toys',
+                    style: theme.textTheme.headlineMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.4,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Masuk ke aplikasi kasir & stok',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 24),
+                  if (noticeMessage != null) ...[
+                    _BannerBox(
+                      icon: Icons.info_outline_rounded,
+                      message: noticeMessage,
+                      backgroundColor: colorScheme.secondaryContainer,
+                      foregroundColor: colorScheme.onSecondaryContainer,
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+                  if (_errorMessage != null) ...[
+                    _BannerBox(
+                      icon: Icons.error_outline_rounded,
+                      message: _errorMessage!,
+                      backgroundColor: colorScheme.errorContainer,
+                      foregroundColor: colorScheme.onErrorContainer,
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+                  Card(
+                    elevation: 2,
+                    shadowColor: const Color(0x141C1917),
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Form(
+                        key: _formKey,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            TextFormField(
+                              controller: _usernameController,
+                              enabled: !_isSubmitting,
+                              textInputAction: TextInputAction.next,
+                              autocorrect: false,
+                              decoration: InputDecoration(
+                                labelText: 'Username',
+                                prefixIcon: const Icon(Icons.person_outline),
+                                border: const OutlineInputBorder(),
+                                errorText:
+                                    _fieldErrors['username']?.firstOrNull,
+                              ),
+                              validator: (value) {
+                                if (value == null || value.trim().isEmpty) {
+                                  return 'Username wajib diisi.';
+                                }
+                                return null;
+                              },
+                            ),
+                            const SizedBox(height: 16),
+                            TextFormField(
+                              controller: _passwordController,
+                              enabled: !_isSubmitting,
+                              obscureText: _obscurePassword,
+                              textInputAction: TextInputAction.done,
+                              onFieldSubmitted: (_) => _submit(),
+                              decoration: InputDecoration(
+                                labelText: 'Password',
+                                prefixIcon: const Icon(Icons.lock_outline),
+                                border: const OutlineInputBorder(),
+                                errorText:
+                                    _fieldErrors['password']?.firstOrNull,
+                                suffixIcon: IconButton(
+                                  tooltip: _obscurePassword
+                                      ? 'Tampilkan password'
+                                      : 'Sembunyikan password',
+                                  onPressed: _isSubmitting
+                                      ? null
+                                      : () => setState(() {
+                                          _obscurePassword = !_obscurePassword;
+                                        }),
+                                  icon: Icon(
+                                    _obscurePassword
+                                        ? Icons.visibility_outlined
+                                        : Icons.visibility_off_outlined,
+                                  ),
+                                ),
+                              ),
+                              validator: (value) {
+                                if (value == null || value.isEmpty) {
+                                  return 'Password wajib diisi.';
+                                }
+                                return null;
+                              },
+                            ),
+                            const SizedBox(height: 22),
+                            FilledButton(
+                              onPressed: _isSubmitting ? null : _submit,
+                              child: _isSubmitting
+                                  ? const SizedBox(
+                                      width: 20,
+                                      height: 20,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : const Text('Masuk'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  OutlinedButton.icon(
+                    onPressed: _isSubmitting
+                        ? null
+                        : () => context.push(AppRoutes.connection),
+                    icon: const Icon(Icons.settings_ethernet, size: 18),
+                    label: const Text('Periksa Koneksi Backend'),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'Password tidak pernah disimpan sebagai draft lokal. '
+                    'Isian form belum selesai dipulihkan hanya untuk akun & '
+                    'lingkungan server yang sama, serta dapat dihapus saat logout '
+                    'atau pergantian akun.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
               ),
-              const SizedBox(height: 12),
-              TextButton.icon(
-                onPressed: _isSubmitting
-                    ? null
-                    : () => context.push('/connection'),
-                icon: const Icon(Icons.settings_ethernet, size: 18),
-                label: const Text('Periksa Koneksi Backend'),
-              ),
-            ],
+            ),
           ),
         ),
       ),

@@ -4,11 +4,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/routes.dart';
+import '../../../core/drafts/form_draft_coordinator.dart';
+import '../../../core/drafts/local_draft_record.dart';
+import '../../../core/drafts/widgets/form_draft_banner.dart';
+import '../../../core/navigation/navigation_guard.dart';
 import '../../../core/network/api_failure.dart';
+import '../../../core/network/connection_status.dart';
 import '../../../core/realtime/reverb_client.dart';
+import '../../../core/recovery/recovery_repository.dart';
 import '../../../core/utils/decimal_price.dart';
 import '../../../core/utils/idempotency_key.dart';
+import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/responsive_center_container.dart';
+import '../../../core/widgets/responsive_layout.dart';
+import '../../auth/domain/user_account.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../customers/data/customers_repository.dart';
 import '../../customers/domain/customer.dart';
@@ -124,10 +134,16 @@ class _DraftLine {
 }
 
 class OrderFormPage extends ConsumerStatefulWidget {
-  const OrderFormPage({this.orderId, this.isAdminRevise = false, super.key});
+  const OrderFormPage({
+    this.orderId,
+    this.isAdminRevise = false,
+    this.preferredDraftId,
+    super.key,
+  });
 
   final int? orderId;
   final bool isAdminRevise;
+  final String? preferredDraftId;
 
   @override
   ConsumerState<OrderFormPage> createState() => _OrderFormPageState();
@@ -174,6 +190,8 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
   AppLifecycleState _lifecycleState = AppLifecycleState.resumed;
   StreamSubscription<InventoryAvailabilityEvent>? _realtimeSub;
   StreamSubscription<ReverbConnectionState>? _reverbStateSub;
+  bool _bypassLeaveGuard = false;
+  VoidCallback? _unregisterGuard;
 
   // Idempotency keys per logical action
   String? _createDraftIdempotencyKey;
@@ -182,6 +200,7 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
   String? _reviseIdempotencyKey;
   String? _reviseSignature;
   String? _reacquireIdempotencyKey;
+  late final FormDraftCoordinator _draftCoordinator;
 
   bool get _isLiveHoldEnabled =>
       !widget.isAdminRevise &&
@@ -212,11 +231,214 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _draftCoordinator = FormDraftCoordinator.of(
+      context,
+      formType: DraftFormType.orderForm,
+      resourceId: widget.orderId,
+      preferredDraftId: widget.preferredDraftId,
+      variantKey: widget.isAdminRevise ? 'revise' : 'draft',
+    )..attachPayloadBuilder(_buildDraftPayload);
+    _unregisterGuard = ref
+        .read(navigationGuardRegistryProvider)
+        .register(_confirmLeaveEditor);
     _orderId = widget.orderId;
     if (_orderId != null) {
       Future.microtask(_loadExistingOrder);
+    } else {
+      Future.microtask(_checkRecoverableDraft);
     }
     _listenRealtime();
+  }
+
+  ({
+    Map<String, dynamic> fields,
+    Map<String, dynamic>? versionSnapshot,
+    String? summaryTitle,
+  })
+  _buildDraftPayload() {
+    final customerLabel = _useMasterCustomer
+        ? (_selectedMasterCustomerName ?? 'Pelanggan Langganan')
+        : _manualCustomerController.text.trim();
+    return (
+      fields: <String, dynamic>{
+        'is_admin_revise': widget.isAdminRevise,
+        'order_id': _orderId,
+        'use_master_customer': _useMasterCustomer,
+        'customer_id': _selectedMasterCustomerId,
+        'customer_name': _selectedMasterCustomerName,
+        'manual_customer_name': _manualCustomerController.text,
+        'notes': _notesController.text,
+        if (widget.isAdminRevise) 'reason': _reasonController.text,
+        'lines': _lines
+            .map(
+              (l) => <String, dynamic>{
+                'product_id': l.productId,
+                'item_code': l.itemCode,
+                'product_name': l.productName,
+                'pieces_per_box': l.piecesPerBox,
+                'selling_price_piece': l.sellingPricePiece,
+                'selling_price_box': l.sellingPriceBox,
+                'input_quantity': l.inputQuantity,
+                'input_unit': l.inputUnit.apiValue,
+              },
+            )
+            .toList(growable: false),
+      },
+      versionSnapshot: _version != null
+          ? <String, dynamic>{'version': _version}
+          : null,
+      summaryTitle: customerLabel.isEmpty
+          ? 'Pesanan (${_lines.length} barang)'
+          : '$customerLabel (${_lines.length} barang)',
+    );
+  }
+
+  Future<void> _checkRecoverableDraft() async {
+    final rec = await _draftCoordinator.checkForRecoverableDraft();
+    if (!mounted || rec == null) return;
+    final op = rec.pendingOperation;
+    if (op != null &&
+        op.idempotencyKey != null &&
+        op.supportsSafeIdempotentReplay) {
+      if (op.operationName == RecoveryOperationType.ordersConfirm.apiValue) {
+        _confirmIdempotencyKey = op.idempotencyKey;
+      } else if (op.operationName ==
+          RecoveryOperationType.ordersRevise.apiValue) {
+        _reviseIdempotencyKey = op.idempotencyKey;
+      } else if (op.operationName ==
+          RecoveryOperationType.ordersCreate.apiValue) {
+        _createDraftIdempotencyKey = op.idempotencyKey;
+      }
+    }
+  }
+
+  Future<void> _applyRecoveredDraft(LocalDraftRecord record) async {
+    final f = record.fields;
+    final useMaster = f['use_master_customer'] != false;
+    final customerId = f['customer_id'] is int
+        ? f['customer_id'] as int
+        : int.tryParse('${f['customer_id'] ?? ''}');
+    final savedCustomerName = f['customer_name'] as String?;
+
+    final serverDrift = <String>[];
+    if (_version != null) {
+      final oldVer = record.versionSnapshot?['version'];
+      if (oldVer != null && '$oldVer' != '$_version') {
+        serverDrift.add(
+          'Versi pesanan berubah di server (v$oldVer → v$_version).',
+        );
+      }
+    }
+
+    if (useMaster && customerId != null) {
+      try {
+        final latestCustomer = await ref
+            .read(customersRepositoryProvider)
+            .fetchCustomerDetail(customerId);
+        if (!latestCustomer.isActive) {
+          serverDrift.add('Customer ${latestCustomer.name} saat ini NONAKTIF.');
+        }
+      } on ApiFailure {
+        // Revalidate later when API reachable.
+      }
+    }
+
+    final restoredLines = <_DraftLine>[];
+    final rawLines = f['lines'];
+    if (rawLines is List) {
+      for (final raw in rawLines) {
+        if (raw is! Map) continue;
+        final m = Map<String, dynamic>.from(raw);
+        final productId = m['product_id'] is int
+            ? m['product_id'] as int
+            : int.tryParse('${m['product_id'] ?? ''}');
+        if (productId == null) continue;
+        final qty = m['input_quantity'] is int
+            ? m['input_quantity'] as int
+            : (int.tryParse('${m['input_quantity'] ?? 1}') ?? 1);
+        final unit = m['input_unit'] == 'box'
+            ? StockInputUnit.box
+            : StockInputUnit.pcs;
+        final oldPiecePrice = (m['selling_price_piece'] as String?) ?? '0.00';
+        final oldBoxPrice = (m['selling_price_box'] as String?) ?? '0.00';
+        final oldPpb = m['pieces_per_box'] is int
+            ? m['pieces_per_box'] as int
+            : 1;
+
+        InventoryProduct? latestProduct;
+        try {
+          latestProduct = await ref
+              .read(inventoryRepositoryProvider)
+              .fetchInventoryProductDetail(productId);
+          if (!latestProduct.isActive) {
+            serverDrift.add('${latestProduct.itemCode} saat ini NONAKTIF.');
+          }
+          if (latestProduct.sellingPricePiece != oldPiecePrice ||
+              latestProduct.sellingPriceBox != oldBoxPrice) {
+            serverDrift.add(
+              'Harga ${latestProduct.itemCode} berubah di server.',
+            );
+          }
+          if (latestProduct.piecesPerBox != oldPpb) {
+            serverDrift.add(
+              'Isi dus ${latestProduct.itemCode} berubah ($oldPpb → ${latestProduct.piecesPerBox}).',
+            );
+          }
+        } on ApiFailure {
+          latestProduct = null;
+        }
+
+        // Restored/offline lines MUST start as "Belum ditahan" (idle, heldPieces=0);
+        // never claim temporary hold is active from local storage alone.
+        restoredLines.add(
+          _DraftLine(
+            productId: productId,
+            itemCode:
+                latestProduct?.itemCode ??
+                ((m['item_code'] as String?) ?? '#$productId'),
+            productName:
+                latestProduct?.name ??
+                ((m['product_name'] as String?) ?? 'Produk #$productId'),
+            piecesPerBox: latestProduct?.piecesPerBox ?? oldPpb,
+            sellingPricePiece:
+                latestProduct?.sellingPricePiece ?? oldPiecePrice,
+            sellingPriceBox: latestProduct?.sellingPriceBox ?? oldBoxPrice,
+            inputQuantity: qty < 1 ? 1 : qty,
+            inputUnit: unit,
+            sellableStock: latestProduct?.sellableStock,
+            reservedStock: latestProduct?.reservedStock,
+            tempReservedStock: latestProduct?.tempReservedStock,
+            availableStock: latestProduct?.effectiveAvailableStock,
+            inventoryRevision: latestProduct?.inventoryRevision ?? 0,
+            holdStatus: LineHoldStatus.idle,
+            heldPieces: 0,
+          ),
+        );
+      }
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _useMasterCustomer = useMaster;
+      _selectedMasterCustomerId = useMaster ? customerId : null;
+      _selectedMasterCustomerName = useMaster ? savedCustomerName : null;
+      _manualCustomerController.text =
+          (f['manual_customer_name'] as String?) ?? '';
+      _notesController.text = (f['notes'] as String?) ?? '';
+      if (widget.isAdminRevise) {
+        _reasonController.text = (f['reason'] as String?) ?? '';
+      }
+      if (restoredLines.isNotEmpty) {
+        _lines
+          ..clear()
+          ..addAll(restoredLines);
+      }
+      _hasUnsavedChanges = true;
+      _conflictDetails = serverDrift;
+      _submitError = serverDrift.isEmpty
+          ? null
+          : 'Data server berubah sejak draft dibuat. Tinjau sebelum melanjutkan:';
+    });
   }
 
   void _listenRealtime() {
@@ -251,6 +473,8 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
 
   @override
   void dispose() {
+    _draftCoordinator.dispose();
+    _unregisterGuard?.call();
     WidgetsBinding.instance.removeObserver(this);
     _stopHeartbeat();
     _realtimeSub?.cancel();
@@ -413,6 +637,7 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
         _isLoading = false;
         _hasUnsavedChanges = false;
       });
+      await _checkRecoverableDraft();
     } on ApiFailure catch (failure) {
       if (!mounted) return;
       setState(() {
@@ -481,7 +706,18 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
   }
 
   void _scheduleHoldSync(int productId) {
+    _draftCoordinator.scheduleAutosave();
     if (!_isLiveHoldEnabled) return;
+    if (ref.read(connectionStatusProvider).isApiOffline) {
+      final line = _lines.where((l) => l.productId == productId).firstOrNull;
+      if (line != null && mounted) {
+        setState(() {
+          line.holdStatus = LineHoldStatus.idle;
+          line.heldPieces = 0;
+        });
+      }
+      return;
+    }
     _debounceTimers[productId]?.cancel();
     final debounce = ref.read(holdDebounceDurationProvider);
     _debounceTimers[productId] = Timer(debounce, () {
@@ -777,6 +1013,7 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
       _hasUnsavedChanges = true;
       _submitError = null;
     });
+    _draftCoordinator.scheduleAutosave();
   }
 
   Future<void> _pickProductToAdd() async {
@@ -795,6 +1032,7 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
       });
       return;
     }
+    final isApiOffline = ref.read(connectionStatusProvider).isApiOffline;
     setState(() {
       _lines.add(
         _DraftLine(
@@ -811,7 +1049,7 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
           tempReservedStock: picked.tempReservedStock,
           availableStock: picked.effectiveAvailableStock,
           inventoryRevision: picked.inventoryRevision,
-          holdStatus: _isLiveHoldEnabled
+          holdStatus: (_isLiveHoldEnabled && !isApiOffline)
               ? LineHoldStatus.requesting
               : LineHoldStatus.idle,
         ),
@@ -819,7 +1057,8 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
       _hasUnsavedChanges = true;
       _submitError = null;
     });
-    if (_isLiveHoldEnabled) {
+    _draftCoordinator.scheduleAutosave();
+    if (_isLiveHoldEnabled && !isApiOffline) {
       _scheduleHoldSync(picked.id);
     }
   }
@@ -887,6 +1126,34 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
     if (_isSubmitting) return;
     if (!_validateBeforeSubmit(requireCustomer: false)) return;
 
+    final isCreate = _orderId == null;
+    if (isCreate) {
+      _createDraftIdempotencyKey ??= IdempotencyKey.generateUuidV4();
+    }
+    final prep = await _draftCoordinator.prepareMutation(
+      operationName: isCreate
+          ? RecoveryOperationType.ordersCreate.apiValue
+          : 'orders.update_draft',
+      supportsRecoveryLookup: isCreate,
+      supportsSafeIdempotentReplay: isCreate,
+      idempotencyKey: isCreate ? _createDraftIdempotencyKey : null,
+      canonicalPayload: <String, dynamic>{
+        if (_orderId != null) 'order_id': _orderId,
+        'customer_id': _useMasterCustomer ? _selectedMasterCustomerId : null,
+        'customer_name': !_useMasterCustomer
+            ? _manualCustomerController.text.trim()
+            : null,
+        'notes': _notesController.text.trim(),
+        'items': _buildDraftInputs().map((i) => i.toDraftJson()).toList(),
+      },
+      resourceVersionAtAttempt: _version,
+    );
+    if (!mounted) return;
+    if (!prep.canProceed) {
+      setState(() => _submitError = prep.blockedMessage);
+      return;
+    }
+
     setState(() {
       _isSubmitting = true;
       _submitError = null;
@@ -932,25 +1199,33 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
 
       // Release temporary holds when saving draft for later.
       await _releaseActiveHoldsBestEffort();
+      await _draftCoordinator.markSubmitSucceededAndClearDraft();
       if (!mounted) return;
 
+      _bypassLeaveGuard = true;
       setState(() => _isSubmitting = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Draft ${res.order.orderNumber} tersimpan. Hold stok sementara dilepas.',
-          ),
-        ),
+      AppSnackBar.showSuccess(
+        'Draft ${res.order.orderNumber} tersimpan. Hold stok sementara dilepas.',
+        context: context,
       );
-      context.pop(true);
+      _exitEditor(didMutate: true);
     } on ApiFailure catch (failure) {
       if (!mounted) return;
       await _handleMutationFailure(failure);
     }
   }
 
-  Future<void> _confirmDraftOrder() async {
+  Future<void> _confirmDraftOrder({bool skipDialog = false}) async {
     if (_isSubmitting) return;
+    if (ref.read(connectionStatusProvider).isApiOffline) {
+      await _draftCoordinator.flushSaveNow();
+      if (!mounted) return;
+      setState(() {
+        _submitError =
+            'API tidak dapat dijangkau. Pesanan tidak dapat dikonfirmasi saat offline; isian disimpan sementara di perangkat.';
+      });
+      return;
+    }
     if (!_validateBeforeSubmit(requireCustomer: true)) return;
 
     await _flushPendingHolds();
@@ -963,36 +1238,61 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
       return;
     }
 
-    final customerDisplay = _useMasterCustomer
-        ? (_selectedMasterCustomerName ?? 'Customer Langganan')
-        : _manualCustomerController.text.trim();
-    final totalPcs = _lines.fold<int>(0, (sum, l) => sum + l.totalPieces);
-    final totalFormatted = DecimalPrice.formatIdr(_computeTotalAmount());
+    if (!skipDialog) {
+      final customerDisplay = _useMasterCustomer
+          ? (_selectedMasterCustomerName ?? 'Pelanggan Langganan')
+          : _manualCustomerController.text.trim();
+      final totalPcs = _lines.fold<int>(0, (sum, l) => sum + l.totalPieces);
+      final totalFormatted = DecimalPrice.formatIdr(_computeTotalAmount());
 
-    final confirmed = await showOrderConfirmDialog(
-      context,
-      customerName: customerDisplay,
-      items: _lines
-          .map(
-            (l) => OrderConfirmLinePreview(
-              itemCode: l.itemCode,
-              productName: l.productName,
-              pricePerPieceFormatted: DecimalPrice.formatIdr(
-                l.sellingPricePiece,
+      final confirmed = await showOrderConfirmDialog(
+        context,
+        customerName: customerDisplay,
+        items: _lines
+            .map(
+              (l) => OrderConfirmLinePreview(
+                itemCode: l.itemCode,
+                productName: l.productName,
+                pricePerPieceFormatted: DecimalPrice.formatIdr(
+                  l.sellingPricePiece,
+                ),
+                qtyLabel: l.inputUnit == StockInputUnit.box
+                    ? '${l.inputQuantity} Dus (${l.totalPieces} pcs)'
+                    : '${l.inputQuantity} Pcs',
+                lineTotalFormatted: DecimalPrice.formatIdr(l.subtotal),
               ),
-              qtyLabel: l.inputUnit == StockInputUnit.box
-                  ? '${l.inputQuantity} Dus (${l.totalPieces} pcs)'
-                  : '${l.inputQuantity} Pcs',
-              lineTotalFormatted: DecimalPrice.formatIdr(l.subtotal),
-            ),
-          )
-          .toList(),
-      totalPieces: totalPcs,
-      totalAmountFormatted: totalFormatted,
-      warningText:
-          'Setelah dikonfirmasi, hold sementara menjadi booking permanen dan pesanan tidak dapat diedit atau dibatalkan oleh sales.',
+            )
+            .toList(),
+        totalPieces: totalPcs,
+        totalAmountFormatted: totalFormatted,
+        warningText:
+            'Setelah dikonfirmasi, hold sementara menjadi booking permanen dan pesanan tidak dapat diedit atau dibatalkan oleh sales.',
+      );
+      if (confirmed != true || !mounted) return;
+    }
+
+    final cSig = '${_orderId ?? 'new'}|${_version ?? 1}|${_payloadSignature()}';
+    if (_confirmIdempotencyKey == null || _confirmSignature != cSig) {
+      _confirmIdempotencyKey = IdempotencyKey.generateUuidV4();
+      _confirmSignature = cSig;
+    }
+    final prep = await _draftCoordinator.prepareMutation(
+      operationName: RecoveryOperationType.ordersConfirm.apiValue,
+      supportsRecoveryLookup: true,
+      supportsSafeIdempotentReplay: true,
+      idempotencyKey: _confirmIdempotencyKey,
+      canonicalPayload: <String, dynamic>{
+        'order_id': _orderId,
+        'version': _version,
+        'items': _buildDraftInputs().map((i) => i.toDraftJson()).toList(),
+      },
+      resourceVersionAtAttempt: _version,
     );
-    if (confirmed != true || !mounted) return;
+    if (!mounted) return;
+    if (!prep.canProceed) {
+      setState(() => _submitError = prep.blockedMessage);
+      return;
+    }
 
     setState(() {
       _isSubmitting = true;
@@ -1038,22 +1338,22 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
       _confirmIdempotencyKey = null;
       _confirmSignature = null;
       _stopHeartbeat();
+      _bypassLeaveGuard = true;
+      await _draftCoordinator.markSubmitSucceededAndClearDraft();
+      if (!mounted) return;
       setState(() => _isSubmitting = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Pesanan ${res.order.orderNumber} berhasil dikonfirmasi dan stok dibooking.',
-          ),
-        ),
+      AppSnackBar.showSuccess(
+        'Pesanan ${res.order.orderNumber} berhasil dikonfirmasi dan stok dibooking.',
+        context: context,
       );
-      context.pop(true);
+      _exitEditor(didMutate: true);
     } on ApiFailure catch (failure) {
       if (!mounted) return;
       await _handleMutationFailure(failure);
     }
   }
 
-  Future<void> _submitAdminRevise() async {
+  Future<void> _submitAdminRevise({bool skipDialog = false}) async {
     if (_isSubmitting || _orderId == null) return;
     if (!_validateBeforeSubmit(requireCustomer: true)) return;
 
@@ -1065,33 +1365,55 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
       return;
     }
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        title: const Text('Simpan Revisi Pesanan?'),
-        content: Text(
-          'Revisi pesanan confirmed akan menyesuaikan booking stok secara otomatis.\n'
-          'Alasan: $reason',
+    if (!skipDialog) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) => AlertDialog(
+          title: const Text('Simpan Revisi Pesanan?'),
+          content: Text(
+            'Revisi pesanan confirmed akan menyesuaikan booking stok secara otomatis.\n'
+            'Alasan: $reason',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Simpan Revisi'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Simpan Revisi'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
+      );
+      if (confirmed != true || !mounted) return;
+    }
 
     final sig = '${_payloadSignature()}|$reason|${_version ?? 1}';
     if (_reviseIdempotencyKey == null || _reviseSignature != sig) {
       _reviseIdempotencyKey = IdempotencyKey.generateUuidV4();
       _reviseSignature = sig;
+    }
+    final prep = await _draftCoordinator.prepareMutation(
+      operationName: RecoveryOperationType.ordersRevise.apiValue,
+      supportsRecoveryLookup: true,
+      supportsSafeIdempotentReplay: true,
+      idempotencyKey: _reviseIdempotencyKey,
+      canonicalPayload: <String, dynamic>{
+        'order_id': _orderId,
+        'version': _version,
+        'reason': reason,
+        'items': _buildAdminReviseInputs()
+            .map((i) => i.toAdminReviseJson())
+            .toList(),
+      },
+      resourceVersionAtAttempt: _version,
+    );
+    if (!mounted) return;
+    if (!prep.canProceed) {
+      setState(() => _submitError = prep.blockedMessage);
+      return;
     }
 
     setState(() {
@@ -1119,15 +1441,15 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
       _reviseIdempotencyKey = null;
       _reviseSignature = null;
       _hasUnsavedChanges = false;
+      _bypassLeaveGuard = true;
+      await _draftCoordinator.markSubmitSucceededAndClearDraft();
+      if (!mounted) return;
       setState(() => _isSubmitting = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Revisi pesanan ${res.order.orderNumber} berhasil disimpan.',
-          ),
-        ),
+      AppSnackBar.showSuccess(
+        'Revisi pesanan ${res.order.orderNumber} berhasil disimpan.',
+        context: context,
       );
-      context.pop(true);
+      _exitEditor(didMutate: true);
     } on ApiFailure catch (failure) {
       if (!mounted) return;
       await _handleMutationFailure(failure);
@@ -1205,17 +1527,38 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
       return;
     }
 
-    final isAmbiguous =
-        failure is NetworkConnectionFailure && failure.isTimeout;
+    final isAmbiguous = failure is NetworkConnectionFailure;
+    if (isAmbiguous) {
+      await _draftCoordinator.markMutationAmbiguous(
+        errorMessage:
+            'Hasil operasi pesanan belum dapat dipastikan karena koneksi terputus/timeout. '
+            'Periksa hasil di server sebelum mengirim ulang.',
+      );
+    } else {
+      await _draftCoordinator.markMutationRejected(failure.message);
+    }
+    if (!mounted) return;
     setState(() {
       _isSubmitting = false;
       _submitError = isAmbiguous
-          ? 'Waktu tunggu habis dan status pesanan belum pasti. Periksa daftar pesanan sebelum membuat pesanan baru atau coba kirim ulang dengan data yang sama.'
+          ? 'Hasil belum dapat dipastikan. Periksa daftar/status pesanan terlebih dahulu atau kirim ulang dengan data yang sama.'
           : failure.message;
     });
   }
 
+  void _exitEditor({required bool didMutate}) {
+    if (!mounted) return;
+    if (context.canPop()) {
+      context.pop(didMutate);
+      return;
+    }
+    final auth = ref.read(authControllerProvider);
+    final role = auth is AuthAuthenticated ? auth.user.role : UserRole.sales;
+    context.go(AppRoutes.ordersFor(role));
+  }
+
   Future<bool> _confirmLeaveEditor() async {
+    if (_bypassLeaveGuard) return true;
     if (!_hasUnsavedChanges && !_hasAnyActiveHold) return true;
     final leave = await showDialog<bool>(
       context: context,
@@ -1237,6 +1580,8 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
       ),
     );
     if (leave == true) {
+      await _draftCoordinator.flushSaveNow();
+      _bypassLeaveGuard = true;
       await _releaseActiveHoldsBestEffort();
       return true;
     }
@@ -1252,38 +1597,38 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
         : (_orderId == null ? 'Buat Pesanan' : 'Edit Draft Pesanan');
 
     return PopScope(
-      canPop: !_hasUnsavedChanges && !_hasAnyActiveHold,
+      canPop: _bypassLeaveGuard || (!_hasUnsavedChanges && !_hasAnyActiveHold),
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
         final leave = await _confirmLeaveEditor();
         if (leave && context.mounted) {
-          context.pop(_orderId != null);
+          _exitEditor(didMutate: _orderId != null);
         }
       },
       child: Scaffold(
-        appBar: AppBar(
-          leading: IconButton(
-            onPressed: () async {
-              if (await _confirmLeaveEditor() && context.mounted) {
-                context.pop(_orderId != null);
-              }
-            },
-            icon: const Icon(Icons.arrow_back),
-          ),
-          title: Text(title),
-        ),
         body: SafeArea(
           child: ResponsiveCenterContainer(
-            maxWidth: 920,
-            child: _isLoading
-                ? const Card(
+            maxWidth: 960,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                PageHeader(
+                  title: title,
+                  onBack: () async {
+                    if (await _confirmLeaveEditor() && context.mounted) {
+                      _exitEditor(didMutate: _orderId != null);
+                    }
+                  },
+                ),
+                if (_isLoading)
+                  const Card(
                     child: Padding(
                       padding: EdgeInsets.all(32),
                       child: Center(child: CircularProgressIndicator()),
                     ),
                   )
-                : _loadError != null
-                ? Card(
+                else if (_loadError != null)
+                  Card(
                     child: Padding(
                       padding: const EdgeInsets.all(24),
                       child: Column(
@@ -1298,11 +1643,62 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
                       ),
                     ),
                   )
-                : Form(
+                else
+                  Form(
                     key: _formKey,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        FormDraftBanner(
+                          coordinator: _draftCoordinator,
+                          onRestoreDraft: _applyRecoveredDraft,
+                          onOpenVerifiedResult: (lookup) async {
+                            await _draftCoordinator
+                                .markSubmitSucceededAndClearDraft();
+                            if (!context.mounted) return;
+                            final role =
+                                ref.read(authControllerProvider)
+                                    is AuthAuthenticated
+                                ? (ref.read(authControllerProvider)
+                                          as AuthAuthenticated)
+                                      .user
+                                      .role
+                                : UserRole.sales;
+                            _bypassLeaveGuard = true;
+                            if (lookup.resourceId != null) {
+                              context.go(
+                                AppRoutes.orderDetailFor(
+                                  role,
+                                  lookup.resourceId!,
+                                ),
+                              );
+                            } else if (_orderId != null) {
+                              context.go(
+                                AppRoutes.orderDetailFor(role, _orderId!),
+                              );
+                            }
+                          },
+                          onRetryWithSameKey: _isSubmitting
+                              ? null
+                              : () {
+                                  final opName = _draftCoordinator
+                                      .pendingOperation
+                                      ?.operationName;
+                                  if (opName ==
+                                      RecoveryOperationType
+                                          .ordersConfirm
+                                          .apiValue) {
+                                    _confirmDraftOrder(skipDialog: true);
+                                  } else if (opName ==
+                                      RecoveryOperationType
+                                          .ordersRevise
+                                          .apiValue) {
+                                    _submitAdminRevise(skipDialog: true);
+                                  } else {
+                                    _saveDraftOnly();
+                                  }
+                                },
+                        ),
                         Card(
                           color: colorScheme.secondaryContainer,
                           child: Padding(
@@ -1410,8 +1806,10 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
                                   controller: _notesController,
                                   enabled: !_isSubmitting,
                                   maxLines: 2,
-                                  onChanged: (_) =>
-                                      setState(() => _hasUnsavedChanges = true),
+                                  onChanged: (_) {
+                                    setState(() => _hasUnsavedChanges = true);
+                                    _draftCoordinator.scheduleAutosave();
+                                  },
                                   decoration: const InputDecoration(
                                     labelText: 'Catatan Pesanan (Opsional)',
                                     border: OutlineInputBorder(),
@@ -1422,6 +1820,8 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
                                   TextFormField(
                                     controller: _reasonController,
                                     enabled: !_isSubmitting,
+                                    onChanged: (_) =>
+                                        _draftCoordinator.scheduleAutosave(),
                                     maxLines: 2,
                                     decoration: const InputDecoration(
                                       labelText: 'Alasan Revisi Admin *',
@@ -1440,9 +1840,11 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
                                   ),
                                 ],
                                 const SizedBox(height: 16),
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
+                                Wrap(
+                                  alignment: WrapAlignment.spaceBetween,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  spacing: 8,
+                                  runSpacing: 4,
                                   children: [
                                     Text(
                                       'Total Estimasi',
@@ -1461,6 +1863,7 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
                                   ],
                                 ),
                                 const SizedBox(height: 16),
+                                const FormOfflineSubmitHint(),
                                 Wrap(
                                   spacing: 12,
                                   runSpacing: 8,
@@ -1515,6 +1918,8 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
                       ],
                     ),
                   ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1529,7 +1934,7 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Customer',
+              'Pelanggan',
               style: theme.textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.bold,
               ),
@@ -1539,49 +1944,71 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
               segments: const [
                 ButtonSegment<bool>(
                   value: true,
-                  label: Text('Customer Langganan'),
+                  label: Text('Pelanggan Langganan'),
                 ),
                 ButtonSegment<bool>(value: false, label: Text('Nama Manual')),
               ],
               selected: <bool>{_useMasterCustomer},
               onSelectionChanged: _isSubmitting
                   ? null
-                  : (s) => setState(() {
-                      _useMasterCustomer = s.first;
-                      _hasUnsavedChanges = true;
-                    }),
+                  : (s) {
+                      setState(() {
+                        _useMasterCustomer = s.first;
+                        _hasUnsavedChanges = true;
+                      });
+                      _draftCoordinator.scheduleAutosave();
+                    },
             ),
             const SizedBox(height: 12),
             if (_useMasterCustomer)
-              Row(
-                children: [
-                  Expanded(
-                    child: InputDecorator(
-                      decoration: const InputDecoration(
-                        labelText: 'Customer Langganan Terpilih',
-                        border: OutlineInputBorder(),
-                      ),
-                      child: Text(
-                        _selectedMasterCustomerId != null
-                            ? 'ID #$_selectedMasterCustomerId — $_selectedMasterCustomerName'
-                            : 'Belum dipilih (opsional saat draft, wajib saat konfirmasi)',
-                      ),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final customerDisplay = InputDecorator(
+                    decoration: const InputDecoration(
+                      labelText: 'Pelanggan Langganan Terpilih',
+                      border: OutlineInputBorder(),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  FilledButton.tonal(
+                    child: Text(
+                      _selectedMasterCustomerId != null
+                          ? (_selectedMasterCustomerName ??
+                                'Pelanggan terpilih')
+                          : 'Belum dipilih (opsional saat draft, wajib saat konfirmasi)',
+                    ),
+                  );
+                  final pickButton = FilledButton.tonal(
                     onPressed: _isSubmitting ? null : _pickMasterCustomer,
-                    child: const Text('Pilih Customer'),
-                  ),
-                ],
+                    child: const Text('Pilih Pelanggan'),
+                  );
+
+                  if (constraints.maxWidth >= 480) {
+                    return Row(
+                      children: [
+                        Expanded(child: customerDisplay),
+                        const SizedBox(width: 12),
+                        pickButton,
+                      ],
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      customerDisplay,
+                      const SizedBox(height: 10),
+                      pickButton,
+                    ],
+                  );
+                },
               )
             else
               TextFormField(
                 controller: _manualCustomerController,
                 enabled: !_isSubmitting,
-                onChanged: (_) => setState(() => _hasUnsavedChanges = true),
+                onChanged: (_) {
+                  setState(() => _hasUnsavedChanges = true);
+                  _draftCoordinator.scheduleAutosave();
+                },
                 decoration: const InputDecoration(
-                  labelText: 'Nama Customer Manual',
+                  labelText: 'Nama Pelanggan Manual',
                   hintText: 'Contoh: Toko Berkah',
                   border: OutlineInputBorder(),
                 ),
@@ -1599,14 +2026,16 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
               children: [
-                Expanded(
-                  child: Text(
-                    'Daftar Barang (${_lines.length})',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                Text(
+                  'Daftar Barang (${_lines.length})',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
                 FilledButton.tonalIcon(
@@ -1688,6 +2117,7 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
                                         _processHoldQueue();
                                       }
                                       setState(() => _hasUnsavedChanges = true);
+                                      _draftCoordinator.scheduleAutosave();
                                     },
                               icon: const Icon(Icons.delete_outline),
                             ),
@@ -1739,12 +2169,21 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
                                     ? null
                                     : (v) {
                                         if (v != null && v != line.inputUnit) {
+                                          final isOffline = ref
+                                              .read(connectionStatusProvider)
+                                              .isApiOffline;
                                           setState(() {
                                             line.inputUnit = v;
                                             _hasUnsavedChanges = true;
                                             if (_isLiveHoldEnabled) {
-                                              line.holdStatus =
-                                                  LineHoldStatus.requesting;
+                                              if (isOffline) {
+                                                line.holdStatus =
+                                                    LineHoldStatus.idle;
+                                                line.heldPieces = 0;
+                                              } else {
+                                                line.holdStatus =
+                                                    LineHoldStatus.requesting;
+                                              }
                                             }
                                           });
                                           _scheduleHoldSync(line.productId);
@@ -1766,12 +2205,20 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
                                 onChanged: (v) {
                                   final parsed = int.tryParse(v.trim());
                                   if (parsed != null && parsed >= 1) {
+                                    final isOffline = ref
+                                        .read(connectionStatusProvider)
+                                        .isApiOffline;
                                     setState(() {
                                       line.inputQuantity = parsed;
                                       _hasUnsavedChanges = true;
                                       if (_isLiveHoldEnabled) {
-                                        line.holdStatus =
-                                            LineHoldStatus.requesting;
+                                        if (isOffline) {
+                                          line.holdStatus = LineHoldStatus.idle;
+                                          line.heldPieces = 0;
+                                        } else {
+                                          line.holdStatus =
+                                              LineHoldStatus.requesting;
+                                        }
                                       }
                                     });
                                     _scheduleHoldSync(line.productId);
@@ -1875,7 +2322,7 @@ class _CustomerLookupDialogState extends State<_CustomerLookupDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Pilih Customer Langganan'),
+      title: const Text('Pilih Pelanggan Langganan'),
       content: SizedBox(
         width: 460,
         height: 400,
@@ -1884,7 +2331,7 @@ class _CustomerLookupDialogState extends State<_CustomerLookupDialog> {
             TextField(
               controller: _searchController,
               decoration: const InputDecoration(
-                labelText: 'Cari nama customer',
+                labelText: 'Cari nama pelanggan',
                 prefixIcon: Icon(Icons.search),
                 border: OutlineInputBorder(),
                 isDense: true,
@@ -1905,7 +2352,7 @@ class _CustomerLookupDialogState extends State<_CustomerLookupDialog> {
                   ? Center(child: Text(_error!))
                   : _items.isEmpty
                   ? const Center(
-                      child: Text('Tidak ada customer aktif ditemukan.'),
+                      child: Text('Tidak ada pelanggan aktif ditemukan.'),
                     )
                   : ListView.builder(
                       itemCount: _items.length,
@@ -1913,7 +2360,6 @@ class _CustomerLookupDialogState extends State<_CustomerLookupDialog> {
                         final c = _items[i];
                         return ListTile(
                           title: Text(c.name),
-                          subtitle: Text('ID #${c.id}'),
                           onTap: () => Navigator.of(context).pop(c),
                         );
                       },

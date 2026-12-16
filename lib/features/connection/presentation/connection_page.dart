@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/config/app_config.dart';
 import '../../../core/network/api_failure.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../data/connection_repository.dart';
 import 'connection_controller.dart';
@@ -19,49 +21,74 @@ class ConnectionPage extends ConsumerWidget {
     final isLoading = connectionState is ConnectionCheckLoading;
 
     return Scaffold(
-      body: SafeArea(
-        child: ResponsiveCenterContainer(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _HeaderSection(theme: theme, colorScheme: colorScheme),
-              const SizedBox(height: 24),
-              _ConfigurationCard(config: config),
-              const SizedBox(height: 16),
-              _ConnectionStatusCard(
-                state: connectionState,
-                isConfigValid: config.isValid,
-                onCheckConnection: () => ref
-                    .read(connectionControllerProvider.notifier)
-                    .checkConnection(),
-              ),
-              const SizedBox(height: 20),
-              FilledButton.icon(
-                onPressed: isLoading
-                    ? null
-                    : () => ref
-                          .read(connectionControllerProvider.notifier)
-                          .checkConnection(),
-                icon: isLoading
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : Icon(
-                        connectionState is ConnectionCheckFailure
-                            ? Icons.refresh
-                            : Icons.wifi_tethering,
-                      ),
-                label: Text(
-                  isLoading
-                      ? 'Memeriksa Koneksi...'
-                      : connectionState is ConnectionCheckFailure
-                      ? 'Coba Lagi'
-                      : 'Periksa Koneksi',
+      body: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: <Color>[AppTheme.orangeSoftTint, AppTheme.canvasBackground],
+            stops: <double>[0.0, 0.4],
+          ),
+        ),
+        child: SafeArea(
+          child: ResponsiveCenterContainer(
+            centerVertically: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (GoRouter.maybeOf(context)?.canPop() ?? false) ...[
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      onPressed: () => context.pop(),
+                      icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                      label: const Text('Kembali'),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                _HeaderSection(theme: theme, colorScheme: colorScheme),
+                const SizedBox(height: 24),
+                _ConfigurationCard(config: config),
+                const SizedBox(height: 16),
+                _ConnectionStatusCard(
+                  state: connectionState,
+                  isConfigValid: config.isValid,
+                  onCheckConnection: () => ref
+                      .read(connectionControllerProvider.notifier)
+                      .checkConnection(),
                 ),
-              ),
-            ],
+                const SizedBox(height: 20),
+                FilledButton.icon(
+                  onPressed: isLoading
+                      ? null
+                      : () => ref
+                            .read(connectionControllerProvider.notifier)
+                            .checkConnection(),
+                  icon: isLoading
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : Icon(
+                          connectionState is ConnectionCheckFailure
+                              ? Icons.refresh
+                              : Icons.wifi_tethering,
+                        ),
+                  label: Text(
+                    isLoading
+                        ? 'Memeriksa Koneksi...'
+                        : connectionState is ConnectionCheckFailure
+                        ? 'Coba Lagi'
+                        : 'Periksa Koneksi',
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -79,17 +106,26 @@ class _HeaderSection extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        Container(
-          width: 64,
-          height: 64,
-          decoration: BoxDecoration(
-            color: colorScheme.primaryContainer,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Icon(
-            Icons.storefront_rounded,
-            size: 36,
-            color: colorScheme.onPrimaryContainer,
+        Center(
+          child: Container(
+            width: 64,
+            height: 64,
+            decoration: BoxDecoration(
+              gradient: AppTheme.brandGradient,
+              borderRadius: BorderRadius.circular(18),
+              boxShadow: [
+                BoxShadow(
+                  color: AppTheme.primaryOrange.withValues(alpha: 0.25),
+                  blurRadius: 14,
+                  offset: const Offset(0, 5),
+                ),
+              ],
+            ),
+            child: const Icon(
+              Icons.storefront_rounded,
+              size: 34,
+              color: Colors.white,
+            ),
           ),
         ),
         const SizedBox(height: 16),

@@ -4,8 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/routes.dart';
 import '../../../core/realtime/reverb_client.dart';
 import '../../../core/widgets/responsive_center_container.dart';
+import '../../../core/widgets/responsive_layout.dart';
+import '../../../core/widgets/status_badge.dart';
 import '../../auth/domain/user_account.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../inventory/domain/inventory_product.dart';
@@ -13,7 +16,12 @@ import '../../inventory/presentation/inventory_products_controller.dart';
 import '../../orders/presentation/orders_controller.dart';
 
 class UnifiedProductsPage extends ConsumerStatefulWidget {
-  const UnifiedProductsPage({super.key});
+  const UnifiedProductsPage({
+    this.queryParameters = const <String, String>{},
+    super.key,
+  });
+
+  final Map<String, String> queryParameters;
 
   @override
   ConsumerState<UnifiedProductsPage> createState() =>
@@ -35,9 +43,20 @@ class _UnifiedProductsPageState extends ConsumerState<UnifiedProductsPage>
     WidgetsBinding.instance.addObserver(this);
     Future.microtask(() {
       if (mounted) {
+        final page = int.tryParse(widget.queryParameters['page'] ?? '') ?? 1;
+        final rawStatus = widget.queryParameters['status']?.toLowerCase();
+        final statusFilter = switch (rawStatus) {
+          'aktif' => true,
+          'nonaktif' => false,
+          _ => null,
+        };
         ref
             .read(inventoryProductsControllerProvider.notifier)
-            .loadProducts(page: 1);
+            .loadProducts(
+              page: page < 1 ? 1 : page,
+              statusFilter: statusFilter,
+              updateStatusFilter: true,
+            );
       }
     });
     _listenRealtime();
@@ -112,50 +131,47 @@ class _UnifiedProductsPageState extends ConsumerState<UnifiedProductsPage>
     super.dispose();
   }
 
+  void _syncUrlQuery({
+    required UserRole role,
+    required int page,
+    required bool? statusFilter,
+  }) {
+    final params = <String, String>{};
+    if (role == UserRole.administrator && statusFilter != null) {
+      params['status'] = statusFilter ? 'aktif' : 'nonaktif';
+    }
+    if (page > 1) {
+      params['page'] = '$page';
+    }
+    final uri = Uri(
+      path: AppRoutes.productsFor(role),
+      queryParameters: params.isEmpty ? null : params,
+    );
+    context.go(uri.toString());
+  }
+
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authControllerProvider);
-    final isAdmin =
-        authState is AuthAuthenticated &&
-        authState.user.role == UserRole.administrator;
+    final role = authState is AuthAuthenticated
+        ? authState.user.role
+        : UserRole.sales;
+    final isAdmin = role == UserRole.administrator;
     final state = ref.watch(inventoryProductsControllerProvider);
     final controller = ref.read(inventoryProductsControllerProvider.notifier);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final homePath = isAdmin ? '/admin' : '/sales';
+    final homePath = AppRoutes.homeFor(role);
+    final isCompactViewport =
+        ResponsiveBreakpoints.of(context) == ScreenSizeClass.compact;
 
     return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          tooltip: 'Kembali ke Beranda',
-          onPressed: () => context.go(homePath),
-          icon: const Icon(Icons.arrow_back),
-        ),
-        title: const Text('Barang & Stok'),
-        actions: [
-          if (isAdmin) ...[
-            IconButton(
-              tooltip: 'Dokumen Penerimaan',
-              onPressed: () => context.push('/admin/inventory/receipts'),
-              icon: const Icon(Icons.receipt_long_outlined),
-            ),
-            IconButton(
-              tooltip: 'Riwayat Pergerakan Stok',
-              onPressed: () => context.push('/admin/inventory/movements'),
-              icon: const Icon(Icons.swap_vert_circle_outlined),
-            ),
-          ],
-          IconButton(
-            tooltip: 'Muat Ulang',
-            onPressed: state.isLoading ? null : () => controller.loadProducts(),
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      floatingActionButton: isAdmin
+      floatingActionButton: isAdmin && isCompactViewport
           ? FloatingActionButton.extended(
               onPressed: () async {
-                final created = await context.push<bool>('/admin/products/new');
+                final created = await context.push<bool>(
+                  AppRoutes.adminProductCreate,
+                );
                 if (created == true && mounted) {
                   controller.loadProducts(page: 1);
                 }
@@ -166,10 +182,49 @@ class _UnifiedProductsPageState extends ConsumerState<UnifiedProductsPage>
           : null,
       body: SafeArea(
         child: ResponsiveCenterContainer(
-          maxWidth: 1120,
+          maxWidth: 1160,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              PageHeader(
+                title: 'Barang & Stok',
+                onBack: () => context.go(homePath),
+                backTooltip: 'Kembali ke Beranda',
+                actions: [
+                  if (isAdmin) ...[
+                    IconButton(
+                      tooltip: 'Dokumen Penerimaan',
+                      onPressed: () => context.push(AppRoutes.adminReceipts),
+                      icon: const Icon(Icons.receipt_long_outlined),
+                    ),
+                    IconButton(
+                      tooltip: 'Riwayat Pergerakan Stok',
+                      onPressed: () => context.push(AppRoutes.adminMovements),
+                      icon: const Icon(Icons.swap_vert_circle_outlined),
+                    ),
+                  ],
+                  IconButton(
+                    tooltip: 'Muat Ulang',
+                    onPressed: state.isLoading
+                        ? null
+                        : () => controller.loadProducts(),
+                    icon: const Icon(Icons.refresh),
+                  ),
+                  if (isAdmin && !isCompactViewport)
+                    FilledButton.icon(
+                      onPressed: () async {
+                        final created = await context.push<bool>(
+                          AppRoutes.adminProductCreate,
+                        );
+                        if (created == true && mounted) {
+                          controller.loadProducts(page: 1);
+                        }
+                      },
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('Tambah Barang'),
+                    ),
+                ],
+              ),
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
@@ -222,10 +277,16 @@ class _UnifiedProductsPageState extends ConsumerState<UnifiedProductsPage>
                           ],
                           selected: <bool?>{state.statusFilter},
                           onSelectionChanged: (selection) {
+                            final nextStatus = selection.first;
                             controller.loadProducts(
                               page: 1,
-                              statusFilter: selection.first,
+                              statusFilter: nextStatus,
                               updateStatusFilter: true,
+                            );
+                            _syncUrlQuery(
+                              role: role,
+                              page: 1,
+                              statusFilter: nextStatus,
                             );
                           },
                         ),
@@ -336,7 +397,7 @@ class _UnifiedProductsPageState extends ConsumerState<UnifiedProductsPage>
                         isAdmin: isAdmin,
                         onOpenDetail: (product) async {
                           final changed = await context.push<bool>(
-                            '/products/${product.id}',
+                            AppRoutes.productDetailFor(role, product.id),
                           );
                           if (changed == true && mounted) {
                             controller.loadProducts();
@@ -354,7 +415,10 @@ class _UnifiedProductsPageState extends ConsumerState<UnifiedProductsPage>
                                 isAdmin: isAdmin,
                                 onTap: () async {
                                   final changed = await context.push<bool>(
-                                    '/products/${product.id}',
+                                    AppRoutes.productDetailFor(
+                                      role,
+                                      product.id,
+                                    ),
                                   );
                                   if (changed == true && mounted) {
                                     controller.loadProducts();
@@ -386,27 +450,41 @@ class _UnifiedProductsPageState extends ConsumerState<UnifiedProductsPage>
                             '${state.pagination!.lastPage} '
                             '(${state.pagination!.total} barang)',
                           ),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
                             children: [
                               OutlinedButton(
                                 onPressed:
                                     !state.isLoading &&
                                         state.pagination!.hasPreviousPage
-                                    ? () => controller.loadProducts(
-                                        page: state.pagination!.currentPage - 1,
-                                      )
+                                    ? () {
+                                        final target =
+                                            state.pagination!.currentPage - 1;
+                                        controller.loadProducts(page: target);
+                                        _syncUrlQuery(
+                                          role: role,
+                                          page: target,
+                                          statusFilter: state.statusFilter,
+                                        );
+                                      }
                                     : null,
                                 child: const Text('Sebelumnya'),
                               ),
-                              const SizedBox(width: 8),
                               OutlinedButton(
                                 onPressed:
                                     !state.isLoading &&
                                         state.pagination!.hasNextPage
-                                    ? () => controller.loadProducts(
-                                        page: state.pagination!.currentPage + 1,
-                                      )
+                                    ? () {
+                                        final target =
+                                            state.pagination!.currentPage + 1;
+                                        controller.loadProducts(page: target);
+                                        _syncUrlQuery(
+                                          role: role,
+                                          page: target,
+                                          statusFilter: state.statusFilter,
+                                        );
+                                      }
                                     : null,
                                 child: const Text('Berikutnya'),
                               ),
@@ -484,15 +562,9 @@ class _UnifiedProductsTable extends StatelessWidget {
                     DataCell(Text(p.formattedPriceBox)),
                     if (isAdmin)
                       DataCell(
-                        Text(
-                          p.isActive ? 'Aktif' : 'Nonaktif',
-                          style: TextStyle(
-                            color: p.isActive
-                                ? colorScheme.primary
-                                : colorScheme.error,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
+                        p.isActive
+                            ? StatusBadge.active(colorScheme)
+                            : StatusBadge.inactive(colorScheme),
                       ),
                   ],
                 ),
@@ -554,18 +626,9 @@ class _UnifiedProductCard extends StatelessWidget {
                     ),
                   ),
                   if (isAdmin)
-                    Chip(
-                      label: Text(product.isActive ? 'Aktif' : 'Nonaktif'),
-                      backgroundColor: product.isActive
-                          ? colorScheme.primaryContainer
-                          : colorScheme.errorContainer,
-                      labelStyle: TextStyle(
-                        color: product.isActive
-                            ? colorScheme.onPrimaryContainer
-                            : colorScheme.onErrorContainer,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
+                    product.isActive
+                        ? StatusBadge.active(colorScheme)
+                        : StatusBadge.inactive(colorScheme),
                 ],
               ),
               const SizedBox(height: 8),

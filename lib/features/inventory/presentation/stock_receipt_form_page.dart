@@ -4,10 +4,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/routes.dart';
+import '../../../core/drafts/form_draft_coordinator.dart';
+import '../../../core/drafts/local_draft_record.dart';
+import '../../../core/drafts/widgets/form_draft_banner.dart';
 import '../../../core/network/api_failure.dart';
+import '../../../core/recovery/recovery_repository.dart';
 import '../../../core/utils/decimal_price.dart';
 import '../../../core/utils/idempotency_key.dart';
+import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/responsive_center_container.dart';
+import '../../../core/widgets/responsive_layout.dart';
 import '../data/inventory_repository.dart';
 import '../domain/inventory_product.dart';
 import '../domain/stock_receipt.dart';
@@ -59,9 +66,14 @@ class _ReceiptRowDraft {
 }
 
 class StockReceiptFormPage extends ConsumerStatefulWidget {
-  const StockReceiptFormPage({required this.type, super.key});
+  const StockReceiptFormPage({
+    required this.type,
+    this.preferredDraftId,
+    super.key,
+  });
 
   final StockReceiptType type;
+  final String? preferredDraftId;
 
   @override
   ConsumerState<StockReceiptFormPage> createState() =>
@@ -82,9 +94,130 @@ class _StockReceiptFormPageState extends ConsumerState<StockReceiptFormPage> {
   // changes.
   String? _activeIdempotencyKey;
   String? _activePayloadSignature;
+  late final FormDraftCoordinator _draftCoordinator;
+
+  @override
+  void initState() {
+    super.initState();
+    _draftCoordinator = FormDraftCoordinator.of(
+      context,
+      formType: DraftFormType.inventoryReceipt,
+      preferredDraftId: widget.preferredDraftId,
+      variantKey: widget.type.apiValue,
+    )..attachPayloadBuilder(_buildDraftPayload);
+    Future.microtask(_checkRecoverableDraft);
+  }
+
+  ({
+    Map<String, dynamic> fields,
+    Map<String, dynamic>? versionSnapshot,
+    String? summaryTitle,
+  })
+  _buildDraftPayload() {
+    final serializedRows = _rows
+        .map(
+          (r) => <String, dynamic>{
+            if (r.product != null) 'product_id': r.product!.id,
+            if (r.product != null) 'item_code': r.product!.itemCode,
+            if (r.product != null) 'product_name': r.product!.name,
+            if (r.product != null) 'pieces_per_box': r.product!.piecesPerBox,
+            'unit': r.unit.apiValue,
+            'quantity': r.quantityController.text,
+            'cost': r.costController.text,
+            'set_as_latest_cost': r.setAsLatestCost,
+          },
+        )
+        .toList(growable: false);
+    return (
+      fields: <String, dynamic>{
+        'receipt_type': widget.type.apiValue,
+        'notes': _notesController.text,
+        'rows': serializedRows,
+      },
+      versionSnapshot: null,
+      summaryTitle:
+          '${widget.type.displayLabel} (${_rows.where((r) => r.product != null).length} barang)',
+    );
+  }
+
+  Future<void> _checkRecoverableDraft() async {
+    final rec = await _draftCoordinator.checkForRecoverableDraft();
+    if (!mounted || rec == null) return;
+    final op = rec.pendingOperation;
+    if (op != null &&
+        op.idempotencyKey != null &&
+        op.supportsSafeIdempotentReplay) {
+      _activeIdempotencyKey = op.idempotencyKey;
+      _activePayloadSignature = op.payloadFingerprint;
+    }
+  }
+
+  Future<void> _applyRecoveredDraft(LocalDraftRecord record) async {
+    final f = record.fields;
+    _notesController.text = (f['notes'] as String?) ?? '';
+    final rawRows = f['rows'];
+    for (final row in _rows) {
+      row.dispose();
+    }
+    _rows.clear();
+
+    final serverDrift = <String>[];
+    if (rawRows is List && rawRows.isNotEmpty) {
+      for (final raw in rawRows) {
+        if (raw is! Map) continue;
+        final rowMap = Map<String, dynamic>.from(raw);
+        final draftRow = _ReceiptRowDraft();
+        draftRow.unit = rowMap['unit'] == 'box'
+            ? StockInputUnit.box
+            : StockInputUnit.pcs;
+        draftRow.quantityController.text =
+            (rowMap['quantity'] as String?) ?? '1';
+        draftRow.costController.text = (rowMap['cost'] as String?) ?? '';
+        draftRow.setAsLatestCost = rowMap['set_as_latest_cost'] == true;
+        final productId = rowMap['product_id'] is int
+            ? rowMap['product_id'] as int
+            : int.tryParse('${rowMap['product_id'] ?? ''}');
+        if (productId != null) {
+          try {
+            final latest = await ref
+                .read(inventoryRepositoryProvider)
+                .fetchInventoryProductDetail(productId);
+            draftRow.product = latest;
+            final oldBox = rowMap['pieces_per_box'];
+            if (oldBox != null && oldBox != latest.piecesPerBox) {
+              serverDrift.add(
+                '${latest.itemCode}: isi dus berubah ($oldBox → ${latest.piecesPerBox} pcs/dus).',
+              );
+            }
+            if (!latest.isActive) {
+              serverDrift.add(
+                '${latest.itemCode} berstatus NONAKTIF di server.',
+              );
+            }
+          } on ApiFailure {
+            // Keep basic product identity null so admin reloads when online.
+          }
+        }
+        _rows.add(draftRow);
+      }
+    }
+    if (_rows.isEmpty) {
+      _rows.add(_ReceiptRowDraft());
+    }
+    if (!mounted) return;
+    final op = record.pendingOperation;
+    if (op != null && op.idempotencyKey != null) {
+      _activeIdempotencyKey = op.idempotencyKey;
+      _activePayloadSignature = null;
+    }
+    setState(() {
+      _errorMessage = serverDrift.isEmpty ? null : serverDrift.join('\n');
+    });
+  }
 
   @override
   void dispose() {
+    _draftCoordinator.dispose();
     _notesController.dispose();
     for (final row in _rows) {
       row.dispose();
@@ -130,6 +263,7 @@ class _StockReceiptFormPageState extends ConsumerState<StockReceiptFormPage> {
       _errorMessage = null;
       _hasAmbiguousNetworkError = false;
     });
+    _draftCoordinator.scheduleAutosave();
   }
 
   void _addRow() {
@@ -138,6 +272,7 @@ class _StockReceiptFormPageState extends ConsumerState<StockReceiptFormPage> {
       _rows.add(_ReceiptRowDraft());
       _hasAmbiguousNetworkError = false;
     });
+    _draftCoordinator.scheduleAutosave();
   }
 
   void _removeRow(int index) {
@@ -147,6 +282,7 @@ class _StockReceiptFormPageState extends ConsumerState<StockReceiptFormPage> {
       removed.dispose();
       _hasAmbiguousNetworkError = false;
     });
+    _draftCoordinator.scheduleAutosave();
   }
 
   Future<void> _onSubmitPressed() async {
@@ -267,6 +403,26 @@ class _StockReceiptFormPageState extends ConsumerState<StockReceiptFormPage> {
     }).toList();
 
     final idempotencyKey = _getOrCreateIdempotencyKey(items);
+    final opName = widget.type == StockReceiptType.initialStock
+        ? RecoveryOperationType.inventoryInitialStock.apiValue
+        : RecoveryOperationType.inventoryRestock.apiValue;
+
+    final prep = await _draftCoordinator.prepareMutation(
+      operationName: opName,
+      supportsRecoveryLookup: true,
+      supportsSafeIdempotentReplay: true,
+      idempotencyKey: idempotencyKey,
+      canonicalPayload: <String, dynamic>{
+        'type': widget.type.apiValue,
+        'notes': _notesController.text.trim(),
+        'items': items.map((e) => e.toJson()).toList(),
+      },
+    );
+    if (!mounted) return;
+    if (!prep.canProceed) {
+      setState(() => _errorMessage = prep.blockedMessage);
+      return;
+    }
 
     setState(() {
       _isSubmitting = true;
@@ -295,16 +451,14 @@ class _StockReceiptFormPageState extends ConsumerState<StockReceiptFormPage> {
       if (!mounted) return;
       _activeIdempotencyKey = null;
       _activePayloadSignature = null;
+      await _draftCoordinator.markSubmitSucceededAndClearDraft();
+      if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            result.idempotentReplay
-                ? 'Dokumen ${result.receipt.receiptNumber} sudah tercatat '
-                      'sebelumnya (idempotent replay).'
-                : 'Dokumen ${result.receipt.receiptNumber} berhasil diposting.',
-          ),
-        ),
+      AppSnackBar.showSuccess(
+        result.idempotentReplay
+            ? 'Dokumen ${result.receipt.receiptNumber} sudah tercatat sebelumnya.'
+            : 'Dokumen ${result.receipt.receiptNumber} berhasil diposting.',
+        context: context,
       );
       context.pop(true);
     } on ZeroCostConfirmationFailure catch (failure) {
@@ -373,16 +527,19 @@ class _StockReceiptFormPageState extends ConsumerState<StockReceiptFormPage> {
       await _refreshConflictedProduct(failure.productId);
     } on NetworkConnectionFailure catch (failure) {
       if (!mounted) return;
+      const msg =
+          'Hasil belum dapat dipastikan karena koneksi terputus/timeout. '
+          'Periksa hasil penerimaan terlebih dahulu atau kirim ulang dengan key sama.';
+      await _draftCoordinator.markMutationAmbiguous(errorMessage: msg);
+      if (!mounted) return;
       setState(() {
         _isSubmitting = false;
-        _errorMessage =
-            '${failure.message} Status penyimpanan di server belum dapat '
-            'dipastikan. Periksa daftar Dokumen Penerimaan sebelum memulai '
-            'operasi baru, atau tekan Simpan Ulang untuk mencoba lagi dengan '
-            'idempotency key yang sama.';
+        _errorMessage = '${failure.message} $msg';
         _hasAmbiguousNetworkError = true;
       });
     } on ApiFailure catch (failure) {
+      if (!mounted) return;
+      await _draftCoordinator.markMutationRejected(failure.message);
       if (!mounted) return;
       setState(() {
         _isSubmitting = false;
@@ -447,7 +604,6 @@ class _StockReceiptFormPageState extends ConsumerState<StockReceiptFormPage> {
     final colorScheme = theme.colorScheme;
 
     return Scaffold(
-      appBar: AppBar(title: Text('Input ${widget.type.displayLabel}')),
       body: SafeArea(
         child: ResponsiveCenterContainer(
           maxWidth: 880,
@@ -456,6 +612,30 @@ class _StockReceiptFormPageState extends ConsumerState<StockReceiptFormPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                PageHeader(
+                  title: 'Input ${widget.type.displayLabel}',
+                  onBack: () => context.canPop()
+                      ? context.pop(false)
+                      : context.go(AppRoutes.adminProducts),
+                ),
+                FormDraftBanner(
+                  coordinator: _draftCoordinator,
+                  onRestoreDraft: _applyRecoveredDraft,
+                  onOpenVerifiedResult: (lookup) async {
+                    await _draftCoordinator.markSubmitSucceededAndClearDraft();
+                    if (!context.mounted) return;
+                    if (lookup.resourceId != null) {
+                      context.go(
+                        AppRoutes.adminReceiptDetail(lookup.resourceId!),
+                      );
+                    } else {
+                      context.go(AppRoutes.adminReceipts);
+                    }
+                  },
+                  onRetryWithSameKey: _isSubmitting
+                      ? null
+                      : () => _executeSubmit(),
+                ),
                 if (_errorMessage != null) ...[
                   Card(
                     color: colorScheme.errorContainer,
@@ -478,7 +658,7 @@ class _StockReceiptFormPageState extends ConsumerState<StockReceiptFormPage> {
                               children: [
                                 OutlinedButton.icon(
                                   onPressed: () =>
-                                      context.push('/admin/inventory/receipts'),
+                                      context.push(AppRoutes.adminReceipts),
                                   icon: const Icon(Icons.receipt_long_outlined),
                                   label: const Text('Cek Dokumen Penerimaan'),
                                 ),
@@ -504,10 +684,11 @@ class _StockReceiptFormPageState extends ConsumerState<StockReceiptFormPage> {
                     child: TextFormField(
                       controller: _notesController,
                       enabled: !_isSubmitting,
+                      onChanged: (_) => _draftCoordinator.scheduleAutosave(),
                       maxLines: 2,
                       decoration: const InputDecoration(
                         labelText: 'Catatan Dokumen (Opsional)',
-                        hintText: 'Contoh: Restock mingguan mainan edukasi',
+                        hintText: 'Contoh: Tambah stok mingguan mainan edukasi',
                         border: OutlineInputBorder(),
                       ),
                       validator: (value) {
@@ -593,6 +774,7 @@ class _StockReceiptFormPageState extends ConsumerState<StockReceiptFormPage> {
                                   child:
                                       DropdownButtonFormField<StockInputUnit>(
                                         initialValue: row.unit,
+                                        isExpanded: true,
                                         decoration: const InputDecoration(
                                           labelText: 'Satuan Input',
                                           border: OutlineInputBorder(),
@@ -612,6 +794,8 @@ class _StockReceiptFormPageState extends ConsumerState<StockReceiptFormPage> {
                                                   setState(
                                                     () => row.unit = value,
                                                   );
+                                                  _draftCoordinator
+                                                      .scheduleAutosave();
                                                 }
                                               },
                                       ),
@@ -622,7 +806,10 @@ class _StockReceiptFormPageState extends ConsumerState<StockReceiptFormPage> {
                                     controller: row.quantityController,
                                     enabled: !_isSubmitting,
                                     keyboardType: TextInputType.number,
-                                    onChanged: (_) => setState(() {}),
+                                    onChanged: (_) {
+                                      setState(() {});
+                                      _draftCoordinator.scheduleAutosave();
+                                    },
                                     decoration: InputDecoration(
                                       labelText:
                                           'Jumlah (${row.unit.displayLabel})',
@@ -651,7 +838,10 @@ class _StockReceiptFormPageState extends ConsumerState<StockReceiptFormPage> {
                                         const TextInputType.numberWithOptions(
                                           decimal: true,
                                         ),
-                                    onChanged: (_) => setState(() {}),
+                                    onChanged: (_) {
+                                      setState(() {});
+                                      _draftCoordinator.scheduleAutosave();
+                                    },
                                     decoration: const InputDecoration(
                                       labelText: 'Modal penerimaan per pcs',
                                       prefixText: 'Rp ',
@@ -700,9 +890,12 @@ class _StockReceiptFormPageState extends ConsumerState<StockReceiptFormPage> {
                                       (product != null &&
                                           product.latestCostPiece == null)
                                   ? null
-                                  : (value) => setState(
-                                      () => row.setAsLatestCost = value,
-                                    ),
+                                  : (value) {
+                                      setState(
+                                        () => row.setAsLatestCost = value,
+                                      );
+                                      _draftCoordinator.scheduleAutosave();
+                                    },
                             ),
                           ],
                         ),
@@ -710,6 +903,7 @@ class _StockReceiptFormPageState extends ConsumerState<StockReceiptFormPage> {
                     ),
                   );
                 }),
+                const FormOfflineSubmitHint(),
                 Wrap(
                   spacing: 12,
                   runSpacing: 12,

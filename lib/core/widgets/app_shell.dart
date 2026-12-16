@@ -1,0 +1,1029 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../app/back_navigation.dart';
+import '../../app/routes.dart';
+import '../../features/auth/domain/user_account.dart';
+import '../../features/auth/presentation/auth_controller.dart';
+import '../config/app_config.dart';
+import '../drafts/local_draft_manager.dart';
+import '../drafts/widgets/form_draft_banner.dart';
+import '../navigation/navigation_guard.dart';
+import '../network/connection_status.dart';
+import '../theme/app_theme.dart';
+import 'responsive_layout.dart';
+import 'status_badge.dart';
+
+class _ShellDestination {
+  const _ShellDestination({
+    required this.label,
+    required this.route,
+    required this.icon,
+    required this.selectedIcon,
+    required this.matchesPrefixes,
+  });
+
+  final String label;
+  final String route;
+  final IconData icon;
+  final IconData selectedIcon;
+  final List<String> matchesPrefixes;
+
+  bool matches(String location) {
+    for (final prefix in matchesPrefixes) {
+      if (location == prefix || location.startsWith('$prefix/')) {
+        return true;
+      }
+    }
+    return false;
+  }
+}
+
+const List<_ShellDestination> _adminDestinations = <_ShellDestination>[
+  _ShellDestination(
+    label: 'Beranda',
+    route: AppRoutes.adminHome,
+    icon: Icons.home_outlined,
+    selectedIcon: Icons.home,
+    matchesPrefixes: <String>[AppRoutes.adminHome],
+  ),
+  _ShellDestination(
+    label: 'Barang & Stok',
+    route: AppRoutes.adminProducts,
+    icon: Icons.inventory_2_outlined,
+    selectedIcon: Icons.inventory_2,
+    matchesPrefixes: <String>[AppRoutes.adminProducts, '/admin/inventory'],
+  ),
+  _ShellDestination(
+    label: 'Pelanggan',
+    route: AppRoutes.adminCustomers,
+    icon: Icons.store_mall_directory_outlined,
+    selectedIcon: Icons.store_mall_directory,
+    matchesPrefixes: <String>[AppRoutes.adminCustomers],
+  ),
+  _ShellDestination(
+    label: 'Pesanan',
+    route: AppRoutes.adminOrders,
+    icon: Icons.receipt_long_outlined,
+    selectedIcon: Icons.receipt_long,
+    matchesPrefixes: <String>[AppRoutes.adminOrders],
+  ),
+  _ShellDestination(
+    label: 'Riwayat Penjualan',
+    route: AppRoutes.adminTransactions,
+    icon: Icons.point_of_sale_outlined,
+    selectedIcon: Icons.point_of_sale,
+    matchesPrefixes: <String>[AppRoutes.adminTransactions],
+  ),
+  _ShellDestination(
+    label: 'Retur',
+    route: AppRoutes.adminReturns,
+    icon: Icons.assignment_return_outlined,
+    selectedIcon: Icons.assignment_return,
+    matchesPrefixes: <String>[AppRoutes.adminReturns],
+  ),
+  _ShellDestination(
+    label: 'Laporan',
+    route: AppRoutes.adminReports,
+    icon: Icons.bar_chart_outlined,
+    selectedIcon: Icons.bar_chart,
+    matchesPrefixes: <String>[AppRoutes.adminReports],
+  ),
+  _ShellDestination(
+    label: 'Pengguna Sales',
+    route: AppRoutes.adminSalesUsers,
+    icon: Icons.group_outlined,
+    selectedIcon: Icons.group,
+    matchesPrefixes: <String>[AppRoutes.adminSalesUsers],
+  ),
+];
+
+const List<_ShellDestination> _salesDestinations = <_ShellDestination>[
+  _ShellDestination(
+    label: 'Beranda',
+    route: AppRoutes.salesHome,
+    icon: Icons.home_outlined,
+    selectedIcon: Icons.home,
+    matchesPrefixes: <String>[AppRoutes.salesHome],
+  ),
+  _ShellDestination(
+    label: 'Barang & Stok',
+    route: AppRoutes.salesProducts,
+    icon: Icons.inventory_2_outlined,
+    selectedIcon: Icons.inventory_2,
+    matchesPrefixes: <String>[AppRoutes.salesProducts],
+  ),
+  _ShellDestination(
+    label: 'Pelanggan',
+    route: AppRoutes.salesCustomers,
+    icon: Icons.store_mall_directory_outlined,
+    selectedIcon: Icons.store_mall_directory,
+    matchesPrefixes: <String>[AppRoutes.salesCustomers],
+  ),
+  _ShellDestination(
+    label: 'Pesanan',
+    route: AppRoutes.salesOrders,
+    icon: Icons.receipt_long_outlined,
+    selectedIcon: Icons.receipt_long,
+    matchesPrefixes: <String>[AppRoutes.salesOrders],
+  ),
+  _ShellDestination(
+    label: 'Riwayat Penjualan',
+    route: AppRoutes.salesTransactions,
+    icon: Icons.point_of_sale_outlined,
+    selectedIcon: Icons.point_of_sale,
+    matchesPrefixes: <String>[AppRoutes.salesTransactions],
+  ),
+  _ShellDestination(
+    label: 'Retur',
+    route: AppRoutes.salesReturns,
+    icon: Icons.assignment_return_outlined,
+    selectedIcon: Icons.assignment_return,
+    matchesPrefixes: <String>[AppRoutes.salesReturns],
+  ),
+];
+
+/// Persistent responsive navigation shell for authenticated routes.
+///
+/// Breakpoints are computed strictly from layout width so narrow browser
+/// windows receive the same mobile layout as phones.
+class AppShell extends ConsumerStatefulWidget {
+  const AppShell({
+    required this.location,
+    required this.child,
+    this.uri,
+    super.key,
+  });
+
+  final String location;
+  final Uri? uri;
+  final Widget child;
+
+  @override
+  ConsumerState<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends ConsumerState<AppShell> {
+  final AppBackHistory _backHistory = AppBackHistory();
+  final DoubleBackExitTracker _doubleBackTracker = DoubleBackExitTracker();
+  int? _lastUserId;
+  bool _isLoggingOut = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncNavigationHistory();
+  }
+
+  @override
+  void didUpdateWidget(covariant AppShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.location != widget.location ||
+        oldWidget.uri.toString() != widget.uri.toString()) {
+      _doubleBackTracker.reset();
+      _syncNavigationHistory();
+    }
+  }
+
+  void _syncNavigationHistory() {
+    final authState = ref.read(authControllerProvider);
+    final user = authState is AuthAuthenticated ? authState.user : null;
+    if (user?.id != _lastUserId) {
+      _lastUserId = user?.id;
+      _backHistory.clear();
+      _doubleBackTracker.reset();
+    }
+    _backHistory.recordVisit(
+      widget.uri ?? Uri.parse(widget.location),
+      role: user?.role,
+    );
+  }
+
+  Future<void> _handleShellSystemBack(bool didPop) async {
+    if (didPop) return;
+    final authState = ref.read(authControllerProvider);
+    final role = authState is AuthAuthenticated ? authState.user.role : null;
+
+    if (AppBackHistory.isFrontPage(widget.location)) {
+      await _doubleBackTracker.handleRootBack(
+        now: ref.read(backExitClockProvider),
+        onExit: ref.read(appExitActionProvider),
+      );
+      return;
+    }
+
+    final canLeave = await ref
+        .read(navigationGuardRegistryProvider)
+        .confirmCanLeave();
+    if (!canLeave || !mounted) return;
+
+    final target = _backHistory.popPrevious(
+      currentPath: widget.location,
+      role: role,
+    );
+    context.go(target);
+  }
+
+  Future<void> _navigateWithGuard(String targetRoute) async {
+    if (widget.location == targetRoute) return;
+    final canLeave = await ref
+        .read(navigationGuardRegistryProvider)
+        .confirmCanLeave();
+    if (!canLeave || !mounted) return;
+    context.go(targetRoute);
+  }
+
+  Future<void> _logout() async {
+    if (_isLoggingOut) return;
+    final canLeave = await ref
+        .read(navigationGuardRegistryProvider)
+        .confirmCanLeave();
+    if (!canLeave || !mounted) return;
+
+    final unfinishedCount = ref.read(localDraftManagerProvider).unfinishedCount;
+    if (unfinishedCount > 0) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Keluar & Hapus Draft Lokal?'),
+          content: Text(
+            'Anda memiliki $unfinishedCount isian belum selesai pada akun ini. '
+            'Keluar atau berganti akun akan menghapus draft lokal sensitif di perangkat ini.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Keluar & Hapus Draft'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+
+    setState(() => _isLoggingOut = true);
+    try {
+      await ref
+          .read(localDraftManagerProvider.notifier)
+          .purgeCurrentUserDraftsOnExplicitLogout();
+      await ref.read(authControllerProvider.notifier).logout();
+    } finally {
+      if (mounted) {
+        setState(() => _isLoggingOut = false);
+      }
+    }
+  }
+
+  Future<void> _openMoreSheet(
+    List<_ShellDestination> overflowDestinations,
+    String currentLocation,
+  ) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final theme = Theme.of(sheetContext);
+        final colorScheme = theme.colorScheme;
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                child: Text(
+                  'Menu Lainnya',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              ...overflowDestinations.map((dest) {
+                final selected = dest.matches(currentLocation);
+                return ListTile(
+                  leading: Icon(
+                    selected ? dest.selectedIcon : dest.icon,
+                    color: selected
+                        ? colorScheme.primary
+                        : colorScheme.onSurfaceVariant,
+                  ),
+                  title: Text(
+                    dest.label,
+                    style: TextStyle(
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: selected ? colorScheme.primary : null,
+                    ),
+                  ),
+                  selected: selected,
+                  selectedTileColor: AppTheme.orangeSoftTint,
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    _navigateWithGuard(dest.route);
+                  },
+                );
+              }),
+              const SizedBox(height: 8),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final authState = ref.watch(authControllerProvider);
+    final user = authState is AuthAuthenticated ? authState.user : null;
+    final isAdmin = user?.role == UserRole.administrator;
+    final destinations = isAdmin ? _adminDestinations : _salesDestinations;
+
+    final activeIndex = destinations.indexWhere(
+      (d) => d.matches(widget.location),
+    );
+
+    _syncNavigationHistory();
+
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) => _handleShellSystemBack(didPop),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final sizeClass = ResponsiveBreakpoints.ofWidth(constraints.maxWidth);
+          final showMobileBottomNav =
+              sizeClass == ScreenSizeClass.compact &&
+              AppRoutes.isTopLevelLocation(widget.location);
+
+          return Scaffold(
+            bottomNavigationBar: showMobileBottomNav
+                ? _buildMobileBottomNav(destinations, activeIndex)
+                : null,
+            body: Row(
+              children: [
+                if (sizeClass == ScreenSizeClass.expanded)
+                  _DesktopSidebar(
+                    destinations: destinations,
+                    activeIndex: activeIndex,
+                    user: user,
+                    onSelect: _navigateWithGuard,
+                  )
+                else if (sizeClass == ScreenSizeClass.medium)
+                  _MediumNavigationRail(
+                    destinations: destinations,
+                    activeIndex: activeIndex,
+                    onSelect: _navigateWithGuard,
+                  ),
+                Expanded(
+                  child: Column(
+                    children: [
+                      _ShellTopBar(
+                        user: user,
+                        isCompact: sizeClass == ScreenSizeClass.compact,
+                        isLoggingOut: _isLoggingOut,
+                        onLogout: _logout,
+                      ),
+                      const _ShellStatusNoticeBar(),
+                      Expanded(
+                        child: MediaQuery.removePadding(
+                          context: context,
+                          removeTop: true,
+                          child: widget.child,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildMobileBottomNav(
+    List<_ShellDestination> destinations,
+    int activeIndex,
+  ) {
+    final colorScheme = Theme.of(context).colorScheme;
+    const primaryCount = 4;
+    final primaryDestinations = destinations.take(primaryCount).toList();
+    final overflowDestinations = destinations.skip(primaryCount).toList();
+
+    final selectedBottomIndex = activeIndex < 0
+        ? 0
+        : (activeIndex < primaryCount ? activeIndex : primaryCount);
+
+    return Container(
+      decoration: BoxDecoration(
+        color: colorScheme.surface,
+        border: Border(top: BorderSide(color: colorScheme.outlineVariant)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0A1C1917),
+            blurRadius: 10,
+            offset: Offset(0, -2),
+          ),
+        ],
+      ),
+      child: NavigationBar(
+        selectedIndex: selectedBottomIndex,
+        onDestinationSelected: (idx) {
+          if (idx < primaryDestinations.length) {
+            _navigateWithGuard(primaryDestinations[idx].route);
+          } else {
+            _openMoreSheet(overflowDestinations, widget.location);
+          }
+        },
+        destinations: [
+          ...primaryDestinations.map(
+            (d) => NavigationDestination(
+              icon: Icon(d.icon),
+              selectedIcon: Icon(d.selectedIcon),
+              label: d.label == 'Barang & Stok' ? 'Barang' : d.label,
+            ),
+          ),
+          if (overflowDestinations.isNotEmpty)
+            const NavigationDestination(
+              icon: Icon(Icons.menu_outlined),
+              selectedIcon: Icon(Icons.menu),
+              label: 'Lainnya',
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ShellTopBar extends ConsumerWidget {
+  const _ShellTopBar({
+    required this.user,
+    required this.isCompact,
+    required this.isLoggingOut,
+    required this.onLogout,
+  });
+
+  final UserAccount? user;
+  final bool isCompact;
+  final bool isLoggingOut;
+  final VoidCallback onLogout;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isAdmin = user?.role == UserRole.administrator;
+    final isExpanded =
+        ResponsiveBreakpoints.of(context) == ScreenSizeClass.expanded;
+    final config = ref.watch(appConfigProvider);
+    final connection = ref.watch(connectionStatusProvider);
+    final draftsIndex = ref.watch(localDraftManagerProvider);
+    final unfinishedCount = draftsIndex.unfinishedCount;
+
+    final showApiWarning = connection.isApiOffline || connection.isApiDegraded;
+    final showRealtimeHint =
+        config.hasReverbConfig &&
+        !showApiWarning &&
+        connection.isRealtimeOnlyDisconnected;
+
+    final (connBg, connFg) = connection.isApiOffline
+        ? (colorScheme.errorContainer, colorScheme.onErrorContainer)
+        : (colorScheme.secondaryContainer, colorScheme.onSecondaryContainer);
+
+    return Container(
+      decoration: BoxDecoration(
+        color: colorScheme.surface,
+        border: Border(bottom: BorderSide(color: colorScheme.outlineVariant)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x081C1917),
+            blurRadius: 8,
+            offset: Offset(0, 2),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        bottom: false,
+        left: false,
+        right: false,
+        child: Container(
+          height: 58,
+          padding: EdgeInsets.symmetric(horizontal: isCompact ? 14 : 20),
+          child: Row(
+            children: [
+              if (isCompact) ...[
+                Container(
+                  width: 34,
+                  height: 34,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    gradient: AppTheme.brandGradient,
+                    borderRadius: BorderRadius.circular(10),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppTheme.primaryOrange.withValues(alpha: 0.25),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: const Icon(
+                    Icons.storefront_rounded,
+                    size: 19,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(width: 10),
+              ],
+              Expanded(
+                child: Text(
+                  isExpanded
+                      ? 'Kelvin Toys · Kasir & Persediaan'
+                      : 'Kelvin Toys',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+              ),
+              if (showApiWarning && !isCompact) ...[
+                InkWell(
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: connection.isChecking
+                      ? null
+                      : () => ref
+                            .read(connectionStatusProvider.notifier)
+                            .probeHealth(),
+                  child: StatusBadge(
+                    label: isExpanded
+                        ? connection.statusLabel
+                        : connection.compactStatusLabel,
+                    icon: connection.statusIcon,
+                    backgroundColor: connBg,
+                    foregroundColor: connFg,
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ] else if (showRealtimeHint) ...[
+                Tooltip(
+                  message: 'Pembaruan stok mungkin sedikit terlambat.',
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Icon(
+                      Icons.sync_problem_outlined,
+                      size: 18,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+              if (unfinishedCount > 0) ...[
+                TextButton.icon(
+                  onPressed: () => showUnfinishedDraftsSheet(context),
+                  icon: const Icon(Icons.edit_note_outlined, size: 18),
+                  label: Text(
+                    isCompact ? '$unfinishedCount' : 'Isian ($unfinishedCount)',
+                  ),
+                ),
+                const SizedBox(width: 4),
+              ],
+              if (!isCompact && user != null) ...[
+                StatusBadge(
+                  label: isAdmin ? 'Admin' : 'Sales',
+                  icon: isAdmin
+                      ? Icons.admin_panel_settings_outlined
+                      : Icons.badge_outlined,
+                  backgroundColor: isAdmin
+                      ? AppTheme.orangeSoftTint
+                      : colorScheme.surfaceContainerLow,
+                  foregroundColor: isAdmin
+                      ? AppTheme.deepOrange
+                      : colorScheme.onSurface,
+                  borderColor: isAdmin
+                      ? AppTheme.orangeBorderTint
+                      : colorScheme.outlineVariant,
+                ),
+                if (isExpanded) ...[
+                  const SizedBox(width: 10),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 160),
+                    child: Text(
+                      user!.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(width: 8),
+              ],
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 36),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  side: BorderSide(color: colorScheme.outlineVariant),
+                ),
+                onPressed: isLoggingOut ? null : onLogout,
+                icon: isLoggingOut
+                    ? const SizedBox(
+                        width: 15,
+                        height: 15,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.logout_rounded, size: 16),
+                label: const Text('Keluar'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ShellStatusNoticeBar extends ConsumerWidget {
+  const _ShellStatusNoticeBar();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final connection = ref.watch(connectionStatusProvider);
+    final draftsIndex = ref.watch(localDraftManagerProvider);
+    final colorScheme = Theme.of(context).colorScheme;
+    final isCompact =
+        ResponsiveBreakpoints.of(context) == ScreenSizeClass.compact;
+
+    final showConnIssue =
+        connection.isApiOffline ||
+        connection.isApiDegraded ||
+        draftsIndex.storageWarning != null;
+
+    if (!showConnIssue) {
+      return const SizedBox.shrink();
+    }
+
+    final isOffline = connection.isApiOffline;
+    final bg = isOffline || draftsIndex.storageWarning != null
+        ? colorScheme.errorContainer
+        : colorScheme.surfaceContainerLow;
+    final fg = isOffline || draftsIndex.storageWarning != null
+        ? colorScheme.onErrorContainer
+        : colorScheme.onSurface;
+
+    final message = draftsIndex.storageWarning != null
+        ? draftsIndex.storageWarning!
+        : isOffline
+        ? 'Koneksi terputus. Isian yang sudah disimpan tetap aman di perangkat.'
+        : 'Layanan sedang mengalami gangguan. Periksa hasil sebelum mengirim ulang.';
+
+    return Material(
+      color: bg,
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: isCompact ? 12 : 20,
+          vertical: 6,
+        ),
+        child: Row(
+          children: [
+            Icon(connection.statusIcon, size: 18, color: fg),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                message,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: fg,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            if (isOffline || connection.isApiDegraded)
+              TextButton(
+                onPressed: connection.isChecking
+                    ? null
+                    : () => ref
+                          .read(connectionStatusProvider.notifier)
+                          .probeHealth(),
+                child: Text(
+                  connection.isChecking ? 'Memeriksa...' : 'Periksa Koneksi',
+                  style: TextStyle(color: fg, fontWeight: FontWeight.bold),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DesktopSidebar extends StatelessWidget {
+  const _DesktopSidebar({
+    required this.destinations,
+    required this.activeIndex,
+    required this.user,
+    required this.onSelect,
+  });
+
+  final List<_ShellDestination> destinations;
+  final int activeIndex;
+  final UserAccount? user;
+  final ValueChanged<String> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return Container(
+      width: 248,
+      decoration: BoxDecoration(
+        color: colorScheme.surface,
+        border: Border(right: BorderSide(color: colorScheme.outlineVariant)),
+      ),
+      child: SafeArea(
+        bottom: false,
+        right: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              height: 58,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              decoration: BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(color: colorScheme.outlineVariant),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      gradient: AppTheme.brandGradient,
+                      borderRadius: BorderRadius.circular(10),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppTheme.primaryOrange.withValues(alpha: 0.25),
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: const Icon(
+                      Icons.storefront_rounded,
+                      size: 20,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Kelvin Toys',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        Text(
+                          'Kasir & Persediaan',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView.builder(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 14,
+                ),
+                itemCount: destinations.length,
+                itemBuilder: (context, index) {
+                  final dest = destinations[index];
+                  final isSelected = index == activeIndex;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Material(
+                      color: isSelected
+                          ? AppTheme.orangeSoftTint
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(12),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => onSelect(dest.route),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 11,
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 3,
+                                height: 18,
+                                margin: const EdgeInsets.only(right: 10),
+                                decoration: BoxDecoration(
+                                  color: isSelected
+                                      ? AppTheme.primaryOrange
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(99),
+                                ),
+                              ),
+                              Icon(
+                                isSelected ? dest.selectedIcon : dest.icon,
+                                size: 20,
+                                color: isSelected
+                                    ? AppTheme.deepOrange
+                                    : colorScheme.onSurfaceVariant,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  dest.label,
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    fontWeight: isSelected
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    color: isSelected
+                                        ? AppTheme.deepOrange
+                                        : colorScheme.onSurface,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            if (user != null)
+              Container(
+                margin: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: colorScheme.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: colorScheme.outlineVariant),
+                ),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 17,
+                      backgroundColor: AppTheme.orangeSoftPill,
+                      child: Text(
+                        user!.name.isNotEmpty
+                            ? user!.name[0].toUpperCase()
+                            : 'K',
+                        style: const TextStyle(
+                          color: AppTheme.deepOrange,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            user!.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          Text(
+                            '@${user!.username}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MediumNavigationRail extends StatelessWidget {
+  const _MediumNavigationRail({
+    required this.destinations,
+    required this.activeIndex,
+    required this.onSelect,
+  });
+
+  final List<_ShellDestination> destinations;
+  final int activeIndex;
+  final ValueChanged<String> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      decoration: BoxDecoration(
+        color: colorScheme.surface,
+        border: Border(right: BorderSide(color: colorScheme.outlineVariant)),
+      ),
+      child: SafeArea(
+        bottom: false,
+        right: false,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            return SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: IntrinsicHeight(
+                  child: NavigationRail(
+                    selectedIndex: activeIndex >= 0 ? activeIndex : null,
+                    labelType: NavigationRailLabelType.none,
+                    onDestinationSelected: (idx) =>
+                        onSelect(destinations[idx].route),
+                    leading: Padding(
+                      padding: const EdgeInsets.only(top: 10, bottom: 8),
+                      child: Container(
+                        width: 38,
+                        height: 38,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          gradient: AppTheme.brandGradient,
+                          borderRadius: BorderRadius.circular(11),
+                          boxShadow: [
+                            BoxShadow(
+                              color: AppTheme.primaryOrange.withValues(
+                                alpha: 0.25,
+                              ),
+                              blurRadius: 8,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: const Icon(
+                          Icons.storefront_rounded,
+                          size: 20,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                    destinations: destinations
+                        .map(
+                          (d) => NavigationRailDestination(
+                            icon: Tooltip(
+                              message: d.label,
+                              child: Icon(d.icon),
+                            ),
+                            selectedIcon: Tooltip(
+                              message: d.label,
+                              child: Icon(d.selectedIcon),
+                            ),
+                            label: Semantics(
+                              label: d.label,
+                              child: const SizedBox.shrink(),
+                            ),
+                          ),
+                        )
+                        .toList(growable: false),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}

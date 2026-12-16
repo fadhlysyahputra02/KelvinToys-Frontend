@@ -59,7 +59,7 @@ class CustomerDetailController extends Notifier<CustomerDetailState> {
     } catch (_) {
       if (_isStale(requestId, requestedUserId)) return;
       state = const CustomerDetailError(
-        InvalidResponseFormatFailure(message: 'Gagal memuat detail customer.'),
+        InvalidResponseFormatFailure(message: 'Gagal memuat detail pelanggan.'),
       );
     }
   }

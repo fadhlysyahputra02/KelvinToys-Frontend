@@ -724,16 +724,16 @@ void main() {
 
         await tester.tap(find.text('Batalkan Draft'));
         await tester.pumpAndSettle();
-        expect(find.text('Form Tambah Stok (Restock)'), findsOneWidget);
+        expect(find.text('Form Tambah Stok'), findsOneWidget);
 
         // Only restock runs, not edit or cost update
         await tester.enterText(
           find.widgetWithText(TextFormField, 'Modal penerimaan per pcs'),
           '31000',
         );
-        await tester.ensureVisible(find.text('Konfirmasi Restock'));
+        await tester.ensureVisible(find.text('Konfirmasi Tambah Stok'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Konfirmasi Restock'));
+        await tester.tap(find.text('Konfirmasi Tambah Stok'));
         await tester.pumpAndSettle();
         await tester.tap(find.widgetWithText(FilledButton, 'Konfirmasi'));
         await tester.pumpAndSettle();

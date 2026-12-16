@@ -2,16 +2,26 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/routes.dart';
+import '../../../core/drafts/form_draft_coordinator.dart';
+import '../../../core/drafts/local_draft_record.dart';
+import '../../../core/drafts/widgets/form_draft_banner.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/utils/decimal_price.dart';
 import '../../../core/widgets/responsive_center_container.dart';
+import '../../../core/widgets/responsive_layout.dart';
 import '../data/inventory_repository.dart';
 import '../domain/inventory_product.dart';
 
 class CostAdjustmentPage extends ConsumerStatefulWidget {
-  const CostAdjustmentPage({required this.productId, super.key});
+  const CostAdjustmentPage({
+    required this.productId,
+    this.preferredDraftId,
+    super.key,
+  });
 
   final int productId;
+  final String? preferredDraftId;
 
   @override
   ConsumerState<CostAdjustmentPage> createState() => _CostAdjustmentPageState();
@@ -28,15 +38,70 @@ class _CostAdjustmentPageState extends ConsumerState<CostAdjustmentPage> {
   bool _isSubmitting = false;
   String? _errorMessage;
   Map<String, List<String>> _fieldErrors = const <String, List<String>>{};
+  late final FormDraftCoordinator _draftCoordinator;
 
   @override
   void initState() {
     super.initState();
+    _draftCoordinator = FormDraftCoordinator.of(
+      context,
+      formType: DraftFormType.productCostAdjust,
+      resourceId: widget.productId,
+      preferredDraftId: widget.preferredDraftId,
+    )..attachPayloadBuilder(_buildDraftPayload);
     Future.microtask(_loadProduct);
+  }
+
+  ({
+    Map<String, dynamic> fields,
+    Map<String, dynamic>? versionSnapshot,
+    String? summaryTitle,
+  })
+  _buildDraftPayload() {
+    final p = _product;
+    return (
+      fields: <String, dynamic>{
+        'latest_cost_piece': _costController.text,
+        'reason': _reasonController.text,
+      },
+      versionSnapshot: p == null
+          ? null
+          : <String, dynamic>{
+              'version': p.version,
+              'latest_cost_piece': p.latestCostPiece,
+              'selling_price_piece': p.sellingPricePiece,
+              'selling_price_box': p.sellingPriceBox,
+              'is_active': p.isActive,
+            },
+      summaryTitle: p != null ? '${p.itemCode} — ${p.name}' : null,
+    );
+  }
+
+  void _applyRecoveredDraft(LocalDraftRecord record) {
+    final f = record.fields;
+    setState(() {
+      _costController.text = (f['latest_cost_piece'] as String?) ?? '';
+      _reasonController.text = (f['reason'] as String?) ?? '';
+      _errorMessage = null;
+    });
+    final p = _product;
+    if (p != null) {
+      _draftCoordinator.evaluateServerSnapshotDrift(
+        savedSnapshot: record.versionSnapshot,
+        latestServerSnapshot: <String, dynamic>{
+          'version': p.version,
+          'latest_cost_piece': p.latestCostPiece,
+          'selling_price_piece': p.sellingPricePiece,
+          'selling_price_box': p.sellingPriceBox,
+          'is_active': p.isActive,
+        },
+      );
+    }
   }
 
   @override
   void dispose() {
+    _draftCoordinator.dispose();
     _costController.dispose();
     _reasonController.dispose();
     super.dispose();
@@ -54,6 +119,7 @@ class _CostAdjustmentPageState extends ConsumerState<CostAdjustmentPage> {
       if (!mounted) return;
       _applyProduct(product);
       setState(() => _isLoading = false);
+      await _draftCoordinator.checkForRecoverableDraft();
     } on ApiFailure catch (failure) {
       if (!mounted) return;
       setState(() {
@@ -80,10 +146,35 @@ class _CostAdjustmentPageState extends ConsumerState<CostAdjustmentPage> {
   }) async {
     if (_isSubmitting) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (_draftCoordinator.hasUnreviewedServerDrift) {
+      setState(() {
+        _errorMessage =
+            'Data barang/modal di server berubah sejak draft dibuat. Tinjau ulang sebelum menyimpan.';
+      });
+      return;
+    }
 
     final normalizedCost = DecimalPrice.normalizeInput(_costController.text);
     final currentVersion = _product?.version;
     if (normalizedCost == null || currentVersion == null) return;
+
+    final prep = await _draftCoordinator.prepareMutation(
+      operationName: 'admin.products.cost_update',
+      supportsRecoveryLookup: false,
+      supportsSafeIdempotentReplay: false,
+      canonicalPayload: <String, dynamic>{
+        'product_id': widget.productId,
+        'version': currentVersion,
+        'latest_cost_piece': normalizedCost,
+        'reason': _reasonController.text.trim(),
+      },
+      resourceVersionAtAttempt: currentVersion,
+    );
+    if (!mounted) return;
+    if (!prep.canProceed) {
+      setState(() => _errorMessage = prep.blockedMessage);
+      return;
+    }
 
     setState(() {
       _isSubmitting = true;
@@ -102,6 +193,8 @@ class _CostAdjustmentPageState extends ConsumerState<CostAdjustmentPage> {
             acknowledgeZeroCost: acknowledgeZeroCost,
             acknowledgeBelowCost: acknowledgeBelowCost,
           );
+      if (!mounted) return;
+      await _draftCoordinator.markSubmitSucceededAndClearDraft();
       if (!mounted) return;
       context.pop(true);
     } on ZeroCostConfirmationFailure catch (failure) {
@@ -133,11 +226,23 @@ class _CostAdjustmentPageState extends ConsumerState<CostAdjustmentPage> {
       await _showVersionConflictDialog(failure);
     } on ValidationFailure catch (failure) {
       if (!mounted) return;
+      await _draftCoordinator.markMutationRejected(failure.message);
+      if (!mounted) return;
       setState(() {
         _errorMessage = failure.message;
         _fieldErrors = failure.fieldErrors;
       });
+    } on NetworkConnectionFailure catch (failure) {
+      if (!mounted) return;
+      const msg =
+          'Hasil belum dapat dipastikan karena koneksi terputus/timeout. '
+          'Periksa riwayat modal barang terlebih dahulu sebelum mengirim ulang.';
+      await _draftCoordinator.markMutationAmbiguous(errorMessage: msg);
+      if (!mounted) return;
+      setState(() => _errorMessage = '${failure.message} $msg');
     } on ApiFailure catch (failure) {
+      if (!mounted) return;
+      await _draftCoordinator.markMutationRejected(failure.message);
       if (!mounted) return;
       setState(() => _errorMessage = failure.message);
     } finally {
@@ -258,19 +363,29 @@ class _CostAdjustmentPageState extends ConsumerState<CostAdjustmentPage> {
     final colorScheme = theme.colorScheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Ubah Modal Terbaru')),
       body: SafeArea(
         child: ResponsiveCenterContainer(
           maxWidth: 620,
-          child: _isLoading
-              ? const Card(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PageHeader(
+                title: 'Ubah Modal Terbaru',
+                onBack: () => context.canPop()
+                    ? context.pop(false)
+                    : context.go(
+                        AppRoutes.adminProductDetail(widget.productId),
+                      ),
+              ),
+              if (_isLoading)
+                const Card(
                   child: Padding(
                     padding: EdgeInsets.all(32),
                     child: Center(child: CircularProgressIndicator()),
                   ),
                 )
-              : _loadError != null
-              ? Card(
+              else if (_loadError != null)
+                Card(
                   child: Padding(
                     padding: const EdgeInsets.all(24),
                     child: Column(
@@ -286,7 +401,8 @@ class _CostAdjustmentPageState extends ConsumerState<CostAdjustmentPage> {
                     ),
                   ),
                 )
-              : Card(
+              else
+                Card(
                   child: Padding(
                     padding: const EdgeInsets.all(24),
                     child: Form(
@@ -294,6 +410,15 @@ class _CostAdjustmentPageState extends ConsumerState<CostAdjustmentPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          FormDraftBanner(
+                            coordinator: _draftCoordinator,
+                            onRestoreDraft: _applyRecoveredDraft,
+                            onCheckManualResult: () => context.push(
+                              AppRoutes.adminProductCostHistory(
+                                widget.productId,
+                              ),
+                            ),
+                          ),
                           Text(
                             '${_product!.itemCode} — ${_product!.name}',
                             style: theme.textTheme.titleMedium?.copyWith(
@@ -343,6 +468,8 @@ class _CostAdjustmentPageState extends ConsumerState<CostAdjustmentPage> {
                           TextFormField(
                             controller: _costController,
                             enabled: !_isSubmitting,
+                            onChanged: (_) =>
+                                _draftCoordinator.scheduleAutosave(),
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
                             ),
@@ -365,6 +492,8 @@ class _CostAdjustmentPageState extends ConsumerState<CostAdjustmentPage> {
                           TextFormField(
                             controller: _reasonController,
                             enabled: !_isSubmitting,
+                            onChanged: (_) =>
+                                _draftCoordinator.scheduleAutosave(),
                             maxLines: 2,
                             decoration: InputDecoration(
                               labelText: 'Alasan Perubahan Modal',
@@ -384,6 +513,7 @@ class _CostAdjustmentPageState extends ConsumerState<CostAdjustmentPage> {
                             },
                           ),
                           const SizedBox(height: 20),
+                          const FormOfflineSubmitHint(),
                           FilledButton(
                             onPressed: _isSubmitting ? null : _submit,
                             child: _isSubmitting
@@ -401,6 +531,8 @@ class _CostAdjustmentPageState extends ConsumerState<CostAdjustmentPage> {
                     ),
                   ),
                 ),
+            ],
+          ),
         ),
       ),
     );

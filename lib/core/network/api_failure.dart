@@ -309,7 +309,7 @@ final class ProductNotFoundFailure extends ApiFailure {
 final class CustomerRequiredFailure extends ApiFailure {
   const CustomerRequiredFailure({
     required super.message,
-    super.title = 'Customer Wajib Diisi',
+    super.title = 'Pelanggan Wajib Diisi',
   });
 }
 
@@ -439,6 +439,73 @@ final class InvalidOrderStatusFailure extends ApiFailure {
   const InvalidOrderStatusFailure({
     required super.message,
     super.title = 'Status Pesanan Tidak Sesuai',
+  });
+}
+
+/// Order has not been finalized yet (`422 ORDER_NOT_FINALIZED`).
+final class OrderNotFinalizedFailure extends ApiFailure {
+  const OrderNotFinalizedFailure({
+    required super.message,
+    super.title = 'Pesanan Belum Difinalisasi',
+  });
+}
+
+/// Return preview is stale (`409 RETURN_PREVIEW_STALE`).
+final class ReturnPreviewStaleFailure extends ApiFailure {
+  const ReturnPreviewStaleFailure({
+    required super.message,
+    this.details,
+    super.title = 'Preview Retur Perlu Diperbarui',
+  });
+
+  final Map<String, dynamic>? details;
+}
+
+/// Refund amount does not equal `refund_due` (`422 INVALID_REFUND_AMOUNT`).
+final class InvalidRefundAmountFailure extends ApiFailure {
+  const InvalidRefundAmountFailure({
+    required super.message,
+    super.title = 'Nominal Refund Tidak Sesuai',
+  });
+}
+
+/// Refund is not required because `refund_due == 0` (`422 REFUND_NOT_REQUIRED`).
+final class RefundNotRequiredFailure extends ApiFailure {
+  const RefundNotRequiredFailure({
+    required super.message,
+    super.title = 'Tidak Diperlukan Pengembalian Dana',
+  });
+}
+
+/// Return has already been refunded (`409 RETURN_ALREADY_REFUNDED`).
+final class ReturnAlreadyRefundedFailure extends ApiFailure {
+  const ReturnAlreadyRefundedFailure({
+    required super.message,
+    super.title = 'Refund Sudah Dicatat',
+  });
+}
+
+/// Inspection quantity exceeds pending inspection pieces (`422 INSPECTION_QTY_EXCEEDED`).
+final class InspectionQtyExceededFailure extends ApiFailure {
+  const InspectionQtyExceededFailure({
+    required super.message,
+    super.title = 'Jumlah Pemeriksaan Melebihi Sisa',
+  });
+}
+
+/// Report date range exceeds backend `REPORT_MAX_RANGE_DAYS` (`422 REPORT_RANGE_EXCEEDED`).
+final class ReportRangeExceededFailure extends ApiFailure {
+  const ReportRangeExceededFailure({
+    required super.message,
+    super.title = 'Rentang Tanggal Terlalu Panjang',
+  });
+}
+
+/// Report date range is invalid (`422 INVALID_DATE_RANGE`).
+final class InvalidDateRangeFailure extends ApiFailure {
+  const InvalidDateRangeFailure({
+    required super.message,
+    super.title = 'Rentang Tanggal Tidak Valid',
   });
 }
 

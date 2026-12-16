@@ -533,7 +533,7 @@ void main() {
         // Navigate back and open Customer Langganan
         await tester.tap(find.byIcon(Icons.arrow_back));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Customer Langganan'));
+        await tester.tap(find.text('Pelanggan Langganan'));
         await tester.pumpAndSettle();
         expect(find.text('Bintang Mainan'), findsOneWidget);
 
@@ -863,7 +863,10 @@ void main() {
           '20000',
         );
         await tester.enterText(
-          find.widgetWithText(TextFormField, 'Harga Jual per Dus'),
+          find.widgetWithText(
+            TextFormField,
+            'Harga Jual per Dus (Total 1 Dus)',
+          ),
           '115000',
         );
 

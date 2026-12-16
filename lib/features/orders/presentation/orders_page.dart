@@ -4,7 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/routes.dart';
 import '../../../core/widgets/responsive_center_container.dart';
+import '../../../core/widgets/responsive_layout.dart';
+import '../../../core/widgets/status_badge.dart';
 import '../../auth/domain/user_account.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../sales_management/data/sales_management_repository.dart';
@@ -12,7 +15,12 @@ import '../domain/order.dart';
 import 'orders_controller.dart';
 
 class OrdersPage extends ConsumerStatefulWidget {
-  const OrdersPage({super.key});
+  const OrdersPage({
+    this.queryParameters = const <String, String>{},
+    super.key,
+  });
+
+  final Map<String, String> queryParameters;
 
   @override
   ConsumerState<OrdersPage> createState() => _OrdersPageState();
@@ -32,7 +40,25 @@ class _OrdersPageState extends ConsumerState<OrdersPage>
     WidgetsBinding.instance.addObserver(this);
     Future.microtask(() {
       if (!mounted) return;
-      ref.read(ordersListControllerProvider.notifier).load(page: 1);
+      final page = int.tryParse(widget.queryParameters['page'] ?? '') ?? 1;
+      final statusParam = widget.queryParameters['status']?.toLowerCase();
+      final status = switch (statusParam) {
+        'draft' => OrderStatus.draft,
+        'confirmed' => OrderStatus.confirmed,
+        'finalized' => OrderStatus.finalized,
+        'cancelled' => OrderStatus.cancelled,
+        _ => null,
+      };
+      final ownerId = int.tryParse(widget.queryParameters['sales'] ?? '');
+      ref
+          .read(ordersListControllerProvider.notifier)
+          .load(
+            page: page < 1 ? 1 : page,
+            status: status,
+            clearStatus: status == null,
+            ownerId: ownerId != null && ownerId > 0 ? ownerId : null,
+            clearOwnerId: ownerId == null || ownerId <= 0,
+          );
       _loadSalesFilterOptionsIfAdmin();
     });
     _startPolling();
@@ -95,50 +121,86 @@ class _OrdersPageState extends ConsumerState<OrdersPage>
     });
   }
 
+  void _syncUrlQuery({
+    required UserRole role,
+    required int page,
+    required OrderStatus? status,
+    required int? ownerId,
+  }) {
+    final params = <String, String>{};
+    if (status != null) {
+      params['status'] = status.name;
+    }
+    if (role == UserRole.administrator && ownerId != null && ownerId > 0) {
+      params['sales'] = '$ownerId';
+    }
+    if (page > 1) {
+      params['page'] = '$page';
+    }
+    final uri = Uri(
+      path: AppRoutes.ordersFor(role),
+      queryParameters: params.isEmpty ? null : params,
+    );
+    context.go(uri.toString());
+  }
+
+  Future<void> _openCreateOrder(
+    UserRole role,
+    OrdersListController controller,
+  ) async {
+    final created = await context.push<bool>(AppRoutes.orderCreateFor(role));
+    if (created == true && mounted) {
+      controller.load(page: 1);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authControllerProvider);
-    final isAdmin =
-        authState is AuthAuthenticated &&
-        authState.user.role == UserRole.administrator;
+    final role = authState is AuthAuthenticated
+        ? authState.user.role
+        : UserRole.sales;
+    final isAdmin = role == UserRole.administrator;
     final state = ref.watch(ordersListControllerProvider);
     final controller = ref.read(ordersListControllerProvider.notifier);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final homePath = isAdmin ? '/admin' : '/sales';
+    final homePath = AppRoutes.homeFor(role);
+    final isCompactViewport =
+        ResponsiveBreakpoints.of(context) == ScreenSizeClass.compact;
 
     return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          tooltip: 'Kembali ke Beranda',
-          onPressed: () => context.go(homePath),
-          icon: const Icon(Icons.arrow_back),
-        ),
-        title: Text(isAdmin ? 'Semua Pesanan' : 'Pesanan Saya'),
-        actions: [
-          IconButton(
-            tooltip: 'Muat Ulang',
-            onPressed: state.isLoading ? null : () => controller.load(),
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () async {
-          final created = await context.push<bool>('/orders/new');
-          if (created == true && mounted) {
-            controller.load(page: 1);
-          }
-        },
-        icon: const Icon(Icons.add_shopping_cart),
-        label: const Text('Buat Pesanan'),
-      ),
+      floatingActionButton: isCompactViewport
+          ? FloatingActionButton.extended(
+              onPressed: () => _openCreateOrder(role, controller),
+              icon: const Icon(Icons.add_shopping_cart),
+              label: const Text('Buat Pesanan'),
+            )
+          : null,
       body: SafeArea(
         child: ResponsiveCenterContainer(
-          maxWidth: 1040,
+          maxWidth: 1120,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              PageHeader(
+                title: isAdmin ? 'Semua Pesanan' : 'Pesanan Saya',
+                onBack: () => context.go(homePath),
+                backTooltip: 'Kembali ke Beranda',
+                actions: [
+                  IconButton(
+                    tooltip: 'Muat Ulang',
+                    onPressed: state.isLoading ? null : () => controller.load(),
+                    icon: const Icon(Icons.refresh),
+                  ),
+                  if (!isCompactViewport)
+                    FilledButton.icon(
+                      onPressed: () => _openCreateOrder(role, controller),
+                      icon: const Icon(Icons.add_shopping_cart, size: 18),
+                      label: const Text('Buat Pesanan'),
+                    ),
+                ],
+              ),
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
@@ -153,7 +215,7 @@ class _OrdersPageState extends ConsumerState<OrdersPage>
                           controller: _searchController,
                           onChanged: _onSearchChanged,
                           decoration: const InputDecoration(
-                            labelText: 'Cari nomor pesanan / customer',
+                            labelText: 'Cari nomor pesanan / pelanggan',
                             prefixIcon: Icon(Icons.search),
                             border: OutlineInputBorder(),
                             isDense: true,
@@ -188,6 +250,12 @@ class _OrdersPageState extends ConsumerState<OrdersPage>
                               status: v,
                               clearStatus: v == null,
                             );
+                            _syncUrlQuery(
+                              role: role,
+                              page: 1,
+                              status: v,
+                              ownerId: state.ownerIdFilter,
+                            );
                           },
                         ),
                       ),
@@ -219,6 +287,12 @@ class _OrdersPageState extends ConsumerState<OrdersPage>
                                 page: 1,
                                 ownerId: v,
                                 clearOwnerId: v == null,
+                              );
+                              _syncUrlQuery(
+                                role: role,
+                                page: 1,
+                                status: state.statusFilter,
+                                ownerId: v,
                               );
                             },
                           ),
@@ -277,7 +351,7 @@ class _OrdersPageState extends ConsumerState<OrdersPage>
                     isAdmin: isAdmin,
                     onTap: () async {
                       final mutated = await context.push<bool>(
-                        '/orders/${order.id}',
+                        AppRoutes.orderDetailFor(role, order.id),
                       );
                       if (mutated == true && mounted) {
                         controller.load();
@@ -286,40 +360,66 @@ class _OrdersPageState extends ConsumerState<OrdersPage>
                   ),
                 ),
                 if (state.pagination != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Halaman ${state.pagination!.currentPage} / '
-                          '${state.pagination!.lastPage} '
-                          '(${state.pagination!.total} pesanan)',
-                        ),
-                        Row(
-                          children: [
-                            OutlinedButton(
-                              onPressed: state.pagination!.hasPreviousPage
-                                  ? () => controller.load(
-                                      page: state.pagination!.currentPage - 1,
-                                    )
-                                  : null,
-                              child: const Text('Sebelumnya'),
-                            ),
-                            const SizedBox(width: 8),
-                            OutlinedButton(
-                              onPressed: state.pagination!.hasNextPage
-                                  ? () => controller.load(
-                                      page: state.pagination!.currentPage + 1,
-                                    )
-                                  : null,
-                              child: const Text('Berikutnya'),
-                            ),
-                          ],
-                        ),
-                      ],
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
+                      child: Wrap(
+                        spacing: 12,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            'Halaman ${state.pagination!.currentPage} / '
+                            '${state.pagination!.lastPage} '
+                            '(${state.pagination!.total} pesanan)',
+                          ),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              OutlinedButton(
+                                onPressed: state.pagination!.hasPreviousPage
+                                    ? () {
+                                        final target =
+                                            state.pagination!.currentPage - 1;
+                                        controller.load(page: target);
+                                        _syncUrlQuery(
+                                          role: role,
+                                          page: target,
+                                          status: state.statusFilter,
+                                          ownerId: state.ownerIdFilter,
+                                        );
+                                      }
+                                    : null,
+                                child: const Text('Sebelumnya'),
+                              ),
+                              OutlinedButton(
+                                onPressed: state.pagination!.hasNextPage
+                                    ? () {
+                                        final target =
+                                            state.pagination!.currentPage + 1;
+                                        controller.load(page: target);
+                                        _syncUrlQuery(
+                                          role: role,
+                                          page: target,
+                                          status: state.statusFilter,
+                                          ownerId: state.ownerIdFilter,
+                                        );
+                                      }
+                                    : null,
+                                child: const Text('Berikutnya'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
+                if (isCompactViewport) const SizedBox(height: 72),
               ],
             ],
           ),
@@ -345,22 +445,26 @@ class _OrderListCard extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    final (bg, fg) = switch (order.status) {
+    final (bg, fg, statusIcon) = switch (order.status) {
       OrderStatus.draft => (
         colorScheme.surfaceContainerHighest,
         colorScheme.onSurfaceVariant,
+        Icons.edit_note_outlined,
       ),
       OrderStatus.confirmed => (
-        colorScheme.primaryContainer,
-        colorScheme.onPrimaryContainer,
+        const Color(0xFFFFF4EC),
+        const Color(0xFFC2410C),
+        Icons.bookmark_added_outlined,
       ),
       OrderStatus.finalized => (
-        colorScheme.tertiaryContainer,
-        colorScheme.onTertiaryContainer,
+        const Color(0xFFCCFBF1),
+        const Color(0xFF0F3D38),
+        Icons.check_circle_outline,
       ),
       OrderStatus.cancelled => (
         colorScheme.errorContainer,
         colorScheme.onErrorContainer,
+        Icons.cancel_outlined,
       ),
     };
 
@@ -374,30 +478,30 @@ class _OrderListCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Expanded(
-                    child: Text(
-                      order.orderNumber,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: colorScheme.primary,
-                      ),
+                  Text(
+                    order.orderNumber,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: colorScheme.primary,
                     ),
                   ),
-                  Chip(
-                    label: Text(order.status.displayLabel),
+                  StatusBadge(
+                    label: order.status.displayLabel,
+                    icon: statusIcon,
                     backgroundColor: bg,
-                    labelStyle: TextStyle(
-                      color: fg,
-                      fontWeight: FontWeight.w600,
-                    ),
+                    foregroundColor: fg,
                   ),
                 ],
               ),
               const SizedBox(height: 6),
               Text(
-                'Customer: ${order.displayCustomerName}'
+                'Pelanggan: ${order.displayCustomerName}'
                 '${order.customerType == OrderCustomerType.master
                     ? ' (Langganan)'
                     : order.customerType == OrderCustomerType.manual

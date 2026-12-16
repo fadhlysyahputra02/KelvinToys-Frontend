@@ -208,13 +208,13 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.ensureVisible(find.text('Customer Langganan'));
-        await tester.tap(find.text('Customer Langganan'));
+        await tester.ensureVisible(find.text('Pelanggan Langganan'));
+        await tester.tap(find.text('Pelanggan Langganan'));
         await tester.pumpAndSettle();
 
         expect(find.text('Bintang Mainan'), findsOneWidget);
-        expect(find.text('ID: #1'), findsOneWidget);
-        expect(find.text('Tambah Customer'), findsNothing);
+        expect(find.text('ID: #1'), findsNothing);
+        expect(find.text('Tambah Pelanggan'), findsNothing);
         expect(find.text('Ubah'), findsNothing);
         expect(find.text('Nonaktifkan'), findsNothing);
 
@@ -273,8 +273,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.ensureVisible(find.text('Customer Langganan'));
-        await tester.tap(find.text('Customer Langganan'));
+        await tester.ensureVisible(find.text('Pelanggan Langganan'));
+        await tester.tap(find.text('Pelanggan Langganan'));
         await tester.pumpAndSettle();
 
         await tester.enterText(find.byType(TextField), 'lama');
@@ -372,23 +372,26 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.ensureVisible(find.text('Customer Langganan'));
-        await tester.tap(find.text('Customer Langganan'));
+        await tester.ensureVisible(find.text('Pelanggan Langganan'));
+        await tester.tap(find.text('Pelanggan Langganan'));
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Tambah Customer'));
+        await tester.tap(find.text('Tambah Pelanggan'));
         await tester.pumpAndSettle();
 
         // Empty validation
-        await tester.tap(find.text('Simpan Customer'));
+        await tester.tap(find.text('Simpan Pelanggan'));
         await tester.pumpAndSettle();
-        expect(find.text('Nama customer wajib diisi.'), findsOneWidget);
+        expect(find.text('Nama pelanggan wajib diisi.'), findsOneWidget);
 
         await tester.enterText(find.byType(TextFormField), 'Bintang Mainan');
-        await tester.tap(find.text('Simpan Customer'));
+        await tester.tap(find.text('Simpan Pelanggan'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Nama Customer Sama/Mirip Ditemukan'), findsOneWidget);
+        expect(
+          find.text('Nama Pelanggan Sama/Mirip Ditemukan'),
+          findsOneWidget,
+        );
         expect(find.text('ID: #1 • Aktif'), findsOneWidget);
 
         await tester.tap(find.text('Tetap Simpan'));
@@ -408,7 +411,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Customer Langganan'), findsOneWidget);
+        expect(find.text('Pelanggan Langganan'), findsOneWidget);
       },
     );
 
@@ -445,18 +448,24 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Customer Langganan'));
+      await tester.tap(find.text('Pelanggan Langganan'));
       await tester.pumpAndSettle();
 
-      // Toggle status requires confirmation
+      // Toggle status requires confirmation via overflow action menu
+      await tester.tap(find.byType(PopupMenuButton<String>).first);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Nonaktifkan'));
       await tester.pumpAndSettle();
-      expect(find.text('Nonaktifkan Customer?'), findsOneWidget);
+      expect(find.text('Nonaktifkan Pelanggan?'), findsOneWidget);
       await tester.tap(find.widgetWithText(FilledButton, 'Nonaktifkan'));
       await tester.pumpAndSettle();
       expect(repo.statusCalls, 1);
 
       // Edit triggers 409 VERSION_CONFLICT
+      if (find.text('Ubah').evaluate().isEmpty) {
+        await tester.tap(find.byType(PopupMenuButton<String>).first);
+        await tester.pumpAndSettle();
+      }
       await tester.tap(find.text('Ubah'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Simpan Perubahan'));
@@ -479,7 +488,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Customer Langganan'));
+      await tester.tap(find.text('Pelanggan Langganan'));
       await tester.pumpAndSettle();
       expect(find.text('Bintang Mainan'), findsOneWidget);
 
