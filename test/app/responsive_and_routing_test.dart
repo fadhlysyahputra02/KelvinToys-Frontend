@@ -62,6 +62,7 @@ class _FakeCustomersRepo implements CustomersRepository {
 
   int? lastPage;
   bool? lastStatus;
+  int fetchCount = 0;
 
   @override
   Future<CustomerPageResult> fetchCustomers({
@@ -72,6 +73,7 @@ class _FakeCustomersRepo implements CustomersRepository {
     String? sortBy,
     String? sortDir,
   }) async {
+    fetchCount++;
     lastPage = page;
     lastStatus = isActive;
     final filtered = items
@@ -1028,6 +1030,76 @@ void main() {
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(exitCalls, 1);
+      },
+    );
+
+    testWidgets(
+      'Refresh icon is replaced by pull-to-refresh and Ringkasan Persediaan colons align on single lines',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(390, 844));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final customersRepo = _FakeCustomersRepo();
+        final invRepo = _FakeInventoryRepo();
+
+        await tester.pumpWidget(
+          _buildTestApp(
+            authRepo: _FakeAuthRepo(_adminUser),
+            customersRepo: customersRepo,
+            inventoryRepo: invRepo,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final router = ProviderScope.containerOf(
+          tester.element(find.byType(KelvinToysApp)),
+        ).read(appRouterProvider);
+
+        // CustomersPage: no Icons.refresh button, pull-to-refresh reloads data
+        router.go(AppRoutes.adminCustomers);
+        await tester.pumpAndSettle();
+        expect(find.byIcon(Icons.refresh), findsNothing);
+        expect(find.byType(RefreshIndicator), findsOneWidget);
+        final initialFetchCount = customersRepo.fetchCount;
+
+        await tester.fling(
+          find.byType(SingleChildScrollView).first,
+          const Offset(0, 320),
+          1000,
+        );
+        await tester.pumpAndSettle();
+        expect(customersRepo.fetchCount, greaterThan(initialFetchCount));
+
+        // UnifiedProductDetailPage: aligned ':' colons & single-line rows + pull-to-refresh
+        router.go('/admin/barang/42');
+        await tester.pumpAndSettle();
+        expect(find.byIcon(Icons.refresh), findsNothing);
+        expect(find.text('Ringkasan Persediaan & Modal'), findsOneWidget);
+
+        final colons = find.text(':').evaluate().toList();
+        expect(colons.length, greaterThanOrEqualTo(7));
+        final firstDx = tester.getTopLeft(find.text(':').first).dx;
+        for (var i = 1; i < colons.length; i++) {
+          expect(
+            tester.getTopLeft(find.text(':').at(i)).dx,
+            moreOrLessEquals(firstDx, epsilon: 0.5),
+          );
+        }
+
+        // Single-line verification: label & value remain single-line height (< 28px)
+        expect(
+          tester.getSize(find.text('Menunggu inspeksi retur')).height,
+          lessThan(28),
+        );
+
+        final detailCountBefore = invRepo.fetchedDetailIds.length;
+        await tester.fling(
+          find.byType(SingleChildScrollView).first,
+          const Offset(0, 320),
+          1000,
+        );
+        await tester.pumpAndSettle();
+        expect(invRepo.fetchedDetailIds.length, greaterThan(detailCountBefore));
       },
     );
   });

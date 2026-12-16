@@ -183,6 +183,7 @@ class _UnifiedProductsPageState extends ConsumerState<UnifiedProductsPage>
       body: SafeArea(
         child: ResponsiveCenterContainer(
           maxWidth: 1160,
+          onRefresh: () => controller.loadProducts(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -203,13 +204,6 @@ class _UnifiedProductsPageState extends ConsumerState<UnifiedProductsPage>
                       icon: const Icon(Icons.swap_vert_circle_outlined),
                     ),
                   ],
-                  IconButton(
-                    tooltip: 'Muat Ulang',
-                    onPressed: state.isLoading
-                        ? null
-                        : () => controller.loadProducts(),
-                    icon: const Icon(Icons.refresh),
-                  ),
                   if (isAdmin && !isCompactViewport)
                     FilledButton.icon(
                       onPressed: () async {
@@ -333,10 +327,9 @@ class _UnifiedProductsPageState extends ConsumerState<UnifiedProductsPage>
                         const SizedBox(height: 6),
                         Text(state.error!.message, textAlign: TextAlign.center),
                         const SizedBox(height: 16),
-                        FilledButton.icon(
+                        FilledButton(
                           onPressed: () => controller.loadProducts(),
-                          icon: const Icon(Icons.refresh),
-                          label: const Text('Coba Lagi'),
+                          child: const Text('Coba Lagi'),
                         ),
                       ],
                     ),

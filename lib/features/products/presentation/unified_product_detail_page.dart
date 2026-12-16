@@ -1341,6 +1341,12 @@ class _UnifiedProductDetailPageState
         body: SafeArea(
           child: ResponsiveCenterContainer(
             maxWidth: 960,
+            onRefresh: () async {
+              if (_isLoading) return;
+              if (await _ensureNoUnsavedDraft()) {
+                await _loadProduct(preserveDraft: false);
+              }
+            },
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -1354,19 +1360,6 @@ class _UnifiedProductDetailPageState
                       navigateBack();
                     }
                   },
-                  actions: [
-                    IconButton(
-                      tooltip: 'Muat Ulang',
-                      onPressed: _isLoading
-                          ? null
-                          : () async {
-                              if (await _ensureNoUnsavedDraft()) {
-                                await _loadProduct(preserveDraft: false);
-                              }
-                            },
-                      icon: const Icon(Icons.refresh),
-                    ),
-                  ],
                 ),
                 if (_isLoading)
                   const Card(
@@ -1557,53 +1550,57 @@ class _UnifiedProductDetailPageState
                     : StatusBadge.inactive(colorScheme),
               ],
             ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 24,
-              runSpacing: 8,
+            const SizedBox(height: 14),
+            Table(
+              columnWidths: const <int, TableColumnWidth>{
+                0: IntrinsicColumnWidth(),
+                1: FixedColumnWidth(16),
+                2: FlexColumnWidth(),
+              },
+              defaultVerticalAlignment: TableCellVerticalAlignment.middle,
               children: [
-                Text(
-                  'Stok layak jual: ${p.sellableStock} pcs',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+                _buildSummaryTableRow(
+                  theme,
+                  colorScheme,
+                  label: 'Stok layak jual',
+                  value: '${p.sellableStock} pcs',
                 ),
-                Text(
-                  'Dibooking: ${p.reservedStock} pcs',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+                _buildSummaryTableRow(
+                  theme,
+                  colorScheme,
+                  label: 'Dibooking',
+                  value: '${p.reservedStock} pcs',
                 ),
-                Text(
-                  'Ditahan sementara: ${p.tempReservedStock} pcs',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+                _buildSummaryTableRow(
+                  theme,
+                  colorScheme,
+                  label: 'Ditahan sementara',
+                  value: '${p.tempReservedStock} pcs',
                 ),
-                Text(
-                  'Tersedia: ${p.effectiveAvailableStock} pcs',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: colorScheme.primary,
-                  ),
+                _buildSummaryTableRow(
+                  theme,
+                  colorScheme,
+                  label: 'Tersedia',
+                  value: '${p.effectiveAvailableStock} pcs',
+                  highlightValue: true,
                 ),
-                Text(
-                  'Stok tidak layak jual: ${p.unsellableStock ?? 0} pcs',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+                _buildSummaryTableRow(
+                  theme,
+                  colorScheme,
+                  label: 'Stok tidak layak jual',
+                  value: '${p.unsellableStock ?? 0} pcs',
                 ),
-                Text(
-                  'Menunggu inspeksi retur: ${p.returnPendingInspectionStock ?? 0} pcs',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+                _buildSummaryTableRow(
+                  theme,
+                  colorScheme,
+                  label: 'Menunggu inspeksi retur',
+                  value: '${p.returnPendingInspectionStock ?? 0} pcs',
                 ),
-                Text(
-                  'Modal terbaru: ${p.formattedLatestCost}',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+                _buildSummaryTableRow(
+                  theme,
+                  colorScheme,
+                  label: 'Modal terbaru',
+                  value: p.formattedLatestCost,
                 ),
               ],
             ),
@@ -1611,6 +1608,52 @@ class _UnifiedProductDetailPageState
           ],
         ),
       ),
+    );
+  }
+
+  TableRow _buildSummaryTableRow(
+    ThemeData theme,
+    ColorScheme colorScheme, {
+    required String label,
+    required String value,
+    bool highlightValue = false,
+  }) {
+    final labelStyle = theme.textTheme.bodyMedium?.copyWith(
+      color: colorScheme.onSurfaceVariant,
+      fontWeight: FontWeight.w500,
+    );
+    final valueStyle = theme.textTheme.bodyMedium?.copyWith(
+      fontWeight: FontWeight.w700,
+      color: highlightValue ? colorScheme.primary : colorScheme.onSurface,
+    );
+    return TableRow(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: labelStyle,
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Center(child: Text(':', maxLines: 1, style: labelStyle)),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Semantics(
+            label: '$label: $value',
+            child: Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: valueStyle,
+            ),
+          ),
+        ),
+      ],
     );
   }
 

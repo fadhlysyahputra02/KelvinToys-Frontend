@@ -188,6 +188,7 @@ class _SalesManagementPageState extends ConsumerState<SalesManagementPage> {
       body: SafeArea(
         child: ResponsiveCenterContainer(
           maxWidth: 1040,
+          onRefresh: () => controller.loadSales(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -196,13 +197,6 @@ class _SalesManagementPageState extends ConsumerState<SalesManagementPage> {
                 onBack: () => context.go(AppRoutes.adminHome),
                 backTooltip: 'Kembali ke Beranda Admin',
                 actions: [
-                  IconButton(
-                    tooltip: 'Muat Ulang',
-                    onPressed: state.isLoading
-                        ? null
-                        : () => controller.loadSales(),
-                    icon: const Icon(Icons.refresh),
-                  ),
                   if (!isCompactViewport)
                     FilledButton.icon(
                       onPressed: state.isSubmitting ? null : _openCreateDialog,
@@ -311,10 +305,9 @@ class _SalesManagementPageState extends ConsumerState<SalesManagementPage> {
                         const SizedBox(height: 6),
                         Text(state.error!.message, textAlign: TextAlign.center),
                         const SizedBox(height: 16),
-                        FilledButton.icon(
+                        FilledButton(
                           onPressed: () => controller.loadSales(),
-                          icon: const Icon(Icons.refresh),
-                          label: const Text('Coba Lagi'),
+                          child: const Text('Coba Lagi'),
                         ),
                       ],
                     ),

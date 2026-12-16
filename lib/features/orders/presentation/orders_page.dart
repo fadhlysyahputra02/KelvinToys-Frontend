@@ -180,6 +180,7 @@ class _OrdersPageState extends ConsumerState<OrdersPage>
       body: SafeArea(
         child: ResponsiveCenterContainer(
           maxWidth: 1120,
+          onRefresh: () => controller.load(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -188,11 +189,6 @@ class _OrdersPageState extends ConsumerState<OrdersPage>
                 onBack: () => context.go(homePath),
                 backTooltip: 'Kembali ke Beranda',
                 actions: [
-                  IconButton(
-                    tooltip: 'Muat Ulang',
-                    onPressed: state.isLoading ? null : () => controller.load(),
-                    icon: const Icon(Icons.refresh),
-                  ),
                   if (!isCompactViewport)
                     FilledButton.icon(
                       onPressed: () => _openCreateOrder(role, controller),

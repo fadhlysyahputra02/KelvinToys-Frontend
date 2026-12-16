@@ -39,6 +39,7 @@ class _StockMovementsPageState extends ConsumerState<StockMovementsPage> {
       body: SafeArea(
         child: ResponsiveCenterContainer(
           maxWidth: 960,
+          onRefresh: () => controller.loadMovements(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -46,15 +47,6 @@ class _StockMovementsPageState extends ConsumerState<StockMovementsPage> {
                 title: 'Riwayat Pergerakan Stok',
                 onBack: () => context.go(AppRoutes.adminProducts),
                 backTooltip: 'Kembali ke Barang & Stok',
-                actions: [
-                  IconButton(
-                    tooltip: 'Muat Ulang',
-                    onPressed: state.isLoading
-                        ? null
-                        : () => controller.loadMovements(),
-                    icon: const Icon(Icons.refresh),
-                  ),
-                ],
               ),
               Card(
                 child: Padding(

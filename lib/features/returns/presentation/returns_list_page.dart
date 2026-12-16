@@ -199,6 +199,7 @@ class _ReturnsListPageState extends ConsumerState<ReturnsListPage> {
       body: SafeArea(
         child: ResponsiveCenterContainer(
           maxWidth: 1080,
+          onRefresh: () => _load(page: _currentPage, keepExisting: true),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -208,15 +209,6 @@ class _ReturnsListPageState extends ConsumerState<ReturnsListPage> {
                     : 'Ringkasan Retur Saya',
                 onBack: () => context.go(AppRoutes.homeFor(role)),
                 backTooltip: 'Kembali ke Beranda',
-                actions: [
-                  IconButton(
-                    onPressed: _isLoading || _isRefreshing
-                        ? null
-                        : () => _load(page: _currentPage, keepExisting: true),
-                    tooltip: 'Muat ulang',
-                    icon: const Icon(Icons.refresh),
-                  ),
-                ],
               ),
               _buildFiltersCard(theme, role),
               if (_isRefreshing) const LinearProgressIndicator(minHeight: 3),
@@ -504,10 +496,9 @@ class _ReturnsListPageState extends ConsumerState<ReturnsListPage> {
             const SizedBox(height: 6),
             Text(_error!.message, textAlign: TextAlign.center),
             const SizedBox(height: 14),
-            FilledButton.icon(
+            FilledButton(
               onPressed: () => _load(page: _currentPage),
-              icon: const Icon(Icons.refresh),
-              label: const Text('Coba Lagi'),
+              child: const Text('Coba Lagi'),
             ),
           ],
         ),

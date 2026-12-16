@@ -74,11 +74,7 @@ class ConnectionPage extends ConsumerWidget {
                             color: Colors.white,
                           ),
                         )
-                      : Icon(
-                          connectionState is ConnectionCheckFailure
-                              ? Icons.refresh
-                              : Icons.wifi_tethering,
-                        ),
+                      : const Icon(Icons.wifi_tethering),
                   label: Text(
                     isLoading
                         ? 'Memeriksa Koneksi...'
@@ -411,11 +407,7 @@ class _FailureContent extends StatelessWidget {
         Text(failure.message, style: theme.textTheme.bodyMedium),
         if (showRetryHint) ...[
           const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: onRetry,
-            icon: const Icon(Icons.refresh, size: 18),
-            label: const Text('Coba Lagi'),
-          ),
+          OutlinedButton(onPressed: onRetry, child: const Text('Coba Lagi')),
         ],
       ],
     );

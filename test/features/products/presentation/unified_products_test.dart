@@ -708,7 +708,10 @@ void main() {
         await tester.pumpAndSettle();
 
         // Saldo stok read-only; no "Ganti total stok"
-        expect(find.text('Stok layak jual: 24 pcs'), findsOneWidget);
+        expect(
+          find.bySemanticsLabel('Stok layak jual: 24 pcs'),
+          findsOneWidget,
+        );
         expect(find.textContaining('Ganti total stok'), findsNothing);
 
         // Edit name creates unsaved draft -> trying to open Tambah Stok warns

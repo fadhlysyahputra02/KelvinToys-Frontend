@@ -388,10 +388,16 @@ class _AppShellState extends ConsumerState<AppShell> {
                       ),
                       const _ShellStatusNoticeBar(),
                       Expanded(
-                        child: MediaQuery.removePadding(
-                          context: context,
-                          removeTop: true,
-                          child: widget.child,
+                        child: Builder(
+                          builder: (bodyContext) {
+                            final media = MediaQuery.of(bodyContext);
+                            return MediaQuery(
+                              data: media
+                                  .removePadding(removeTop: true)
+                                  .removeViewInsets(removeBottom: true),
+                              child: widget.child,
+                            );
+                          },
                         ),
                       ),
                     ],

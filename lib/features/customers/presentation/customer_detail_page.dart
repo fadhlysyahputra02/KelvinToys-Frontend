@@ -142,6 +142,9 @@ class _CustomerDetailPageState extends ConsumerState<CustomerDetailPage> {
       body: SafeArea(
         child: ResponsiveCenterContainer(
           maxWidth: 720,
+          onRefresh: () => ref
+              .read(customerDetailControllerProvider.notifier)
+              .loadDetail(widget.customerId),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -150,15 +153,6 @@ class _CustomerDetailPageState extends ConsumerState<CustomerDetailPage> {
                 onBack: () => context.canPop()
                     ? context.pop()
                     : context.go(AppRoutes.customersFor(role)),
-                actions: [
-                  IconButton(
-                    tooltip: 'Muat Ulang',
-                    onPressed: () => ref
-                        .read(customerDetailControllerProvider.notifier)
-                        .loadDetail(widget.customerId),
-                    icon: const Icon(Icons.refresh),
-                  ),
-                ],
               ),
               switch (detailState) {
                 CustomerDetailLoading() => const Card(
@@ -198,12 +192,11 @@ class _CustomerDetailPageState extends ConsumerState<CustomerDetailPage> {
                         const SizedBox(height: 8),
                         Text(failure.message, textAlign: TextAlign.center),
                         const SizedBox(height: 16),
-                        FilledButton.icon(
+                        FilledButton(
                           onPressed: () => ref
                               .read(customerDetailControllerProvider.notifier)
                               .loadDetail(widget.customerId),
-                          icon: const Icon(Icons.refresh),
-                          label: const Text('Coba Lagi'),
+                          child: const Text('Coba Lagi'),
                         ),
                       ],
                     ),

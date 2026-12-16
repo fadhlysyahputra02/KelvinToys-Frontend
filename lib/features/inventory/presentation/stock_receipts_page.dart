@@ -39,6 +39,7 @@ class _StockReceiptsPageState extends ConsumerState<StockReceiptsPage> {
       body: SafeArea(
         child: ResponsiveCenterContainer(
           maxWidth: 960,
+          onRefresh: () => controller.loadReceipts(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -46,15 +47,6 @@ class _StockReceiptsPageState extends ConsumerState<StockReceiptsPage> {
                 title: 'Dokumen Penerimaan',
                 onBack: () => context.go(AppRoutes.adminProducts),
                 backTooltip: 'Kembali ke Barang & Stok',
-                actions: [
-                  IconButton(
-                    tooltip: 'Muat Ulang',
-                    onPressed: state.isLoading
-                        ? null
-                        : () => controller.loadReceipts(),
-                    icon: const Icon(Icons.refresh),
-                  ),
-                ],
               ),
               Card(
                 child: Padding(

@@ -202,6 +202,7 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
       body: SafeArea(
         child: ResponsiveCenterContainer(
           maxWidth: 1120,
+          onRefresh: () => controller.loadCustomers(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -213,13 +214,6 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
                 onBack: () => context.go(AppRoutes.homeFor(role)),
                 backTooltip: 'Kembali ke Beranda',
                 actions: [
-                  IconButton(
-                    tooltip: 'Muat Ulang',
-                    onPressed: state.isLoading
-                        ? null
-                        : () => controller.loadCustomers(),
-                    icon: const Icon(Icons.refresh),
-                  ),
                   if (isAdmin && !isCompactViewport)
                     FilledButton.icon(
                       onPressed: state.isSubmitting
@@ -360,10 +354,9 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
                         const SizedBox(height: 6),
                         Text(state.error!.message, textAlign: TextAlign.center),
                         const SizedBox(height: 16),
-                        FilledButton.icon(
+                        FilledButton(
                           onPressed: () => controller.loadCustomers(),
-                          icon: const Icon(Icons.refresh),
-                          label: const Text('Coba Lagi'),
+                          child: const Text('Coba Lagi'),
                         ),
                       ],
                     ),

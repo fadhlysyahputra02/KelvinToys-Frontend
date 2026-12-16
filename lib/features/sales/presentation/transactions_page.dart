@@ -112,6 +112,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       body: SafeArea(
         child: ResponsiveCenterContainer(
           maxWidth: 1080,
+          onRefresh: () => _load(page: _page),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -119,13 +120,6 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                 title: isAdmin ? 'Semua Penjualan' : 'Penjualan Saya',
                 onBack: () => context.go(homePath),
                 backTooltip: 'Kembali ke Beranda',
-                actions: [
-                  IconButton(
-                    tooltip: 'Muat Ulang',
-                    onPressed: _isLoading ? null : () => _load(page: _page),
-                    icon: const Icon(Icons.refresh),
-                  ),
-                ],
               ),
               Card(
                 child: Padding(

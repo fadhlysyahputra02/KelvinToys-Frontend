@@ -663,6 +663,7 @@ class _ReturnDetailPageState extends ConsumerState<ReturnDetailPage> {
       body: SafeArea(
         child: ResponsiveCenterContainer(
           maxWidth: 960,
+          onRefresh: () => _loadDetail(preserveInputs: true),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -680,13 +681,6 @@ class _ReturnDetailPageState extends ConsumerState<ReturnDetailPage> {
                       icon: const Icon(Icons.picture_as_pdf_outlined),
                       label: const Text('Bukti Retur'),
                     ),
-                  IconButton(
-                    onPressed: _isLoading
-                        ? null
-                        : () => _loadDetail(preserveInputs: true),
-                    tooltip: 'Muat ulang',
-                    icon: const Icon(Icons.refresh),
-                  ),
                 ],
               ),
               if (_isLoading)
@@ -708,10 +702,9 @@ class _ReturnDetailPageState extends ConsumerState<ReturnDetailPage> {
                         const SizedBox(height: 12),
                         Text(_loadError!.message, textAlign: TextAlign.center),
                         const SizedBox(height: 16),
-                        FilledButton.icon(
+                        FilledButton(
                           onPressed: _loadDetail,
-                          icon: const Icon(Icons.refresh),
-                          label: const Text('Coba Lagi'),
+                          child: const Text('Coba Lagi'),
                         ),
                       ],
                     ),
@@ -939,10 +932,9 @@ class _ReturnDetailPageState extends ConsumerState<ReturnDetailPage> {
                 const SizedBox(height: 10),
                 _ErrorDetailsBanner(failure: _refundError!),
                 if (_refundAmbiguousTimeout)
-                  TextButton.icon(
+                  TextButton(
                     onPressed: () => _loadDetail(preserveInputs: true),
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('Periksa Status Pengembalian Uang'),
+                    child: const Text('Periksa Status Pengembalian Uang'),
                   ),
               ],
               const SizedBox(height: 14),
@@ -1107,10 +1099,9 @@ class _ReturnDetailPageState extends ConsumerState<ReturnDetailPage> {
                 const SizedBox(height: 10),
                 _ErrorDetailsBanner(failure: _inspectError!),
                 if (_inspectAmbiguousTimeout)
-                  TextButton.icon(
+                  TextButton(
                     onPressed: () => _loadDetail(preserveInputs: true),
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('Periksa Status Pemeriksaan'),
+                    child: const Text('Periksa Status Pemeriksaan'),
                   ),
               ],
               const SizedBox(height: 12),

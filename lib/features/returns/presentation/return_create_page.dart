@@ -517,10 +517,9 @@ class _ReturnCreatePageState extends ConsumerState<ReturnCreatePage> {
                         const SizedBox(height: 12),
                         Text(_loadError!.message, textAlign: TextAlign.center),
                         const SizedBox(height: 16),
-                        FilledButton.icon(
+                        FilledButton(
                           onPressed: _loadReturnable,
-                          icon: const Icon(Icons.refresh),
-                          label: const Text('Coba Lagi'),
+                          child: const Text('Coba Lagi'),
                         ),
                       ],
                     ),

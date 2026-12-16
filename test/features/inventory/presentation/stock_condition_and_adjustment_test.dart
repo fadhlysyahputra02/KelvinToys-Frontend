@@ -636,8 +636,14 @@ void main() {
         await tester.tap(find.text('Mainan Kondisi'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Stok layak jual: 30 pcs'), findsOneWidget);
-        expect(find.text('Stok tidak layak jual: 5 pcs'), findsOneWidget);
+        expect(
+          find.bySemanticsLabel('Stok layak jual: 30 pcs'),
+          findsOneWidget,
+        );
+        expect(
+          find.bySemanticsLabel('Stok tidak layak jual: 5 pcs'),
+          findsOneWidget,
+        );
 
         await tester.ensureVisible(
           find.text('Kondisi Barang & Penyesuaian Stok'),
@@ -703,9 +709,18 @@ void main() {
           repo.conditionIdempotencyKeys[0],
           repo.conditionIdempotencyKeys[1],
         );
-        expect(find.text('Stok layak jual: 18 pcs'), findsOneWidget);
-        expect(find.text('Stok tidak layak jual: 17 pcs'), findsOneWidget);
-        expect(find.text('Modal terbaru: Rp 10.000'), findsOneWidget);
+        expect(
+          find.bySemanticsLabel('Stok layak jual: 18 pcs'),
+          findsOneWidget,
+        );
+        expect(
+          find.bySemanticsLabel('Stok tidak layak jual: 17 pcs'),
+          findsOneWidget,
+        );
+        expect(
+          find.bySemanticsLabel('Modal terbaru: Rp 10.000'),
+          findsOneWidget,
+        );
 
         // Open Kondisi & Koreksi tab -> shows grouped transfer operation
         await tester.ensureVisible(find.text('Kondisi & Koreksi'));

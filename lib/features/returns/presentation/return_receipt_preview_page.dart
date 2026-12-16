@@ -288,6 +288,7 @@ class _ReturnReceiptPreviewPageState
                   : _loadError != null
                   ? ResponsiveCenterContainer(
                       maxWidth: 600,
+                      onRefresh: _loadReceipt,
                       child: Card(
                         child: Padding(
                           padding: const EdgeInsets.all(24),
@@ -304,10 +305,9 @@ class _ReturnReceiptPreviewPageState
                                 textAlign: TextAlign.center,
                               ),
                               const SizedBox(height: 16),
-                              FilledButton.icon(
+                              FilledButton(
                                 onPressed: _loadReceipt,
-                                icon: const Icon(Icons.refresh),
-                                label: const Text('Coba Lagi'),
+                                child: const Text('Coba Lagi'),
                               ),
                             ],
                           ),

@@ -301,6 +301,7 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
       body: SafeArea(
         child: ResponsiveCenterContainer(
           maxWidth: 960,
+          onRefresh: () => _isActing ? Future<void>.value() : _loadInvoice(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -309,13 +310,6 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
                 onBack: () => context.canPop()
                     ? context.pop()
                     : context.go(AppRoutes.adminSaleDetail(widget.saleId)),
-                actions: [
-                  IconButton(
-                    tooltip: 'Muat Ulang',
-                    onPressed: (_isLoading || _isActing) ? null : _loadInvoice,
-                    icon: const Icon(Icons.refresh),
-                  ),
-                ],
               ),
               if (_isLoading)
                 const Card(

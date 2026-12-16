@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +14,7 @@ import '../../../core/network/api_failure.dart';
 import '../../../core/network/connection_status.dart';
 import '../../../core/realtime/reverb_client.dart';
 import '../../../core/recovery/recovery_repository.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/decimal_price.dart';
 import '../../../core/utils/idempotency_key.dart';
 import '../../../core/widgets/app_snackbar.dart';
@@ -2052,206 +2054,447 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
                 child: Text('Belum ada barang dipilih.'),
               )
             else
-              ...List.generate(_lines.length, (index) {
-                final line = _lines[index];
-                final otherHoldAndBooking =
-                    (line.sellableStock != null &&
-                        line.maxAvailablePieces != null)
-                    ? (line.sellableStock! - line.maxAvailablePieces!).clamp(
-                        0,
-                        100000000,
-                      )
-                    : (line.reservedStock ?? 0) +
-                          ((line.tempReservedStock ?? 0) - line.heldPieces)
-                              .clamp(0, 100000000);
-                final additionalAvail = line.maxAvailablePieces != null
-                    ? (line.maxAvailablePieces! - line.heldPieces).clamp(
-                        0,
-                        100000000,
-                      )
-                    : line.availableStock;
+              ...List.generate(
+                _lines.length,
+                (index) => _buildOrderLineCard(theme, colorScheme, index),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 
-                return Card.outlined(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
+  Widget _buildOrderLineCard(
+    ThemeData theme,
+    ColorScheme colorScheme,
+    int index,
+  ) {
+    final line = _lines[index];
+    final otherHoldAndBooking =
+        (line.sellableStock != null && line.maxAvailablePieces != null)
+        ? (line.sellableStock! - line.maxAvailablePieces!).clamp(0, 100000000)
+        : (line.reservedStock ?? 0) +
+              ((line.tempReservedStock ?? 0) - line.heldPieces).clamp(
+                0,
+                100000000,
+              );
+    final additionalAvail = line.maxAvailablePieces != null
+        ? (line.maxAvailablePieces! - line.heldPieces).clamp(0, 100000000)
+        : line.availableStock;
+
+    final hasHoldIssue =
+        _isLiveHoldEnabled &&
+        (line.holdStatus == LineHoldStatus.rejected ||
+            line.holdStatus == LineHoldStatus.expired ||
+            line.holdError != null);
+
+    final Color cardBg;
+    final Color borderColor;
+    final Color accentColor;
+    final Color badgeBg;
+    final Color badgeFg;
+    final Color badgeBorder;
+    final IconData badgeIcon;
+
+    if (hasHoldIssue) {
+      cardBg = const Color(0xFFFFF5F5);
+      borderColor = const Color(0xFFFECACA);
+      accentColor = colorScheme.error;
+      badgeBg = colorScheme.errorContainer;
+      badgeFg = colorScheme.onErrorContainer;
+      badgeBorder = colorScheme.error.withValues(alpha: 0.25);
+      badgeIcon = Icons.warning_amber_rounded;
+    } else if (_isLiveHoldEnabled && line.holdStatus == LineHoldStatus.active) {
+      cardBg = const Color(0xFFFFF8F2);
+      borderColor = AppTheme.orangeBorderTint;
+      accentColor = AppTheme.primaryOrange;
+      badgeBg = const Color(0xFFCCFBF1);
+      badgeFg = const Color(0xFF0F3D38);
+      badgeBorder = const Color(0xFF99F6E4);
+      badgeIcon = Icons.check_circle_outline_rounded;
+    } else if (_isLiveHoldEnabled &&
+        line.holdStatus == LineHoldStatus.requesting) {
+      cardBg = const Color(0xFFFFF8F2);
+      borderColor = AppTheme.orangeBorderTint;
+      accentColor = AppTheme.accentOrange;
+      badgeBg = AppTheme.orangeSoftPill;
+      badgeFg = AppTheme.deepOrange;
+      badgeBorder = AppTheme.orangeBorderTint;
+      badgeIcon = Icons.sync_rounded;
+    } else if (_isLiveHoldEnabled &&
+        line.holdStatus == LineHoldStatus.disconnected) {
+      cardBg = AppTheme.subtleSurface;
+      borderColor = const Color(0xFFFDE68A);
+      accentColor = const Color(0xFFD97706);
+      badgeBg = const Color(0xFFFEF3C7);
+      badgeFg = const Color(0xFF92400E);
+      badgeBorder = const Color(0xFFFDE68A);
+      badgeIcon = Icons.cloud_off_outlined;
+    } else if (_isLiveHoldEnabled) {
+      cardBg = AppTheme.subtleSurface;
+      borderColor = AppTheme.orangeBorderTint;
+      accentColor = AppTheme.mutedText;
+      badgeBg = colorScheme.surfaceContainerHighest;
+      badgeFg = AppTheme.mutedText;
+      badgeBorder = colorScheme.outlineVariant;
+      badgeIcon = Icons.hourglass_empty_rounded;
+    } else {
+      cardBg = const Color(0xFFFFF8F2);
+      borderColor = AppTheme.orangeBorderTint;
+      accentColor = AppTheme.primaryOrange;
+      badgeBg = const Color(0xFFCCFBF1);
+      badgeFg = const Color(0xFF0F3D38);
+      badgeBorder = const Color(0xFF99F6E4);
+      badgeIcon = Icons.check_circle_outline_rounded;
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: borderColor, width: 1.2),
+      ),
+      child: Stack(
+        children: [
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: 4.5,
+            child: ColoredBox(color: accentColor),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 11, 12, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          '${line.itemCode} — ${line.productName}',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.inkText,
+                            height: 1.25,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    if (_isLiveHoldEnabled)
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: badgeBg,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: badgeBorder),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(badgeIcon, size: 13.5, color: badgeFg),
+                              const SizedBox(width: 5),
+                              Flexible(
+                                child: Text(
+                                  line.holdStatus.displayLabel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: badgeFg,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    const SizedBox(width: 4),
+                    IconButton(
+                      tooltip: 'Hapus Baris',
+                      visualDensity: VisualDensity.compact,
+                      color: colorScheme.error,
+                      onPressed: _isSubmitting
+                          ? null
+                          : () {
+                              final removed = _lines.removeAt(index);
+                              _debounceTimers[removed.productId]?.cancel();
+                              _debounceTimers.remove(removed.productId);
+                              _dirtyHoldProductIds.remove(removed.productId);
+                              if (_isLiveHoldEnabled &&
+                                  _orderId != null &&
+                                  (removed.heldPieces > 0 ||
+                                      removed.acceptedQuantity != null)) {
+                                _pendingRemovals[removed.productId] =
+                                    removed.inputUnit;
+                                _processHoldQueue();
+                              }
+                              setState(() => _hasUnsavedChanges = true);
+                              _draftCoordinator.scheduleAutosave();
+                            },
+                      icon: const Icon(Icons.delete_outline_rounded, size: 20),
+                    ),
+                  ],
+                ),
+                if (line.sellableStock != null) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      _OrderLineStockChip(
+                        text: 'Stok layak jual: ${line.sellableStock} pcs',
+                        borderColor: borderColor,
+                      ),
+                      _OrderLineStockChip(
+                        text: 'Hold draft ini: ${line.heldPieces} pcs',
+                        borderColor: borderColor,
+                      ),
+                      _OrderLineStockChip(
+                        text: 'Hold/booking lain: $otherHoldAndBooking pcs',
+                        borderColor: borderColor,
+                      ),
+                      if (additionalAvail != null)
+                        _OrderLineStockChip(
+                          text: 'Tersedia untuk tambahan: $additionalAvail pcs',
+                          borderColor: borderColor,
+                          highlight: additionalAvail > 0,
+                        ),
+                    ],
+                  ),
+                ],
+                if (line.holdError != null) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colorScheme.errorContainer.withValues(alpha: 0.75),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: colorScheme.error.withValues(alpha: 0.3),
+                      ),
+                    ),
+                    child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                '${line.itemCode} — ${line.productName}',
-                                style: theme.textTheme.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                            if (_isLiveHoldEnabled)
-                              Padding(
-                                padding: const EdgeInsets.only(right: 8),
-                                child: Chip(
-                                  label: Text(line.holdStatus.displayLabel),
-                                ),
-                              ),
-                            IconButton(
-                              tooltip: 'Hapus Baris',
-                              onPressed: _isSubmitting
-                                  ? null
-                                  : () {
-                                      final removed = _lines.removeAt(index);
-                                      _debounceTimers[removed.productId]
-                                          ?.cancel();
-                                      _debounceTimers.remove(removed.productId);
-                                      _dirtyHoldProductIds.remove(
-                                        removed.productId,
-                                      );
-                                      if (_isLiveHoldEnabled &&
-                                          _orderId != null &&
-                                          (removed.heldPieces > 0 ||
-                                              removed.acceptedQuantity !=
-                                                  null)) {
-                                        _pendingRemovals[removed.productId] =
-                                            removed.inputUnit;
-                                        _processHoldQueue();
-                                      }
-                                      setState(() => _hasUnsavedChanges = true);
-                                      _draftCoordinator.scheduleAutosave();
-                                    },
-                              icon: const Icon(Icons.delete_outline),
-                            ),
-                          ],
-                        ),
-                        if (line.sellableStock != null)
-                          Text(
-                            'Stok layak jual: ${line.sellableStock} pcs • '
-                            'Hold draft ini: ${line.heldPieces} pcs • '
-                            'Hold/booking lain: $otherHoldAndBooking pcs'
-                            '${additionalAvail != null ? ' • Tersedia untuk tambahan: $additionalAvail pcs' : ''}',
-                            style: theme.textTheme.bodySmall,
+                        Padding(
+                          padding: const EdgeInsets.only(top: 1),
+                          child: Icon(
+                            Icons.info_outline_rounded,
+                            size: 15,
+                            color: colorScheme.onErrorContainer,
                           ),
-                        if (line.holdError != null) ...[
-                          const SizedBox(height: 4),
-                          Text(
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
                             line.holdError!,
                             style: theme.textTheme.bodySmall?.copyWith(
-                              color: colorScheme.error,
+                              color: colorScheme.onErrorContainer,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
-                        ],
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 12,
-                          runSpacing: 8,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            SizedBox(
-                              width: 120,
-                              child: DropdownButtonFormField<StockInputUnit>(
-                                initialValue: line.inputUnit,
-                                isExpanded: true,
-                                decoration: const InputDecoration(
-                                  labelText: 'Satuan',
-                                  border: OutlineInputBorder(),
-                                  isDense: true,
-                                ),
-                                items: StockInputUnit.values
-                                    .map(
-                                      (u) => DropdownMenuItem(
-                                        value: u,
-                                        child: Text(u.displayLabel),
-                                      ),
-                                    )
-                                    .toList(),
-                                onChanged: _isSubmitting
-                                    ? null
-                                    : (v) {
-                                        if (v != null && v != line.inputUnit) {
-                                          final isOffline = ref
-                                              .read(connectionStatusProvider)
-                                              .isApiOffline;
-                                          setState(() {
-                                            line.inputUnit = v;
-                                            _hasUnsavedChanges = true;
-                                            if (_isLiveHoldEnabled) {
-                                              if (isOffline) {
-                                                line.holdStatus =
-                                                    LineHoldStatus.idle;
-                                                line.heldPieces = 0;
-                                              } else {
-                                                line.holdStatus =
-                                                    LineHoldStatus.requesting;
-                                              }
-                                            }
-                                          });
-                                          _scheduleHoldSync(line.productId);
-                                        }
-                                      },
-                              ),
-                            ),
-                            SizedBox(
-                              width: 110,
-                              child: TextFormField(
-                                initialValue: '${line.inputQuantity}',
-                                enabled: !_isSubmitting,
-                                keyboardType: TextInputType.number,
-                                decoration: const InputDecoration(
-                                  labelText: 'Qty',
-                                  border: OutlineInputBorder(),
-                                  isDense: true,
-                                ),
-                                onChanged: (v) {
-                                  final parsed = int.tryParse(v.trim());
-                                  if (parsed != null && parsed >= 1) {
-                                    final isOffline = ref
-                                        .read(connectionStatusProvider)
-                                        .isApiOffline;
-                                    setState(() {
-                                      line.inputQuantity = parsed;
-                                      _hasUnsavedChanges = true;
-                                      if (_isLiveHoldEnabled) {
-                                        if (isOffline) {
-                                          line.holdStatus = LineHoldStatus.idle;
-                                          line.heldPieces = 0;
-                                        } else {
-                                          line.holdStatus =
-                                              LineHoldStatus.requesting;
-                                        }
-                                      }
-                                    });
-                                    _scheduleHoldSync(line.productId);
-                                  }
-                                },
-                                validator: (v) {
-                                  final parsed = int.tryParse(v?.trim() ?? '');
-                                  if (parsed == null || parsed < 1) {
-                                    return 'Min 1';
-                                  }
-                                  return null;
-                                },
-                              ),
-                            ),
-                            Text(
-                              'Isi dus: ${line.effectivePiecesPerBox} pcs/dus • '
-                              'Total: ${line.totalPieces} pcs',
-                            ),
-                            Text(
-                              'Harga: ${DecimalPrice.formatIdr(line.effectiveUnitPrice)} • '
-                              'Subtotal: ${DecimalPrice.formatIdr(line.subtotal)}',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
                         ),
                       ],
                     ),
                   ),
-                );
-              }),
-          ],
+                ],
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: 120,
+                      child: DropdownButtonFormField<StockInputUnit>(
+                        initialValue: line.inputUnit,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Satuan',
+                          fillColor: Colors.white,
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        items: StockInputUnit.values
+                            .map(
+                              (u) => DropdownMenuItem(
+                                value: u,
+                                child: Text(u.displayLabel),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: _isSubmitting
+                            ? null
+                            : (v) {
+                                if (v != null && v != line.inputUnit) {
+                                  final isOffline = ref
+                                      .read(connectionStatusProvider)
+                                      .isApiOffline;
+                                  setState(() {
+                                    line.inputUnit = v;
+                                    _hasUnsavedChanges = true;
+                                    if (_isLiveHoldEnabled) {
+                                      if (isOffline) {
+                                        line.holdStatus = LineHoldStatus.idle;
+                                        line.heldPieces = 0;
+                                      } else {
+                                        line.holdStatus =
+                                            LineHoldStatus.requesting;
+                                      }
+                                    }
+                                  });
+                                  _scheduleHoldSync(line.productId);
+                                }
+                              },
+                      ),
+                    ),
+                    SizedBox(
+                      width: 104,
+                      child: TextFormField(
+                        initialValue: '${line.inputQuantity}',
+                        enabled: !_isSubmitting,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Qty',
+                          fillColor: Colors.white,
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        onChanged: (v) {
+                          final parsed = int.tryParse(v.trim());
+                          if (parsed != null && parsed >= 1) {
+                            final isOffline = ref
+                                .read(connectionStatusProvider)
+                                .isApiOffline;
+                            setState(() {
+                              line.inputQuantity = parsed;
+                              _hasUnsavedChanges = true;
+                              if (_isLiveHoldEnabled) {
+                                if (isOffline) {
+                                  line.holdStatus = LineHoldStatus.idle;
+                                  line.heldPieces = 0;
+                                } else {
+                                  line.holdStatus = LineHoldStatus.requesting;
+                                }
+                              }
+                            });
+                            _scheduleHoldSync(line.productId);
+                          }
+                        },
+                        validator: (v) {
+                          final parsed = int.tryParse(v?.trim() ?? '');
+                          if (parsed == null || parsed < 1) {
+                            return 'Min 1';
+                          }
+                          return null;
+                        },
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.9),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: borderColor.withValues(alpha: 0.75),
+                        ),
+                      ),
+                      child: Text(
+                        'Isi dus: ${line.effectivePiecesPerBox} pcs/dus • '
+                        'Total: ${line.totalPieces} pcs',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: AppTheme.inkText,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _PriceTagPill(
+                        label: 'Harga (${line.inputUnit.displayLabel})',
+                        price: DecimalPrice.formatIdr(line.effectiveUnitPrice),
+                        backgroundColor: AppTheme.orangeSoftPill,
+                        borderColor: AppTheme.orangeBorderTint,
+                        labelColor: AppTheme.deepOrange,
+                        priceColor: AppTheme.deepOrange,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _PriceTagPill(
+                        label: 'Subtotal',
+                        price: DecimalPrice.formatIdr(line.subtotal),
+                        backgroundColor: const Color(0xFFE0F2FE),
+                        borderColor: const Color(0xFFBAE6FD),
+                        labelColor: const Color(0xFF0369A1),
+                        priceColor: const Color(0xFF0C4A6E),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OrderLineStockChip extends StatelessWidget {
+  const _OrderLineStockChip({
+    required this.text,
+    required this.borderColor,
+    this.highlight = false,
+  });
+
+  final String text;
+  final Color borderColor;
+  final bool highlight;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: highlight
+            ? const Color(0xFFCCFBF1).withValues(alpha: 0.7)
+            : Colors.white.withValues(alpha: 0.9),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: highlight
+              ? const Color(0xFF99F6E4)
+              : borderColor.withValues(alpha: 0.7),
+        ),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 11.5,
+          fontWeight: highlight ? FontWeight.w700 : FontWeight.w500,
+          color: highlight ? const Color(0xFF0F3D38) : AppTheme.inkText,
         ),
       ),
     );
@@ -2467,22 +2710,70 @@ class _ProductLookupDialogState extends State<_ProductLookupDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final media = MediaQuery.of(context);
+    final availableHeight = media.size.height - media.viewInsets.bottom - 180;
+    final dialogHeight = math.max(240.0, math.min(480.0, availableHeight));
+
     return AlertDialog(
-      title: const Text('Tambah Barang ke Pesanan'),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 20),
+      titlePadding: const EdgeInsets.fromLTRB(18, 16, 18, 12),
+      contentPadding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+      title: Row(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              gradient: AppTheme.brandGradient,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(
+              Icons.inventory_2_rounded,
+              size: 19,
+              color: Colors.white,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Tambah Barang ke Pesanan',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.2,
+              ),
+            ),
+          ),
+        ],
+      ),
       content: SizedBox(
-        width: 520,
-        height: 420,
+        width: 540,
+        height: dialogHeight,
         child: Column(
           children: [
             TextField(
               controller: _searchController,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Cari kode atau nama barang',
-                prefixIcon: Icon(Icons.search),
-                border: OutlineInputBorder(),
+                prefixIcon: const Icon(Icons.search_rounded),
+                suffixIcon: _searchController.text.isNotEmpty
+                    ? IconButton(
+                        tooltip: 'Hapus pencarian',
+                        onPressed: () {
+                          _searchController.clear();
+                          setState(() {});
+                          _load(page: 1);
+                        },
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                      )
+                    : null,
                 isDense: true,
               ),
               onChanged: (_) {
+                setState(() {});
                 _debounce?.cancel();
                 _debounce = Timer(
                   const Duration(milliseconds: 350),
@@ -2490,34 +2781,34 @@ class _ProductLookupDialogState extends State<_ProductLookupDialog> {
                 );
               },
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
             Expanded(
               child: _loading
                   ? const Center(child: CircularProgressIndicator())
                   : _error != null
-                  ? Center(child: Text(_error!))
+                  ? Center(
+                      child: Text(
+                        _error!,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: colorScheme.error),
+                      ),
+                    )
                   : _items.isEmpty
                   ? const Center(
                       child: Text('Tidak ada barang aktif ditemukan.'),
                     )
-                  : ListView.builder(
+                  : ListView.separated(
+                      padding: const EdgeInsets.only(bottom: 6),
                       itemCount: _items.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
                       itemBuilder: (context, i) {
                         final p = _items[i];
                         final alreadyAdded = widget.existingProductIds.contains(
                           p.id,
                         );
-                        return ListTile(
-                          enabled: !alreadyAdded,
-                          title: Text('${p.itemCode} — ${p.name}'),
-                          subtitle: Text(
-                            'Layak jual: ${p.sellableStock} • '
-                            'Dibooking: ${p.reservedStock} • '
-                            'Ditahan: ${p.tempReservedStock} • '
-                            'Tersedia: ${p.effectiveAvailableStock} pcs\n'
-                            'Pcs: ${p.formattedPricePiece} | Dus (${p.piecesPerBox}): ${p.formattedPriceBox}'
-                            '${alreadyAdded ? ' (Sudah ada di pesanan)' : ''}',
-                          ),
+                        return _ProductLookupCard(
+                          product: p,
+                          alreadyAdded: alreadyAdded,
                           onTap: alreadyAdded
                               ? null
                               : () => Navigator.of(context).pop(p),
@@ -2525,10 +2816,28 @@ class _ProductLookupDialogState extends State<_ProductLookupDialog> {
                       },
                     ),
             ),
+            const SizedBox(height: 6),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text('Hal $_page / $_lastPage'),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppTheme.subtleSurface,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: AppTheme.subtleBorder),
+                  ),
+                  child: Text(
+                    'Hal $_page / $_lastPage',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.mutedText,
+                    ),
+                  ),
+                ),
                 Row(
                   children: [
                     TextButton(
@@ -2556,6 +2865,323 @@ class _ProductLookupDialogState extends State<_ProductLookupDialog> {
           child: const Text('Tutup'),
         ),
       ],
+    );
+  }
+}
+
+class _ProductLookupCard extends StatelessWidget {
+  const _ProductLookupCard({
+    required this.product,
+    required this.alreadyAdded,
+    required this.onTap,
+  });
+
+  final InventoryProduct product;
+  final bool alreadyAdded;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final available = product.effectiveAvailableStock;
+    final isOutOfStock = available <= 0;
+
+    final Color cardBg;
+    final Color borderColor;
+    final Color accentColor;
+    final Color badgeBg;
+    final Color badgeFg;
+    final Color badgeBorder;
+    final IconData badgeIcon;
+    final String badgeText;
+
+    if (alreadyAdded) {
+      cardBg = colorScheme.surfaceContainer;
+      borderColor = colorScheme.outlineVariant;
+      accentColor = colorScheme.outline;
+      badgeBg = colorScheme.surfaceContainerHighest;
+      badgeFg = colorScheme.onSurfaceVariant;
+      badgeBorder = colorScheme.outlineVariant;
+      badgeIcon = Icons.playlist_add_check_rounded;
+      badgeText = 'Sudah di pesanan';
+    } else if (isOutOfStock) {
+      cardBg = const Color(0xFFFFF5F5);
+      borderColor = const Color(0xFFFECACA);
+      accentColor = colorScheme.error;
+      badgeBg = colorScheme.errorContainer;
+      badgeFg = colorScheme.onErrorContainer;
+      badgeBorder = colorScheme.error.withValues(alpha: 0.25);
+      badgeIcon = Icons.warning_amber_rounded;
+      badgeText = 'Tersedia: 0 pcs';
+    } else {
+      cardBg = const Color(0xFFFFF8F2);
+      borderColor = AppTheme.orangeBorderTint;
+      accentColor = AppTheme.primaryOrange;
+      badgeBg = const Color(0xFFCCFBF1);
+      badgeFg = const Color(0xFF0F3D38);
+      badgeBorder = const Color(0xFF99F6E4);
+      badgeIcon = Icons.check_circle_outline_rounded;
+      badgeText = 'Tersedia: $available pcs';
+    }
+
+    return Material(
+      color: cardBg,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: borderColor, width: 1.2),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(width: 4.5, color: accentColor),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${product.itemCode} — ${product.name}',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: alreadyAdded
+                                    ? colorScheme.onSurfaceVariant
+                                    : AppTheme.inkText,
+                                height: 1.25,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: badgeBg,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(color: badgeBorder),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(badgeIcon, size: 13, color: badgeFg),
+                                const SizedBox(width: 4),
+                                Text(
+                                  badgeText,
+                                  style: TextStyle(
+                                    color: badgeFg,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 9),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.88),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: borderColor.withValues(alpha: 0.7),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            _StockMetricCell(
+                              label: 'Layak jual',
+                              value: '${product.sellableStock}',
+                              muted: alreadyAdded,
+                            ),
+                            _metricDivider(borderColor),
+                            _StockMetricCell(
+                              label: 'Dibooking',
+                              value: '${product.reservedStock}',
+                              muted: alreadyAdded,
+                            ),
+                            _metricDivider(borderColor),
+                            _StockMetricCell(
+                              label: 'Ditahan',
+                              value: '${product.tempReservedStock}',
+                              muted: alreadyAdded,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _PriceTagPill(
+                              label: 'Harga Pcs',
+                              price: product.formattedPricePiece,
+                              backgroundColor: alreadyAdded
+                                  ? colorScheme.surfaceContainerHighest
+                                  : AppTheme.orangeSoftPill,
+                              borderColor: alreadyAdded
+                                  ? colorScheme.outlineVariant
+                                  : AppTheme.orangeBorderTint,
+                              labelColor: alreadyAdded
+                                  ? colorScheme.onSurfaceVariant
+                                  : AppTheme.deepOrange,
+                              priceColor: alreadyAdded
+                                  ? colorScheme.onSurfaceVariant
+                                  : AppTheme.deepOrange,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _PriceTagPill(
+                              label: 'Dus (${product.piecesPerBox} pcs)',
+                              price: product.formattedPriceBox,
+                              backgroundColor: alreadyAdded
+                                  ? colorScheme.surfaceContainerHighest
+                                  : const Color(0xFFE0F2FE),
+                              borderColor: alreadyAdded
+                                  ? colorScheme.outlineVariant
+                                  : const Color(0xFFBAE6FD),
+                              labelColor: alreadyAdded
+                                  ? colorScheme.onSurfaceVariant
+                                  : const Color(0xFF0369A1),
+                              priceColor: alreadyAdded
+                                  ? colorScheme.onSurfaceVariant
+                                  : const Color(0xFF0C4A6E),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _metricDivider(Color color) {
+    return Container(
+      width: 1,
+      height: 24,
+      color: color.withValues(alpha: 0.7),
+    );
+  }
+}
+
+class _StockMetricCell extends StatelessWidget {
+  const _StockMetricCell({
+    required this.label,
+    required this.value,
+    required this.muted,
+  });
+
+  final String label;
+  final String value;
+  final bool muted;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Expanded(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: AppTheme.mutedText,
+              fontSize: 10.5,
+            ),
+          ),
+          const SizedBox(height: 1),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: muted ? AppTheme.mutedText : AppTheme.inkText,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PriceTagPill extends StatelessWidget {
+  const _PriceTagPill({
+    required this.label,
+    required this.price,
+    required this.backgroundColor,
+    required this.borderColor,
+    required this.labelColor,
+    required this.priceColor,
+  });
+
+  final String label;
+  final String price;
+  final Color backgroundColor;
+  final Color borderColor;
+  final Color labelColor;
+  final Color priceColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: labelColor,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 1),
+          Text(
+            price,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: priceColor,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

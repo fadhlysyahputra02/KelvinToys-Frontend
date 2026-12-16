@@ -297,6 +297,7 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage>
       body: SafeArea(
         child: ResponsiveCenterContainer(
           maxWidth: 960,
+          onRefresh: _loadOrder,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -305,13 +306,6 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage>
                 onBack: () => context.canPop()
                     ? context.pop(_didMutate)
                     : context.go(AppRoutes.ordersFor(role)),
-                actions: [
-                  IconButton(
-                    tooltip: 'Muat Ulang',
-                    onPressed: _isLoading ? null : _loadOrder,
-                    icon: const Icon(Icons.refresh),
-                  ),
-                ],
               ),
               if (_isLoading)
                 const Card(

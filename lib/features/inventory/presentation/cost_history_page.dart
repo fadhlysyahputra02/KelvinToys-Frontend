@@ -63,6 +63,7 @@ class _CostHistoryPageState extends ConsumerState<CostHistoryPage> {
       body: SafeArea(
         child: ResponsiveCenterContainer(
           maxWidth: 780,
+          onRefresh: () => _load(_page),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -73,13 +74,6 @@ class _CostHistoryPageState extends ConsumerState<CostHistoryPage> {
                     : context.go(
                         AppRoutes.adminProductDetail(widget.productId),
                       ),
-                actions: [
-                  IconButton(
-                    tooltip: 'Muat Ulang',
-                    onPressed: _isLoading ? null : () => _load(_page),
-                    icon: const Icon(Icons.refresh),
-                  ),
-                ],
               ),
               if (_isLoading)
                 const Card(

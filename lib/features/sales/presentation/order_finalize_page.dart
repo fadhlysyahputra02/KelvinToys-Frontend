@@ -623,6 +623,9 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
       body: SafeArea(
         child: ResponsiveCenterContainer(
           maxWidth: 960,
+          onRefresh: () => _isSubmitting
+              ? Future<void>.value()
+              : _loadPreview(isInitial: false),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -631,15 +634,6 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
                 onBack: () => context.canPop()
                     ? context.pop()
                     : context.go(AppRoutes.adminOrderDetail(widget.orderId)),
-                actions: [
-                  IconButton(
-                    tooltip: 'Muat Ulang Preview',
-                    onPressed: (_isLoading || _isSubmitting)
-                        ? null
-                        : () => _loadPreview(isInitial: false),
-                    icon: const Icon(Icons.refresh),
-                  ),
-                ],
               ),
               if (_isLoading)
                 const Card(

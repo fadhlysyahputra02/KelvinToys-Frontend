@@ -60,12 +60,11 @@ class StartupPage extends ConsumerWidget {
                         textAlign: TextAlign.center,
                       ),
                       const SizedBox(height: 20),
-                      FilledButton.icon(
+                      FilledButton(
                         onPressed: () => ref
                             .read(authControllerProvider.notifier)
                             .restoreSession(),
-                        icon: const Icon(Icons.refresh),
-                        label: const Text('Coba Lagi'),
+                        child: const Text('Coba Lagi'),
                       ),
                       const SizedBox(height: 8),
                       TextButton.icon(

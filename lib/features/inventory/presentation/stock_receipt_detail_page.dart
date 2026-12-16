@@ -63,6 +63,7 @@ class _StockReceiptDetailPageState
       body: SafeArea(
         child: ResponsiveCenterContainer(
           maxWidth: 780,
+          onRefresh: _load,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -71,13 +72,6 @@ class _StockReceiptDetailPageState
                 onBack: () => context.canPop()
                     ? context.pop()
                     : context.go(AppRoutes.adminReceipts),
-                actions: [
-                  IconButton(
-                    tooltip: 'Muat Ulang',
-                    onPressed: _isLoading ? null : _load,
-                    icon: const Icon(Icons.refresh),
-                  ),
-                ],
               ),
               if (_isLoading)
                 const Card(

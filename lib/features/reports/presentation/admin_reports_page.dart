@@ -452,6 +452,7 @@ class _AdminReportsPageState extends ConsumerState<AdminReportsPage> {
       body: SafeArea(
         child: ResponsiveCenterContainer(
           maxWidth: 1160,
+          onRefresh: () => _applyAndFetch(isSameFilterRefresh: true),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -459,15 +460,6 @@ class _AdminReportsPageState extends ConsumerState<AdminReportsPage> {
                 title: 'Laporan Penjualan & Laba Kotor',
                 onBack: () => context.go(AppRoutes.adminHome),
                 backTooltip: 'Kembali ke Beranda',
-                actions: [
-                  IconButton(
-                    tooltip: 'Muat Ulang',
-                    onPressed: _isLoadingSummary || _isRefreshingSummary
-                        ? null
-                        : () => _applyAndFetch(isSameFilterRefresh: true),
-                    icon: const Icon(Icons.refresh),
-                  ),
-                ],
               ),
               _buildFilterCard(theme),
               if (_isRefreshingSummary)
@@ -1320,11 +1312,7 @@ class _AdminReportsPageState extends ConsumerState<AdminReportsPage> {
             const SizedBox(height: 6),
             Text(failure.message, textAlign: TextAlign.center),
             const SizedBox(height: 14),
-            FilledButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh),
-              label: const Text('Coba Lagi'),
-            ),
+            FilledButton(onPressed: onRetry, child: const Text('Coba Lagi')),
           ],
         ),
       ),

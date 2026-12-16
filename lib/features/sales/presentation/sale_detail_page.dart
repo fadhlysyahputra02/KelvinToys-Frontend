@@ -71,6 +71,7 @@ class _SaleDetailPageState extends ConsumerState<SaleDetailPage> {
       body: SafeArea(
         child: ResponsiveCenterContainer(
           maxWidth: 960,
+          onRefresh: _loadSale,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -95,11 +96,6 @@ class _SaleDetailPageState extends ConsumerState<SaleDetailPage> {
                       label: const Text('Invoice'),
                     ),
                   ],
-                  IconButton(
-                    tooltip: 'Muat Ulang',
-                    onPressed: _isLoading ? null : _loadSale,
-                    icon: const Icon(Icons.refresh),
-                  ),
                 ],
               ),
               if (_isLoading)

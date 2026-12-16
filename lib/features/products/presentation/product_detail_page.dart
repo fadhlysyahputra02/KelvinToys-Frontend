@@ -135,21 +135,13 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
     final colorScheme = theme.colorScheme;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Detail Barang'),
-        actions: [
-          IconButton(
-            tooltip: 'Muat Ulang',
-            onPressed: () => ref
-                .read(productDetailControllerProvider.notifier)
-                .loadDetail(widget.productId),
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
+      appBar: AppBar(title: const Text('Detail Barang')),
       body: SafeArea(
         child: ResponsiveCenterContainer(
           maxWidth: 680,
+          onRefresh: () => ref
+              .read(productDetailControllerProvider.notifier)
+              .loadDetail(widget.productId),
           child: switch (detailState) {
             ProductDetailLoading() => const Card(
               child: Padding(
@@ -188,12 +180,11 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
                     const SizedBox(height: 8),
                     Text(failure.message, textAlign: TextAlign.center),
                     const SizedBox(height: 16),
-                    FilledButton.icon(
+                    FilledButton(
                       onPressed: () => ref
                           .read(productDetailControllerProvider.notifier)
                           .loadDetail(widget.productId),
-                      icon: const Icon(Icons.refresh),
-                      label: const Text('Coba Lagi'),
+                      child: const Text('Coba Lagi'),
                     ),
                   ],
                 ),

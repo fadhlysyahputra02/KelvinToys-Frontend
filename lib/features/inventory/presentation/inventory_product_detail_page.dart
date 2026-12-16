@@ -76,17 +76,11 @@ class _InventoryProductDetailPageState
             icon: const Icon(Icons.arrow_back),
           ),
           title: const Text('Detail Stok Barang'),
-          actions: [
-            IconButton(
-              tooltip: 'Muat Ulang',
-              onPressed: _isLoading ? null : _loadDetail,
-              icon: const Icon(Icons.refresh),
-            ),
-          ],
         ),
         body: SafeArea(
           child: ResponsiveCenterContainer(
             maxWidth: 680,
+            onRefresh: _loadDetail,
             child: _isLoading
                 ? const Card(
                     child: Padding(
@@ -117,10 +111,9 @@ class _InventoryProductDetailPageState
                           const SizedBox(height: 8),
                           Text(_error!.message, textAlign: TextAlign.center),
                           const SizedBox(height: 16),
-                          FilledButton.icon(
+                          FilledButton(
                             onPressed: _loadDetail,
-                            icon: const Icon(Icons.refresh),
-                            label: const Text('Coba Lagi'),
+                            child: const Text('Coba Lagi'),
                           ),
                         ],
                       ),

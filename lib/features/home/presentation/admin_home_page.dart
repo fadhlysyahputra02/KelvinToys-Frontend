@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/routes.dart';
+import '../../../core/drafts/local_draft_manager.dart';
 import '../../../core/drafts/widgets/form_draft_banner.dart';
+import '../../../core/network/connection_status.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/status_badge.dart';
@@ -93,6 +95,14 @@ class AdminHomePage extends ConsumerWidget {
       body: SafeArea(
         child: ResponsiveCenterContainer(
           maxWidth: 1120,
+          onRefresh: () async {
+            await ref.read(connectionStatusProvider.notifier).probeHealth();
+            if (user != null) {
+              await ref
+                  .read(localDraftManagerProvider.notifier)
+                  .refreshForAuthenticatedUser(user);
+            }
+          },
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

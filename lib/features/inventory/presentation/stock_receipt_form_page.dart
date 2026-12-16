@@ -662,12 +662,11 @@ class _StockReceiptFormPageState extends ConsumerState<StockReceiptFormPage> {
                                   icon: const Icon(Icons.receipt_long_outlined),
                                   label: const Text('Cek Dokumen Penerimaan'),
                                 ),
-                                FilledButton.icon(
+                                FilledButton(
                                   onPressed: _isSubmitting
                                       ? null
                                       : () => _executeSubmit(),
-                                  icon: const Icon(Icons.refresh),
-                                  label: const Text('Simpan Ulang'),
+                                  child: const Text('Simpan Ulang'),
                                 ),
                               ],
                             ),
