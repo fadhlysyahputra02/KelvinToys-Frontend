@@ -1,19 +1,35 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:printing/printing.dart';
-
 import 'package:go_router/go_router.dart';
+import 'package:printing/printing.dart';
 
 import '../../../app/routes.dart';
 import '../../../core/network/api_failure.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
+import '../../auth/domain/user_account.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../data/sales_repository.dart';
 import '../domain/invoice.dart';
+import '../domain/warehouse_checklist.dart';
 import 'invoice_pdf_renderer.dart';
+import 'sales_print_bundle_renderer.dart';
+import 'warehouse_checklist_pdf_renderer.dart';
+
+enum SalesPrintDocumentMode {
+  combined,
+  invoiceOnly,
+  checklistOnly;
+
+  String get shortLabel => switch (this) {
+    SalesPrintDocumentMode.combined => 'Gabungan',
+    SalesPrintDocumentMode.invoiceOnly => 'Struk Pelanggan',
+    SalesPrintDocumentMode.checklistOnly => 'Checklist Gudang',
+  };
+}
 
 abstract interface class InvoicePrintDelegate {
   Future<bool> layoutPdf({required Uint8List bytes, required String filename});
@@ -43,6 +59,7 @@ class InvoicePreviewPage extends ConsumerStatefulWidget {
   const InvoicePreviewPage({
     required this.saleId,
     this.useNativePdfPreview = true,
+    this.initialMaxTechnicalPageHeightPt,
     super.key,
   });
 
@@ -52,31 +69,43 @@ class InvoicePreviewPage extends ConsumerStatefulWidget {
   /// is not available.
   final bool useNativePdfPreview;
 
+  /// Optional override for testing technical page height limits in UI.
+  final double? initialMaxTechnicalPageHeightPt;
+
   @override
   ConsumerState<InvoicePreviewPage> createState() => _InvoicePreviewPageState();
 }
 
 class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
-  InvoiceLayoutConfig _layoutConfig = const InvoiceLayoutConfig();
+  late InvoiceLayoutConfig _layoutConfig;
   final TextEditingController _customWidthController = TextEditingController(
     text: '100',
   );
 
+  SalesPrintDocumentMode _previewMode = SalesPrintDocumentMode.combined;
+  bool _allowChecklistSplit = false;
   bool _isLoading = true;
   bool _isActing = false;
   ApiFailure? _loadError;
+  String? _permissionError;
   String? _renderError;
+  ChecklistPageLimitException? _checklistLimitError;
   InvoiceData? _invoice;
-  Uint8List? _pdfBytes;
+  WarehouseChecklistData? _checklist;
+  PdfRenderOutput? _invoiceOutput;
+  PdfRenderOutput? _checklistOutput;
+  PdfRenderOutput? _combinedOutput;
   List<InvoicePageSlice> _slices = const <InvoicePageSlice>[];
   int _epoch = 0;
   int? _activeUserId;
 
-  InvoicePdfRenderer get _renderer => InvoicePdfRenderer(config: _layoutConfig);
-
   @override
   void initState() {
     super.initState();
+    _layoutConfig = InvoiceLayoutConfig(
+      maxTechnicalPageHeightPt:
+          widget.initialMaxTechnicalPageHeightPt ?? 4000.0,
+    );
     final auth = ref.read(authControllerProvider);
     _activeUserId = auth is AuthAuthenticated ? auth.user.id : null;
     Future.microtask(_loadInvoice);
@@ -91,8 +120,19 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
 
   void _clearSensitiveMemory() {
     _invoice = null;
-    _pdfBytes = null;
+    _checklist = null;
+    _invoiceOutput = null;
+    _checklistOutput = null;
+    _combinedOutput = null;
     _slices = const <InvoicePageSlice>[];
+    _checklistLimitError = null;
+    _renderError = null;
+  }
+
+  bool get _isAuthorizedAdmin {
+    final auth = ref.read(authControllerProvider);
+    return auth is AuthAuthenticated &&
+        auth.user.role == UserRole.administrator;
   }
 
   Future<void> _loadInvoice() async {
@@ -101,6 +141,16 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
       _clearSensitiveMemory();
       return;
     }
+    if (auth.user.role != UserRole.administrator) {
+      _clearSensitiveMemory();
+      setState(() {
+        _isLoading = false;
+        _permissionError =
+            'Hanya administrator yang dapat mengakses cetak struk dan checklist gudang.';
+      });
+      return;
+    }
+
     final userId = auth.user.id;
     _activeUserId = userId;
     final epoch = ++_epoch;
@@ -108,6 +158,9 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
     setState(() {
       _isLoading = true;
       _loadError = null;
+      _permissionError = null;
+      _renderError = null;
+      _checklistLimitError = null;
     });
 
     try {
@@ -118,32 +171,12 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
       if (!mounted ||
           epoch != _epoch ||
           latestAuth is! AuthAuthenticated ||
-          latestAuth.user.id != userId) {
+          latestAuth.user.id != userId ||
+          latestAuth.user.role != UserRole.administrator) {
         return;
       }
 
-      final renderer = _renderer;
-      final slices = renderer.paginate(invoice);
-      final output = await renderer.renderDetailed(invoice);
-      if (!mounted ||
-          epoch != _epoch ||
-          ref.read(authControllerProvider) is! AuthAuthenticated) {
-        return;
-      }
-
-      setState(() {
-        _invoice = invoice;
-        _slices = slices;
-        _pdfBytes = output.bytes;
-        _renderError = null;
-        _isLoading = false;
-      });
-    } on ReceiptLayoutLimitException catch (e) {
-      if (!mounted || epoch != _epoch) return;
-      setState(() {
-        _isLoading = false;
-        _renderError = e.message;
-      });
+      await _renderOutputsForInvoice(invoice, epoch: epoch);
     } on ApiFailure catch (failure) {
       if (!mounted || epoch != _epoch) return;
       setState(() {
@@ -153,9 +186,63 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
     }
   }
 
+  Future<void> _renderOutputsForInvoice(
+    InvoiceData invoice, {
+    required int epoch,
+  }) async {
+    try {
+      final invoiceRenderer = InvoicePdfRenderer(config: _layoutConfig);
+      final slices = invoiceRenderer.paginate(invoice);
+      final invoiceOut = await invoiceRenderer.renderDetailed(invoice);
+
+      final checklist = WarehouseChecklistData.fromInvoice(invoice);
+      PdfRenderOutput? checklistOut;
+      PdfRenderOutput? combinedOut;
+      ChecklistPageLimitException? limitError;
+
+      try {
+        checklistOut = await WarehouseChecklistPdfRenderer(
+          config: _layoutConfig,
+        ).renderDetailed(checklist, allowSplit: _allowChecklistSplit);
+        combinedOut = await SalesPrintBundleRenderer(config: _layoutConfig)
+            .renderCombinedDetailed(
+              invoice,
+              allowChecklistSplit: _allowChecklistSplit,
+            );
+      } on ChecklistPageLimitException catch (e) {
+        limitError = e;
+      }
+
+      if (!mounted ||
+          epoch != _epoch ||
+          ref.read(authControllerProvider) is! AuthAuthenticated) {
+        return;
+      }
+
+      setState(() {
+        _invoice = invoice;
+        _checklist = checklist;
+        _slices = slices;
+        _invoiceOutput = invoiceOut;
+        _checklistOutput = checklistOut;
+        _combinedOutput = combinedOut;
+        _checklistLimitError = limitError;
+        _renderError = null;
+        _isLoading = false;
+      });
+    } on ReceiptLayoutLimitException catch (e) {
+      if (!mounted || epoch != _epoch) return;
+      setState(() {
+        _isLoading = false;
+        _renderError = e.message;
+      });
+    }
+  }
+
   Future<void> _updatePaperPreset(ReceiptPaperPreset preset) async {
     setState(() {
       _layoutConfig = _layoutConfig.copyWith(preset: preset);
+      _allowChecklistSplit = false;
     });
     await _rerenderPdf();
   }
@@ -174,6 +261,14 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
         preset: ReceiptPaperPreset.custom,
         customWidthMm: parsed,
       );
+      _allowChecklistSplit = false;
+    });
+    await _rerenderPdf();
+  }
+
+  Future<void> _approveChecklistSplit() async {
+    setState(() {
+      _allowChecklistSplit = true;
     });
     await _rerenderPdf();
   }
@@ -185,24 +280,9 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
     setState(() {
       _isLoading = true;
       _renderError = null;
+      _checklistLimitError = null;
     });
-    try {
-      final renderer = _renderer;
-      final slices = renderer.paginate(inv);
-      final output = await renderer.renderDetailed(inv);
-      if (!mounted || epoch != _epoch) return;
-      setState(() {
-        _slices = slices;
-        _pdfBytes = output.bytes;
-        _isLoading = false;
-      });
-    } on ReceiptLayoutLimitException catch (e) {
-      if (!mounted || epoch != _epoch) return;
-      setState(() {
-        _renderError = e.message;
-        _isLoading = false;
-      });
-    }
+    await _renderOutputsForInvoice(inv, epoch: epoch);
   }
 
   Future<void> _recordAuditBestEffort({
@@ -219,10 +299,39 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
     }
   }
 
-  Future<void> _onPrintPressed() async {
+  ({Uint8List bytes, String filename, PdfRenderOutput output})? _payloadForMode(
+    SalesPrintDocumentMode mode,
+  ) {
     final inv = _invoice;
-    final bytes = _pdfBytes;
-    if (_isActing || inv == null || bytes == null) return;
+    final chk = _checklist;
+    if (inv == null || chk == null) return null;
+
+    switch (mode) {
+      case SalesPrintDocumentMode.combined:
+        final out = _combinedOutput;
+        if (out == null) return null;
+        return (
+          bytes: out.bytes,
+          filename: inv.safeCombinedPdfFilename,
+          output: out,
+        );
+      case SalesPrintDocumentMode.invoiceOnly:
+        final out = _invoiceOutput;
+        if (out == null) return null;
+        return (bytes: out.bytes, filename: inv.safePdfFilename, output: out);
+      case SalesPrintDocumentMode.checklistOnly:
+        final out = _checklistOutput;
+        if (out == null) return null;
+        return (bytes: out.bytes, filename: chk.safePdfFilename, output: out);
+    }
+  }
+
+  Future<void> _onPrintModePressed(SalesPrintDocumentMode mode) async {
+    final inv = _invoice;
+    final payload = _payloadForMode(mode);
+    if (_isActing || inv == null || payload == null || !_isAuthorizedAdmin) {
+      return;
+    }
 
     setState(() => _isActing = true);
     try {
@@ -231,15 +340,15 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
         action: 'print_requested',
         channel: kIsWeb ? 'browser' : 'pdf',
       );
-      if (!mounted) return;
+      if (!mounted || !_isAuthorizedAdmin) return;
       final completed = await ref
           .read(invoicePrintDelegateProvider)
-          .layoutPdf(bytes: bytes, filename: inv.safePdfFilename);
+          .layoutPdf(bytes: payload.bytes, filename: payload.filename);
       if (!mounted) return;
       AppSnackBar.showInfo(
         completed
-            ? 'Dialog cetak selesai diproses. Pastikan hasil cetak fisik di printer.'
-            : 'Dialog cetak ditutup atau dibatalkan.',
+            ? 'Dialog cetak ${mode.shortLabel} selesai diproses. Pastikan hasil cetak fisik di printer.'
+            : 'Dialog cetak ${mode.shortLabel} ditutup atau dibatalkan.',
         context: context,
       );
     } catch (_) {
@@ -257,8 +366,10 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
 
   Future<void> _onDownloadOrSharePressed() async {
     final inv = _invoice;
-    final bytes = _pdfBytes;
-    if (_isActing || inv == null || bytes == null) return;
+    final payload = _payloadForMode(_previewMode);
+    if (_isActing || inv == null || payload == null || !_isAuthorizedAdmin) {
+      return;
+    }
 
     setState(() => _isActing = true);
     try {
@@ -267,14 +378,14 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
         action: 'download_requested',
         channel: 'pdf',
       );
-      if (!mounted) return;
+      if (!mounted || !_isAuthorizedAdmin) return;
       await ref
           .read(invoicePrintDelegateProvider)
-          .sharePdf(bytes: bytes, filename: inv.safePdfFilename);
+          .sharePdf(bytes: payload.bytes, filename: payload.filename);
     } catch (_) {
       if (!mounted) return;
       AppSnackBar.showError(
-        'Gagal mengunduh atau membagikan file PDF invoice.',
+        'Gagal mengunduh atau membagikan file PDF.',
         context: context,
       );
     } finally {
@@ -286,11 +397,22 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
 
   @override
   Widget build(BuildContext context) {
+    final authState = ref.watch(authControllerProvider);
+    final isAdminSession =
+        authState is AuthAuthenticated &&
+        authState.user.role == UserRole.administrator;
+
     ref.listen<AuthState>(authControllerProvider, (previous, next) {
       final nextUser = next is AuthAuthenticated ? next.user : null;
-      if (nextUser == null || nextUser.id != _activeUserId) {
+      if (nextUser == null ||
+          nextUser.id != _activeUserId ||
+          nextUser.role != UserRole.administrator) {
         _epoch++;
-        _clearSensitiveMemory();
+        if (mounted) {
+          setState(_clearSensitiveMemory);
+        } else {
+          _clearSensitiveMemory();
+        }
       }
     });
 
@@ -306,16 +428,46 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               PageHeader(
-                title: _invoice?.transactionReference ?? 'Preview Invoice',
+                title: isAdminSession
+                    ? (_invoice?.transactionReference ?? 'Preview Invoice')
+                    : 'Preview Invoice',
                 onBack: () => context.canPop()
                     ? context.pop()
                     : context.go(AppRoutes.adminSaleDetail(widget.saleId)),
               ),
-              if (_isLoading)
+              if (!isAdminSession)
+                Card(
+                  color: colorScheme.errorContainer,
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      'Hanya administrator yang dapat mengakses cetak struk dan checklist gudang.',
+                      style: TextStyle(
+                        color: colorScheme.onErrorContainer,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                )
+              else if (_isLoading)
                 const Card(
                   child: Padding(
                     padding: EdgeInsets.all(32),
                     child: Center(child: CircularProgressIndicator()),
+                  ),
+                )
+              else if (_permissionError != null)
+                Card(
+                  color: colorScheme.errorContainer,
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      _permissionError!,
+                      style: TextStyle(
+                        color: colorScheme.onErrorContainer,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
                 )
               else if (_loadError != null)
@@ -352,7 +504,10 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
 
   Widget _buildPreviewContent(ThemeData theme, ColorScheme colorScheme) {
     final inv = _invoice!;
-    final bytes = _pdfBytes!;
+    final chk = _checklist!;
+    final activePayload = _payloadForMode(_previewMode);
+    final invoicePageCount = _invoiceOutput?.pageFormats.length ?? 0;
+    final checklistPageCount = _checklistOutput?.pageFormats.length ?? 0;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -368,14 +523,23 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
                   'Ukuran cetak: ${_layoutConfig.profileDescription}.',
                   style: TextStyle(
                     color: colorScheme.onSecondaryContainer,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Maksimal 15 item per halaman. Panjang halaman mengikuti isi. '
-                  'Perilaku potong kertas otomatis bergantung pada printer dan driver OS.',
+                  'Disarankan 80 mm agar kode, isi dus, dan kotak centang bolpoin lebih lega; tetap mendukung 58 mm dan Ukuran Khusus. '
+                  'Struk pelanggan maksimal 15 item per halaman, sedangkan checklist gudang merender seluruh item dalam satu halaman memanjang dengan lebar kertas yang sama.',
                   style: TextStyle(color: colorScheme.onSecondaryContainer),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Keterbatasan cetak: Pemisahan halaman PDF tidak menjamin printer memotong kertas otomatis (auto-cutter bergantung driver & printer). '
+                  'Jika driver tidak mendukung halaman dengan tinggi berbeda dalam satu job gabungan, cetak terpisah melalui "Cetak Struk Saja" dan "Cetak Checklist Gudang Saja". '
+                  'Kemampuan satu checklist sangat panjang harus diuji pada printer fisik.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSecondaryContainer,
+                  ),
                 ),
                 const SizedBox(height: 10),
                 Wrap(
@@ -422,20 +586,126 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
             ),
           ),
         ),
+        if (inv.hasReturns) ...[
+          const SizedBox(height: 12),
+          Card(
+            color: colorScheme.errorContainer,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.warning_amber_rounded,
+                    color: colorScheme.onErrorContainer,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Penjualan ini sudah memiliki catatan retur. Checklist gudang tetap mencerminkan snapshot penjualan asli (tidak mengurangi qty atau menghitung sisa barang yang belum diambil).',
+                      style: TextStyle(
+                        color: colorScheme.onErrorContainer,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+        if (_checklistLimitError != null) ...[
+          const SizedBox(height: 12),
+          Card(
+            color: colorScheme.errorContainer,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Checklist Satu Halaman Melebihi Batas Teknis',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: colorScheme.onErrorContainer,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${_checklistLimitError!.message} Item tidak dipotong ataupun dipecah otomatis. '
+                    'Anda dapat menyetujui pemisahan halaman checklist atau memilih lebar kertas lebih besar (80 mm / Ukuran Khusus).',
+                    style: TextStyle(color: colorScheme.onErrorContainer),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: _isActing ? null : _approveChecklistSplit,
+                        icon: const Icon(Icons.view_agenda_outlined),
+                        label: const Text(
+                          'Pisahkan Halaman Checklist (Setuju)',
+                        ),
+                      ),
+                      if (_layoutConfig.preset == ReceiptPaperPreset.mm58)
+                        OutlinedButton(
+                          onPressed: _isActing
+                              ? null
+                              : () =>
+                                    _updatePaperPreset(ReceiptPaperPreset.mm80),
+                          child: const Text('Gunakan Lebar 80 mm'),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: 12),
         Wrap(
-          spacing: 12,
+          spacing: 10,
           runSpacing: 8,
           children: [
             FilledButton.icon(
-              onPressed: _isActing ? null : _onPrintPressed,
+              onPressed:
+                  _isActing || _combinedOutput == null || !_isAuthorizedAdmin
+                  ? null
+                  : () => _onPrintModePressed(SalesPrintDocumentMode.combined),
               icon: const Icon(Icons.print_outlined),
-              label: const Text('Cetak'),
+              label: const Text('Cetak Struk + Checklist Gudang'),
+            ),
+            OutlinedButton.icon(
+              onPressed:
+                  _isActing || _invoiceOutput == null || !_isAuthorizedAdmin
+                  ? null
+                  : () =>
+                        _onPrintModePressed(SalesPrintDocumentMode.invoiceOnly),
+              icon: const Icon(Icons.receipt_long_outlined),
+              label: const Text('Cetak Struk Saja'),
+            ),
+            OutlinedButton.icon(
+              onPressed:
+                  _isActing || _checklistOutput == null || !_isAuthorizedAdmin
+                  ? null
+                  : () => _onPrintModePressed(
+                      SalesPrintDocumentMode.checklistOnly,
+                    ),
+              icon: const Icon(Icons.checklist_rounded),
+              label: const Text('Cetak Checklist Gudang Saja'),
             ),
             FilledButton.tonalIcon(
-              onPressed: _isActing ? null : _onDownloadOrSharePressed,
+              onPressed:
+                  _isActing || activePayload == null || !_isAuthorizedAdmin
+                  ? null
+                  : _onDownloadOrSharePressed,
               icon: Icon(kIsWeb ? Icons.download : Icons.share_outlined),
-              label: Text(kIsWeb ? 'Unduh PDF' : 'Simpan / Bagikan PDF'),
+              label: Text(
+                kIsWeb
+                    ? 'Unduh PDF (${_previewMode.shortLabel})'
+                    : 'Simpan / Bagikan PDF',
+              ),
             ),
           ],
         ),
@@ -444,21 +714,96 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  '${inv.store.name} • ${inv.customerName} • '
-                  '${inv.itemCount} item (${_slices.length} halaman)',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      '${inv.store.name} • ${inv.customerName} • '
+                      '${inv.itemCount} item (${activePayload?.output.pageFormats.length ?? _slices.length} halaman)',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    SegmentedButton<SalesPrintDocumentMode>(
+                      segments: SalesPrintDocumentMode.values
+                          .map(
+                            (mode) => ButtonSegment(
+                              value: mode,
+                              label: Text(mode.shortLabel),
+                            ),
+                          )
+                          .toList(growable: false),
+                      selected: {_previewMode},
+                      onSelectionChanged: (selection) {
+                        setState(() {
+                          _previewMode = selection.first;
+                        });
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _DocumentDistinctionChip(
+                      title: '1. Struk Pelanggan',
+                      detail:
+                          '$invoicePageCount hal. (maks. 15 item/hal) • Harga & pembayaran • Tanpa nomor SI',
+                      active:
+                          _previewMode == SalesPrintDocumentMode.combined ||
+                          _previewMode == SalesPrintDocumentMode.invoiceOnly,
+                      backgroundColor: AppTheme.orangeSoftTint,
+                      borderColor: AppTheme.orangeBorderTint,
+                      foregroundColor: AppTheme.deepOrange,
+                      icon: Icons.receipt_long_outlined,
+                    ),
+                    _DocumentDistinctionChip(
+                      title: '2. Checklist Gudang',
+                      detail: _checklistOutput == null
+                          ? 'Melebihi batas tinggi satu halaman'
+                          : '$checklistPageCount hal.${_allowChecklistSplit ? ' (dipisah sesuai persetujuan)' : ' memanjang'} • '
+                                '${chk.itemLineCount} baris (${chk.totalPieces} pcs) • Tanpa nominal uang',
+                      active:
+                          _previewMode == SalesPrintDocumentMode.combined ||
+                          _previewMode == SalesPrintDocumentMode.checklistOnly,
+                      backgroundColor: const Color(0xFFCCFBF1),
+                      borderColor: const Color(0xFF99F6E4),
+                      foregroundColor: const Color(0xFF0F3D38),
+                      icon: Icons.checklist_rounded,
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 12),
-                if (widget.useNativePdfPreview)
+                if (activePayload == null)
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: AppTheme.subtleSurface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppTheme.subtleBorder),
+                    ),
+                    child: const Text(
+                      'Preview dokumen ini belum tersedia karena batas tinggi halaman checklist. '
+                      'Anda tetap dapat beralih ke "Struk Pelanggan" atau menyetujui pemisahan halaman checklist di atas.',
+                    ),
+                  )
+                else if (widget.useNativePdfPreview)
                   SizedBox(
                     height: 620,
                     child: PdfPreview(
-                      build: (_) async => bytes,
+                      key: ValueKey<String>(
+                        '${_previewMode.name}:${_layoutConfig.preset.name}:'
+                        '${_layoutConfig.customWidthMm}:$_allowChecklistSplit:'
+                        '${activePayload.bytes.length}',
+                      ),
+                      build: (_) async => activePayload.bytes,
                       useActions: false,
                       canChangePageFormat: false,
                       canChangeOrientation: false,
@@ -467,13 +812,82 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
                   )
                 else
                   Text(
-                    'PDF siap (${bytes.length} bytes, ${_slices.length} halaman).',
+                    'PDF ${_previewMode.shortLabel} siap '
+                    '(${activePayload.bytes.length} bytes, '
+                    '${activePayload.output.pageFormats.length} halaman).',
                   ),
               ],
             ),
           ),
         ),
       ],
+    );
+  }
+}
+
+class _DocumentDistinctionChip extends StatelessWidget {
+  const _DocumentDistinctionChip({
+    required this.title,
+    required this.detail,
+    required this.active,
+    required this.backgroundColor,
+    required this.borderColor,
+    required this.foregroundColor,
+    required this.icon,
+  });
+
+  final String title;
+  final String detail;
+  final bool active;
+  final Color backgroundColor;
+  final Color borderColor;
+  final Color foregroundColor;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Opacity(
+      opacity: active ? 1.0 : 0.55,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: backgroundColor,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: borderColor, width: active ? 1.4 : 1.0),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Icon(icon, size: 17, color: foregroundColor),
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      color: foregroundColor,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    detail,
+                    style: TextStyle(color: foregroundColor, fontSize: 11.5),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
