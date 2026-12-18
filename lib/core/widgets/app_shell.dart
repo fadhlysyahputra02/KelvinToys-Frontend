@@ -97,6 +97,13 @@ const List<_ShellDestination> _adminDestinations = <_ShellDestination>[
     selectedIcon: Icons.group,
     matchesPrefixes: <String>[AppRoutes.adminSalesUsers],
   ),
+  _ShellDestination(
+    label: 'Printer',
+    route: AppRoutes.adminPrinter,
+    icon: Icons.print_outlined,
+    selectedIcon: Icons.print,
+    matchesPrefixes: <String>[AppRoutes.adminPrinter],
+  ),
 ];
 
 const List<_ShellDestination> _salesDestinations = <_ShellDestination>[

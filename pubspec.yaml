@@ -44,6 +44,10 @@ dependencies:
   web_socket_channel: ^3.0.3
   pdf: ^3.12.0
   printing: ^5.14.3
+  # Pinned: 1.2.2+ requires Flutter >=3.44; 1.2.1 is tested on
+  # Flutter 3.35 / Dart 3.9, which this project targets.
+  print_bluetooth_thermal: 1.2.1
+  esc_pos_utils_plus: ^2.0.4
 
 dev_dependencies:
   flutter_test:
