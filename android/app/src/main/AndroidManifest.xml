@@ -1,5 +1,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Bluetooth thermal printer (paired devices only, no discovery).
+         BLUETOOTH_CONNECT is the Android 12+ runtime permission; the legacy
+         permissions cover Android 11 and below. No location permission. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30"/>
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_ADMIN"
+        android:maxSdkVersion="30"/>
     <application
         android:label="Kelvin Toys"
         android:name="${applicationName}"
