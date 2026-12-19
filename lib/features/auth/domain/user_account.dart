@@ -37,6 +37,8 @@ class UserAccount {
     required this.username,
     required this.role,
     required this.isActive,
+    this.storeId,
+    this.storeName,
     this.createdAt,
     this.updatedAt,
   });
@@ -46,6 +48,8 @@ class UserAccount {
   final String username;
   final UserRole role;
   final bool isActive;
+  final int? storeId;
+  final String? storeName;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -83,6 +87,18 @@ class UserAccount {
     }
 
     final role = UserRole.fromApiValue(json['role']);
+    final store = json['store'];
+    final storeId = json['store_id'] is int
+        ? json['store_id'] as int
+        : (store is Map<String, dynamic> && store['id'] is int
+              ? store['id'] as int
+              : null);
+    final storeName =
+        store is Map<String, dynamic> &&
+            store['name'] is String &&
+            (store['name'] as String).trim().isNotEmpty
+        ? (store['name'] as String).trim()
+        : null;
 
     return UserAccount(
       id: id,
@@ -90,6 +106,8 @@ class UserAccount {
       username: username.trim(),
       role: role,
       isActive: isActive,
+      storeId: storeId,
+      storeName: storeName,
       createdAt: _parseDateTime(json['created_at']),
       updatedAt: _parseDateTime(json['updated_at']),
     );
@@ -106,6 +124,8 @@ class UserAccount {
     String? username,
     UserRole? role,
     bool? isActive,
+    int? storeId,
+    String? storeName,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -115,6 +135,8 @@ class UserAccount {
       username: username ?? this.username,
       role: role ?? this.role,
       isActive: isActive ?? this.isActive,
+      storeId: storeId ?? this.storeId,
+      storeName: storeName ?? this.storeName,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -128,9 +150,11 @@ class UserAccount {
         other.name == name &&
         other.username == username &&
         other.role == role &&
-        other.isActive == isActive;
+        other.isActive == isActive &&
+        other.storeId == storeId &&
+        other.storeName == storeName;
   }
 
   @override
-  int get hashCode => Object.hash(id, name, username, role, isActive);
+  int get hashCode => Object.hash(id, name, username, role, isActive, storeId, storeName);
 }
