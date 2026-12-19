@@ -77,6 +77,12 @@ class AdminHomePage extends ConsumerWidget {
       route: AppRoutes.adminSalesUsers,
     ),
     _HomeMenuItem(
+      icon: Icons.settings_outlined,
+      title: 'Pengaturan',
+      subtitle: 'Ganti kata sandi akun administrator dan kelola keamanan akun.',
+      route: AppRoutes.adminSettings,
+    ),
+    _HomeMenuItem(
       icon: Icons.point_of_sale_outlined,
       title: 'Riwayat Penjualan',
       subtitle: 'Lihat transaksi penjualan final, diskon, dan pembayaran.',

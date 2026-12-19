@@ -49,6 +49,7 @@ class AppRoutes {
 
   static const String adminReports = '/admin/laporan';
   static const String adminSalesUsers = '/admin/pengguna-sales';
+  static const String adminSettings = '/admin/pengaturan';
 
   // Sales canonical paths
   static const String salesHome = '/sales/home';
@@ -128,6 +129,7 @@ class AppRoutes {
         path == adminReturns ||
         path == adminReports ||
         path == adminSalesUsers ||
+        path == adminSettings ||
         path == salesHome ||
         path == salesProducts ||
         path == salesCustomers ||
@@ -343,6 +345,7 @@ class AppRoutes {
         adminReturns,
         adminReports,
         adminSalesUsers,
+        adminSettings,
       };
       if (staticPaths.contains(path)) return true;
 

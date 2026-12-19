@@ -97,6 +97,13 @@ const List<_ShellDestination> _adminDestinations = <_ShellDestination>[
     selectedIcon: Icons.group,
     matchesPrefixes: <String>[AppRoutes.adminSalesUsers],
   ),
+  _ShellDestination(
+    label: 'Pengaturan',
+    route: AppRoutes.adminSettings,
+    icon: Icons.settings_outlined,
+    selectedIcon: Icons.settings,
+    matchesPrefixes: <String>[AppRoutes.adminSettings],
+  ),
 ];
 
 const List<_ShellDestination> _salesDestinations = <_ShellDestination>[
