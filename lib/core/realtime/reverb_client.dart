@@ -56,10 +56,11 @@ class InventoryAvailabilityEvent {
 }
 
 abstract interface class ReverbClient {
-  static const String inventoryUpdatesChannel = 'private-inventory.updates';
+  static String inventoryUpdatesChannel(int storeId) =>
+      'private-store.$storeId.inventory.updates';
 
-  static String productChannel(int productId) =>
-      'private-inventory.product.$productId';
+  static String productChannel(int storeId, int productId) =>
+      'private-store.$storeId.inventory.product.$productId';
 
   ReverbConnectionState get currentState;
   String? get lastError;
@@ -80,11 +81,14 @@ class WebSocketReverbClient implements ReverbClient {
     required AppConfig config,
     required ApiClient apiClient,
     WebSocketChannelFactory? channelFactory,
+    int? storeId,
   }) : _config = config,
        _apiClient = apiClient,
-       _channelFactory = channelFactory ?? WebSocketChannel.connect;
+       _channelFactory = channelFactory ?? WebSocketChannel.connect,
+       _storeId = storeId;
 
   final AppConfig _config;
+  final int? _storeId;
   final ApiClient _apiClient;
   final WebSocketChannelFactory _channelFactory;
 
@@ -102,8 +106,8 @@ class WebSocketReverbClient implements ReverbClient {
   bool _disposed = false;
   int _reconnectAttempt = 0;
   int _generation = 0;
-  final Set<String> _desiredChannels = <String>{
-    ReverbClient.inventoryUpdatesChannel,
+  late final Set<String> _desiredChannels = <String>{
+    if (_storeId != null) ReverbClient.inventoryUpdatesChannel(_storeId),
   };
   final Set<String> _subscribedChannels = <String>{};
 
@@ -379,10 +383,16 @@ final reverbClientProvider = Provider<ReverbClient>((ref) {
   final config = ref.watch(appConfigProvider);
   final apiClient = ref.watch(apiClientProvider);
   final channelFactory = ref.watch(webSocketChannelFactoryProvider);
+  final storeId = ref.watch(
+    authControllerProvider.select(
+      (state) => state is AuthAuthenticated ? state.user.storeId : null,
+    ),
+  );
   final client = WebSocketReverbClient(
     config: config,
     apiClient: apiClient,
     channelFactory: channelFactory,
+    storeId: storeId,
   );
 
   ref.listen<AuthState>(authControllerProvider, (previous, next) {
