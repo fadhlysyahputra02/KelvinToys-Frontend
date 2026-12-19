@@ -67,6 +67,7 @@ class _UnifiedProductDetailPageState
   StreamSubscription<InventoryAvailabilityEvent>? _realtimeSub;
   StreamSubscription<ReverbConnectionState>? _reverbStateSub;
   ReverbClient? _reverbClient;
+  String? _productChannel;
   AppLifecycleState _lifecycleState = AppLifecycleState.resumed;
 
   // Bagian A — Identitas & Harga Jual
@@ -172,8 +173,12 @@ class _UnifiedProductDetailPageState
   void _listenRealtime() {
     final reverb = ref.read(reverbClientProvider);
     _reverbClient = reverb;
-    final channel = ReverbClient.productChannel(widget.productId);
-    reverb.subscribe(channel);
+    final auth = ref.read(authControllerProvider);
+    final storeId = auth is AuthAuthenticated ? auth.user.storeId : null;
+    if (storeId != null) {
+      _productChannel = ReverbClient.productChannel(storeId, widget.productId);
+      reverb.subscribe(_productChannel!);
+    }
     _realtimeSub = reverb.availabilityEvents.listen((event) {
       if (!mounted || event.productId != widget.productId) return;
       final currentRev = _product?.inventoryRevision ?? -1;
@@ -398,7 +403,9 @@ class _UnifiedProductDetailPageState
     _realtimeDebounce?.cancel();
     _realtimeSub?.cancel();
     _reverbStateSub?.cancel();
-    _reverbClient?.unsubscribe(ReverbClient.productChannel(widget.productId));
+    if (_productChannel != null) {
+      _reverbClient?.unsubscribe(_productChannel!);
+    }
     _itemCodeController.dispose();
     _nameController.dispose();
     _piecesPerBoxController.dispose();

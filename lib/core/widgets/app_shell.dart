@@ -562,8 +562,8 @@ class _ShellTopBar extends ConsumerWidget {
               Expanded(
                 child: Text(
                   isExpanded
-                      ? 'Kelvin Toys · Kasir & Persediaan'
-                      : 'Kelvin Toys',
+                      ? '${user?.storeName ?? 'Kelvin Toys'} · Kasir & Persediaan'
+                      : (user?.storeName ?? 'Kelvin Toys'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.titleMedium?.copyWith(
@@ -813,7 +813,7 @@ class _DesktopSidebar extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Kelvin Toys',
+                          user?.storeName ?? 'Kelvin Toys',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.titleSmall?.copyWith(
