@@ -216,6 +216,20 @@ class _UnifiedProductsPageState extends ConsumerState<UnifiedProductsPage>
                         style: _softHeaderButtonStyle,
                       ),
                     ),
+                    Tooltip(
+                      message: 'Import Barang dari Excel',
+                      child: FilledButton.tonalIcon(
+                        onPressed: () async {
+                          await context.push(AppRoutes.adminProductImport);
+                          if (mounted) {
+                            controller.loadProducts(background: true);
+                          }
+                        },
+                        icon: const Icon(Icons.upload_file_outlined, size: 18),
+                        label: const Text('Import Excel'),
+                        style: _softHeaderButtonStyle,
+                      ),
+                    ),
                   ],
                   if (isAdmin && !isCompactViewport)
                     FilledButton.icon(
