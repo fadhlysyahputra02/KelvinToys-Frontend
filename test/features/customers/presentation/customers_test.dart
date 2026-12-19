@@ -495,7 +495,7 @@ void main() {
       final element = tester.element(find.byType(KelvinToysApp));
       final container = ProviderScope.containerOf(element);
 
-      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.tap(find.byIcon(Icons.arrow_back_rounded));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Keluar'));
       await tester.pumpAndSettle();

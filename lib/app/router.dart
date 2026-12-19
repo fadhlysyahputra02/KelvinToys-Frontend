@@ -41,6 +41,7 @@ import '../features/sales/presentation/order_finalize_page.dart';
 import '../features/sales/presentation/sale_detail_page.dart';
 import '../features/sales/presentation/transactions_page.dart';
 import '../features/sales_management/presentation/sales_management_page.dart';
+import '../features/settings/presentation/admin_settings_page.dart';
 import 'routes.dart';
 
 class _RouterRefreshNotifier extends ChangeNotifier {
@@ -516,6 +517,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: AppRoutes.adminPrinter,
             name: 'admin_printer',
             builder: (context, state) => const PrinterSettingsPage(),
+          ),
+          GoRoute(
+            path: AppRoutes.adminSettings,
+            name: 'admin_settings',
+            builder: (context, state) => const AdminSettingsPage(),
           ),
 
           // --- Sales Canonical Routes ---

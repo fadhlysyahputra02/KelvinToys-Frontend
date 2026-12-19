@@ -201,6 +201,7 @@ class InvoiceData {
     required this.items,
     required this.itemCount,
     required this.totals,
+    this.hasReturns = false,
   });
 
   final InvoiceStore store;
@@ -216,6 +217,7 @@ class InvoiceData {
   final List<InvoiceItem> items;
   final int itemCount;
   final InvoiceTotals totals;
+  final bool hasReturns;
 
   /// Safe filename derived from internal reference/date, never raw customer name.
   String get safePdfFilename {
@@ -224,6 +226,15 @@ class InvoiceData {
       '-',
     );
     return 'invoice-$sanitizedRef.pdf';
+  }
+
+  /// Safe filename for combined customer invoice + warehouse checklist PDF.
+  String get safeCombinedPdfFilename {
+    final sanitizedRef = transactionReference.replaceAll(
+      RegExp(r'[^A-Za-z0-9_-]'),
+      '-',
+    );
+    return 'invoice-checklist-$sanitizedRef.pdf';
   }
 
   factory InvoiceData.fromEnvelope(dynamic json) {
@@ -270,6 +281,10 @@ class InvoiceData {
 
     final rawTxAt = json['transaction_at'];
     final rawSales = json['sales_name'];
+    final rawReturnCount = json['return_count'] ?? json['returns_count'];
+    final hasReturns =
+        json['has_returns'] == true ||
+        (rawReturnCount is int && rawReturnCount > 0);
 
     return InvoiceData(
       store: InvoiceStore.fromJson(json['store']),
@@ -289,6 +304,7 @@ class InvoiceData {
       items: rawItems.map(InvoiceItem.fromJson).toList(),
       itemCount: itemCount,
       totals: InvoiceTotals.fromJson(json['totals']),
+      hasReturns: hasReturns,
     );
   }
 }

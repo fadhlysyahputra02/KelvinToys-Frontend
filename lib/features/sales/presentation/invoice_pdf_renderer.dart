@@ -19,6 +19,8 @@ enum ReceiptPaperPreset {
   };
 }
 
+enum SalesPdfPageKind { invoice, warehouseChecklist }
+
 class ReceiptLayoutLimitException implements Exception {
   const ReceiptLayoutLimitException(this.message);
 
@@ -28,34 +30,70 @@ class ReceiptLayoutLimitException implements Exception {
   String toString() => message;
 }
 
+class ChecklistPageLimitException extends ReceiptLayoutLimitException {
+  const ChecklistPageLimitException(
+    super.message, {
+    required this.requiredHeightPt,
+    required this.maxHeightPt,
+    required this.itemCount,
+  });
+
+  final double requiredHeightPt;
+  final double maxHeightPt;
+  final int itemCount;
+
+  double get requiredHeightMm => requiredHeightPt / PdfPageFormat.mm;
+  double get maxHeightMm => maxHeightPt / PdfPageFormat.mm;
+}
+
+class RenderedPdfPage {
+  const RenderedPdfPage({
+    required this.format,
+    required this.itemCount,
+    required this.content,
+    required this.kind,
+  });
+
+  final PdfPageFormat format;
+  final int itemCount;
+  final pw.Widget content;
+  final SalesPdfPageKind kind;
+}
+
 class PdfRenderOutput {
   const PdfRenderOutput({
     required this.bytes,
     required this.pageFormats,
     required this.itemCountsPerPage,
+    this.pageKinds = const <SalesPdfPageKind>[],
   });
 
   final Uint8List bytes;
   final List<PdfPageFormat> pageFormats;
   final List<int> itemCountsPerPage;
+  final List<SalesPdfPageKind> pageKinds;
 }
 
-/// Centralized layout configuration for invoice and return receipt PDFs.
+/// Centralized layout configuration for invoice, warehouse checklist, and
+/// return receipt PDFs.
 ///
 /// Supports 58 mm, 80 mm, and custom receipt widths with content-fitted page
-/// heights and a strict maximum of 15 logical item rows per page.
+/// heights and a strict maximum of 15 logical item rows per customer invoice
+/// page.
 class InvoiceLayoutConfig {
   const InvoiceLayoutConfig({
     this.preset = ReceiptPaperPreset.mm80,
     this.customWidthMm = 100.0,
     this.maxItemsPerPage = 15,
     this.maxTechnicalPageHeightPt = 4000.0,
+    this.checklistCheckboxSizeMm = 5.0,
   });
 
   final ReceiptPaperPreset preset;
   final double customWidthMm;
   final int maxItemsPerPage;
   final double maxTechnicalPageHeightPt;
+  final double checklistCheckboxSizeMm;
 
   double get widthMm => switch (preset) {
     ReceiptPaperPreset.mm58 => 58.0,
@@ -97,20 +135,70 @@ class InvoiceLayoutConfig {
 
   double get usableWidth => pageWidthPt - (margin * 2);
 
+  double get checklistCheckboxSizePt =>
+      checklistCheckboxSizeMm.clamp(3.0, 10.0) * PdfPageFormat.mm;
+
   String get profileDescription =>
       '${preset.displayLabel} (${widthMm.toStringAsFixed(0)} mm)';
 
   InvoiceLayoutConfig copyWith({
     ReceiptPaperPreset? preset,
     double? customWidthMm,
+    double? maxTechnicalPageHeightPt,
+    double? checklistCheckboxSizeMm,
   }) {
     return InvoiceLayoutConfig(
       preset: preset ?? this.preset,
       customWidthMm: customWidthMm ?? this.customWidthMm,
       maxItemsPerPage: maxItemsPerPage,
-      maxTechnicalPageHeightPt: maxTechnicalPageHeightPt,
+      maxTechnicalPageHeightPt:
+          maxTechnicalPageHeightPt ?? this.maxTechnicalPageHeightPt,
+      checklistCheckboxSizeMm:
+          checklistCheckboxSizeMm ?? this.checklistCheckboxSizeMm,
     );
   }
+}
+
+/// Formats an ISO-8601 receipt timestamp into local `dd/MM/yyyy HH:mm`.
+String formatReceiptDateTime(String? rawIso, String tz) {
+  if (rawIso == null || rawIso.trim().isEmpty) return '-';
+  final parsed = DateTime.tryParse(rawIso.trim());
+  if (parsed == null) return rawIso;
+  final local = parsed.toLocal();
+  final d = local.day.toString().padLeft(2, '0');
+  final m = local.month.toString().padLeft(2, '0');
+  final y = local.year.toString();
+  final hh = local.hour.toString().padLeft(2, '0');
+  final mm = local.minute.toString().padLeft(2, '0');
+  return '$d/$m/$y $hh:$mm';
+}
+
+/// Shared key-value row builder for thermal/narrow receipt headers.
+pw.Widget buildReceiptInfoRow({
+  required InvoiceLayoutConfig config,
+  required String label,
+  required String value,
+}) {
+  final labelWidth = switch (config.preset) {
+    ReceiptPaperPreset.mm58 => 44.0,
+    ReceiptPaperPreset.mm80 => 50.0,
+    ReceiptPaperPreset.custom => 56.0,
+  };
+  final style = pw.TextStyle(fontSize: config.bodyFontSize);
+  return pw.Padding(
+    padding: const pw.EdgeInsets.symmetric(vertical: 1),
+    child: pw.Row(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      children: [
+        pw.SizedBox(
+          width: labelWidth,
+          child: pw.Text(label, style: style),
+        ),
+        pw.Text(': ', style: style),
+        pw.Expanded(child: pw.Text(value, style: style)),
+      ],
+    ),
+  );
 }
 
 /// Measures the exact rendered height in PDF points of [child] constrained to
@@ -214,11 +302,47 @@ class InvoicePdfRenderer {
     return result.bytes;
   }
 
-  Future<PdfRenderOutput> renderDetailed(InvoiceData invoice) async {
+  Future<PdfRenderOutput> renderDetailed(
+    InvoiceData invoice, {
+    bool compressPdf = true,
+  }) async {
     final baseFont = pw.Font.helvetica();
     final boldFont = pw.Font.helveticaBold();
     final theme = pw.ThemeData.withFont(base: baseFont, bold: boldFont);
 
+    final pages = await buildPages(invoice, theme: theme);
+    final pageFormats = <PdfPageFormat>[];
+    final itemCounts = <int>[];
+    final pageKinds = <SalesPdfPageKind>[];
+    final doc = pw.Document(compress: compressPdf, theme: theme);
+
+    for (final page in pages) {
+      pageFormats.add(page.format);
+      itemCounts.add(page.itemCount);
+      pageKinds.add(page.kind);
+
+      doc.addPage(
+        pw.Page(
+          pageFormat: page.format,
+          margin: pw.EdgeInsets.all(config.margin),
+          build: (_) => page.content,
+        ),
+      );
+    }
+
+    final bytes = await doc.save();
+    return PdfRenderOutput(
+      bytes: bytes,
+      pageFormats: pageFormats,
+      itemCountsPerPage: itemCounts,
+      pageKinds: pageKinds,
+    );
+  }
+
+  Future<List<RenderedPdfPage>> buildPages(
+    InvoiceData invoice, {
+    required pw.ThemeData theme,
+  }) async {
     var chunks = paginate(
       invoice,
     ).map((s) => List<InvoiceItem>.from(s.items)).toList();
@@ -254,9 +378,7 @@ class InvoicePdfRenderer {
     }
 
     final finalSlices = _buildSlicesFromChunks(chunks);
-    final pageFormats = <PdfPageFormat>[];
-    final itemCounts = <int>[];
-    final doc = pw.Document(theme: theme);
+    final pages = <RenderedPdfPage>[];
 
     for (final slice in finalSlices) {
       final content = _buildPageContent(invoice, slice);
@@ -266,25 +388,16 @@ class InvoicePdfRenderer {
         theme: theme,
       );
       final pageHeight = contentHeight + (config.margin * 2) + 2.0;
-      final pageFormat = PdfPageFormat(config.pageWidthPt, pageHeight);
-      pageFormats.add(pageFormat);
-      itemCounts.add(slice.items.length);
-
-      doc.addPage(
-        pw.Page(
-          pageFormat: pageFormat,
-          margin: pw.EdgeInsets.all(config.margin),
-          build: (_) => content,
+      pages.add(
+        RenderedPdfPage(
+          format: PdfPageFormat(config.pageWidthPt, pageHeight),
+          itemCount: slice.items.length,
+          content: content,
+          kind: SalesPdfPageKind.invoice,
         ),
       );
     }
-
-    final bytes = await doc.save();
-    return PdfRenderOutput(
-      bytes: bytes,
-      pageFormats: pageFormats,
-      itemCountsPerPage: itemCounts,
-    );
+    return pages;
   }
 
   pw.Widget _buildPageContent(InvoiceData invoice, InvoicePageSlice slice) {
@@ -328,7 +441,7 @@ class InvoicePdfRenderer {
   }
 
   pw.Widget _buildMainHeader(InvoiceData invoice) {
-    final dateText = _formatDateTime(
+    final dateText = formatReceiptDateTime(
       invoice.transactionAt ?? invoice.totals.paidAt,
       invoice.displayTimezone,
     );
@@ -374,26 +487,7 @@ class InvoicePdfRenderer {
   }
 
   pw.Widget _infoRow(String label, String value) {
-    final labelWidth = switch (config.preset) {
-      ReceiptPaperPreset.mm58 => 44.0,
-      ReceiptPaperPreset.mm80 => 50.0,
-      ReceiptPaperPreset.custom => 56.0,
-    };
-    final style = pw.TextStyle(fontSize: config.bodyFontSize);
-    return pw.Padding(
-      padding: const pw.EdgeInsets.symmetric(vertical: 1),
-      child: pw.Row(
-        crossAxisAlignment: pw.CrossAxisAlignment.start,
-        children: [
-          pw.SizedBox(
-            width: labelWidth,
-            child: pw.Text(label, style: style),
-          ),
-          pw.Text(': ', style: style),
-          pw.Expanded(child: pw.Text(value, style: style)),
-        ],
-      ),
-    );
+    return buildReceiptInfoRow(config: config, label: label, value: value);
   }
 
   pw.Widget _buildItemBlock(InvoiceItem item, int itemNumber) {
@@ -487,18 +581,5 @@ class InvoicePdfRenderer {
         ],
       ),
     );
-  }
-
-  String _formatDateTime(String? rawIso, String tz) {
-    if (rawIso == null || rawIso.trim().isEmpty) return '-';
-    final parsed = DateTime.tryParse(rawIso.trim());
-    if (parsed == null) return rawIso;
-    final local = parsed.toLocal();
-    final d = local.day.toString().padLeft(2, '0');
-    final m = local.month.toString().padLeft(2, '0');
-    final y = local.year.toString();
-    final hh = local.hour.toString().padLeft(2, '0');
-    final mm = local.minute.toString().padLeft(2, '0');
-    return '$d/$m/$y $hh:$mm';
   }
 }

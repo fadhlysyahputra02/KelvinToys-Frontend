@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/routes.dart';
+import '../../../core/widgets/app_filter_widgets.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
 import '../domain/stock_receipt.dart';
@@ -45,37 +46,37 @@ class _StockMovementsPageState extends ConsumerState<StockMovementsPage> {
             children: [
               PageHeader(
                 title: 'Riwayat Pergerakan Stok',
+                subtitle: 'Catatan keluar-masuk stok barang.',
                 onBack: () => context.go(AppRoutes.adminProducts),
                 backTooltip: 'Kembali ke Barang & Stok',
               ),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: SegmentedButton<StockReceiptType?>(
-                    segments: const [
-                      ButtonSegment<StockReceiptType?>(
+              AppFilterBar(
+                filters: [
+                  AppFilterChips<StockReceiptType?>(
+                    options: const [
+                      AppFilterOption<StockReceiptType?>(
                         value: null,
-                        label: Text('Semua'),
+                        label: 'Semua',
                       ),
-                      ButtonSegment<StockReceiptType?>(
+                      AppFilterOption<StockReceiptType?>(
                         value: StockReceiptType.initialStock,
-                        label: Text('Stok Awal'),
+                        label: 'Stok Awal',
                       ),
-                      ButtonSegment<StockReceiptType?>(
+                      AppFilterOption<StockReceiptType?>(
                         value: StockReceiptType.restock,
-                        label: Text('Tambah Stok'),
+                        label: 'Tambah Stok',
                       ),
                     ],
-                    selected: <StockReceiptType?>{state.typeFilter},
-                    onSelectionChanged: (selection) {
+                    selected: state.typeFilter,
+                    onSelected: (nextType) {
                       controller.loadMovements(
                         page: 1,
-                        typeFilter: selection.first,
+                        typeFilter: nextType,
                         updateTypeFilter: true,
                       );
                     },
                   ),
-                ),
+                ],
               ),
               const SizedBox(height: 16),
               if (state.isLoading)
@@ -110,13 +111,10 @@ class _StockMovementsPageState extends ConsumerState<StockMovementsPage> {
                   ),
                 )
               else if (state.items.isEmpty)
-                const Card(
-                  child: Padding(
-                    padding: EdgeInsets.all(32),
-                    child: Center(
-                      child: Text('Belum ada riwayat pergerakan stok.'),
-                    ),
-                  ),
+                const AppEmptyState(
+                  icon: Icons.swap_vert_circle_outlined,
+                  title: 'Belum ada riwayat pergerakan stok.',
+                  message: 'Coba pilih jenis pergerakan lain.',
                 )
               else ...[
                 ...state.items.map(

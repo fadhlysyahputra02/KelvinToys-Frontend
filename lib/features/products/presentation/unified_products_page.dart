@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/routes.dart';
 import '../../../core/realtime/reverb_client.dart';
+import '../../../core/widgets/app_filter_widgets.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
 import '../../../core/widgets/status_badge.dart';
@@ -189,19 +190,31 @@ class _UnifiedProductsPageState extends ConsumerState<UnifiedProductsPage>
             children: [
               PageHeader(
                 title: 'Barang & Stok',
+                subtitle: 'Stok, harga, dan status barang dalam satu daftar.',
                 onBack: () => context.go(homePath),
                 backTooltip: 'Kembali ke Beranda',
                 actions: [
                   if (isAdmin) ...[
-                    IconButton(
-                      tooltip: 'Dokumen Penerimaan',
-                      onPressed: () => context.push(AppRoutes.adminReceipts),
-                      icon: const Icon(Icons.receipt_long_outlined),
+                    Tooltip(
+                      message: 'Dokumen Penerimaan',
+                      child: FilledButton.tonalIcon(
+                        onPressed: () => context.push(AppRoutes.adminReceipts),
+                        icon: const Icon(Icons.receipt_long_outlined, size: 18),
+                        label: const Text('Penerimaan'),
+                        style: _softHeaderButtonStyle,
+                      ),
                     ),
-                    IconButton(
-                      tooltip: 'Riwayat Pergerakan Stok',
-                      onPressed: () => context.push(AppRoutes.adminMovements),
-                      icon: const Icon(Icons.swap_vert_circle_outlined),
+                    Tooltip(
+                      message: 'Riwayat Pergerakan Stok',
+                      child: FilledButton.tonalIcon(
+                        onPressed: () => context.push(AppRoutes.adminMovements),
+                        icon: const Icon(
+                          Icons.swap_vert_circle_outlined,
+                          size: 18,
+                        ),
+                        label: const Text('Pergerakan'),
+                        style: _softHeaderButtonStyle,
+                      ),
                     ),
                   ],
                   if (isAdmin && !isCompactViewport)
@@ -219,74 +232,37 @@ class _UnifiedProductsPageState extends ConsumerState<UnifiedProductsPage>
                     ),
                 ],
               ),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      SizedBox(
-                        width: 340,
-                        child: TextField(
-                          controller: _searchController,
-                          textInputAction: TextInputAction.search,
-                          onChanged: controller.onSearchChanged,
-                          onSubmitted: (value) => controller.loadProducts(
-                            page: 1,
-                            searchQuery: value,
-                          ),
-                          decoration: InputDecoration(
-                            hintText: 'Cari kode atau nama barang...',
-                            prefixIcon: const Icon(Icons.search),
-                            border: const OutlineInputBorder(),
-                            isDense: true,
-                            suffixIcon: IconButton(
-                              tooltip: 'Cari',
-                              onPressed: () => controller.loadProducts(
-                                page: 1,
-                                searchQuery: _searchController.text,
-                              ),
-                              icon: const Icon(Icons.arrow_forward),
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (isAdmin)
-                        SegmentedButton<bool?>(
-                          segments: const [
-                            ButtonSegment<bool?>(
-                              value: null,
-                              label: Text('Semua'),
-                            ),
-                            ButtonSegment<bool?>(
-                              value: true,
-                              label: Text('Aktif'),
-                            ),
-                            ButtonSegment<bool?>(
-                              value: false,
-                              label: Text('Nonaktif'),
-                            ),
-                          ],
-                          selected: <bool?>{state.statusFilter},
-                          onSelectionChanged: (selection) {
-                            final nextStatus = selection.first;
-                            controller.loadProducts(
-                              page: 1,
-                              statusFilter: nextStatus,
-                              updateStatusFilter: true,
-                            );
-                            _syncUrlQuery(
-                              role: role,
-                              page: 1,
-                              statusFilter: nextStatus,
-                            );
-                          },
-                        ),
-                    ],
-                  ),
+              AppFilterBar(
+                search: AppSearchField(
+                  controller: _searchController,
+                  hintText: 'Cari kode atau nama barang...',
+                  onChanged: controller.onSearchChanged,
+                  onSubmitted: (value) =>
+                      controller.loadProducts(page: 1, searchQuery: value),
                 ),
+                filters: [
+                  if (isAdmin)
+                    AppFilterChips<bool?>(
+                      options: const [
+                        AppFilterOption<bool?>(value: null, label: 'Semua'),
+                        AppFilterOption<bool?>(value: true, label: 'Aktif'),
+                        AppFilterOption<bool?>(value: false, label: 'Nonaktif'),
+                      ],
+                      selected: state.statusFilter,
+                      onSelected: (nextStatus) {
+                        controller.loadProducts(
+                          page: 1,
+                          statusFilter: nextStatus,
+                          updateStatusFilter: true,
+                        );
+                        _syncUrlQuery(
+                          role: role,
+                          page: 1,
+                          statusFilter: nextStatus,
+                        );
+                      },
+                    ),
+                ],
               ),
               const SizedBox(height: 16),
               if (state.isLoading && !state.hasLoaded)
@@ -339,13 +315,10 @@ class _UnifiedProductsPageState extends ConsumerState<UnifiedProductsPage>
                   !state.isLoading &&
                   state.error == null &&
                   state.items.isEmpty)
-                const Card(
-                  child: Padding(
-                    padding: EdgeInsets.all(32),
-                    child: Center(
-                      child: Text('Belum ada barang yang sesuai pencarian.'),
-                    ),
-                  ),
+                const AppEmptyState(
+                  icon: Icons.inventory_2_outlined,
+                  title: 'Belum ada barang yang sesuai pencarian.',
+                  message: 'Coba ubah kata kunci pencarian atau filter status.',
                 )
               else if (state.items.isNotEmpty) ...[
                 if (state.isLoading) ...[
@@ -624,20 +597,17 @@ class _UnifiedProductCard extends StatelessWidget {
                         : StatusBadge.inactive(colorScheme),
                 ],
               ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 14,
-                runSpacing: 4,
-                children: [
-                  Text('Stok layak jual: ${product.sellableStock} pcs'),
-                  Text('Dibooking: ${product.reservedStock} pcs'),
-                  Text('Ditahan sementara: ${product.tempReservedStock} pcs'),
-                  Text('Tersedia: ${product.effectiveAvailableStock} pcs'),
-                  Text('Isi dus: ${product.piecesPerBox} pcs/dus'),
-                  Text('Harga pcs: ${product.formattedPricePiece}'),
-                  Text('Harga dus: ${product.formattedPriceBox}'),
-                  if (isAdmin)
-                    Text('Modal terbaru: ${product.formattedLatestCost}'),
+              const SizedBox(height: 12),
+              AppInfoGrid(
+                entries: [
+                  ('Stok layak jual', '${product.sellableStock} pcs'),
+                  ('Tersedia', '${product.effectiveAvailableStock} pcs'),
+                  ('Dibooking', '${product.reservedStock} pcs'),
+                  ('Ditahan sementara', '${product.tempReservedStock} pcs'),
+                  ('Isi dus', '${product.piecesPerBox} pcs/dus'),
+                  ('Harga pcs', product.formattedPricePiece),
+                  ('Harga dus', product.formattedPriceBox),
+                  if (isAdmin) ('Modal terbaru', product.formattedLatestCost),
                 ],
               ),
             ],
@@ -647,3 +617,14 @@ class _UnifiedProductCard extends StatelessWidget {
     );
   }
 }
+
+/// Soft tonal style for the labelled header shortcut buttons.
+final ButtonStyle _softHeaderButtonStyle = FilledButton.styleFrom(
+  backgroundColor: const Color(0xFFFFF4EC),
+  foregroundColor: const Color(0xFFC2410C),
+  elevation: 0,
+  minimumSize: const Size(0, 40),
+  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+  textStyle: const TextStyle(fontWeight: FontWeight.w600),
+  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+);

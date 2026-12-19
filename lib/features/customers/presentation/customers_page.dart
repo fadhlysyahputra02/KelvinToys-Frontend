@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/routes.dart';
 import '../../../core/network/api_failure.dart';
+import '../../../core/widgets/app_filter_widgets.dart';
 import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
@@ -224,96 +225,37 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
                     ),
                 ],
               ),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final wideToolbar = constraints.maxWidth >= 680;
-                      final searchField = TextField(
-                        controller: _searchController,
-                        textInputAction: TextInputAction.search,
-                        onChanged: controller.onSearchChanged,
-                        onSubmitted: (value) => controller.loadCustomers(
-                          page: 1,
-                          searchQuery: value,
-                        ),
-                        decoration: InputDecoration(
-                          hintText: 'Cari nama pelanggan...',
-                          prefixIcon: const Icon(Icons.search),
-                          isDense: true,
-                          suffixIcon: IconButton(
-                            tooltip: 'Cari',
-                            onPressed: () => controller.loadCustomers(
-                              page: 1,
-                              searchQuery: _searchController.text,
-                            ),
-                            icon: const Icon(Icons.arrow_forward),
-                          ),
-                        ),
-                      );
-
-                      final statusSegmented = isAdmin
-                          ? SegmentedButton<bool?>(
-                              segments: const [
-                                ButtonSegment<bool?>(
-                                  value: null,
-                                  label: Text('Semua'),
-                                ),
-                                ButtonSegment<bool?>(
-                                  value: true,
-                                  label: Text('Aktif'),
-                                ),
-                                ButtonSegment<bool?>(
-                                  value: false,
-                                  label: Text('Nonaktif'),
-                                ),
-                              ],
-                              selected: <bool?>{state.statusFilter},
-                              onSelectionChanged: (selection) {
-                                final nextStatus = selection.first;
-                                controller.loadCustomers(
-                                  page: 1,
-                                  statusFilter: nextStatus,
-                                  updateStatusFilter: true,
-                                );
-                                _syncUrlQuery(
-                                  role: role,
-                                  page: 1,
-                                  statusFilter: nextStatus,
-                                );
-                              },
-                            )
-                          : null;
-
-                      if (wideToolbar) {
-                        return Row(
-                          children: [
-                            Expanded(child: searchField),
-                            if (statusSegmented != null) ...[
-                              const SizedBox(width: 12),
-                              statusSegmented,
-                            ],
-                          ],
-                        );
-                      }
-
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          searchField,
-                          if (statusSegmented != null) ...[
-                            const SizedBox(height: 10),
-                            SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              child: statusSegmented,
-                            ),
-                          ],
-                        ],
-                      );
-                    },
-                  ),
+              AppFilterBar(
+                search: AppSearchField(
+                  controller: _searchController,
+                  hintText: 'Cari nama pelanggan...',
+                  onChanged: controller.onSearchChanged,
+                  onSubmitted: (value) =>
+                      controller.loadCustomers(page: 1, searchQuery: value),
                 ),
+                filters: [
+                  if (isAdmin)
+                    AppFilterChips<bool?>(
+                      options: const [
+                        AppFilterOption<bool?>(value: null, label: 'Semua'),
+                        AppFilterOption<bool?>(value: true, label: 'Aktif'),
+                        AppFilterOption<bool?>(value: false, label: 'Nonaktif'),
+                      ],
+                      selected: state.statusFilter,
+                      onSelected: (nextStatus) {
+                        controller.loadCustomers(
+                          page: 1,
+                          statusFilter: nextStatus,
+                          updateStatusFilter: true,
+                        );
+                        _syncUrlQuery(
+                          role: role,
+                          page: 1,
+                          statusFilter: nextStatus,
+                        );
+                      },
+                    ),
+                ],
               ),
               const SizedBox(height: 12),
               if (state.isLoading && !state.hasLoaded)
@@ -366,36 +308,19 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
                   !state.isLoading &&
                   state.error == null &&
                   state.items.isEmpty)
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.store_mall_directory_outlined,
-                          size: 36,
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                        const SizedBox(height: 10),
-                        const Text(
-                          'Belum ada pelanggan yang sesuai pencarian.',
-                          textAlign: TextAlign.center,
-                        ),
-                        if (isAdmin &&
-                            _searchController.text.trim().isEmpty) ...[
-                          const SizedBox(height: 12),
-                          FilledButton.tonalIcon(
-                            onPressed: state.isSubmitting
-                                ? null
-                                : () => _openCreateCustomer(controller),
-                            icon: const Icon(Icons.person_add_alt_1, size: 18),
-                            label: const Text('Tambah Pelanggan'),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
+                AppEmptyState(
+                  icon: Icons.store_mall_directory_outlined,
+                  title: 'Belum ada pelanggan yang sesuai pencarian.',
+                  message: 'Coba ubah kata kunci pencarian atau filter status.',
+                  action: isAdmin && _searchController.text.trim().isEmpty
+                      ? FilledButton.tonalIcon(
+                          onPressed: state.isSubmitting
+                              ? null
+                              : () => _openCreateCustomer(controller),
+                          icon: const Icon(Icons.person_add_alt_1, size: 18),
+                          label: const Text('Tambah Pelanggan'),
+                        )
+                      : null,
                 )
               else if (state.items.isNotEmpty) ...[
                 if (state.isLoading) ...[

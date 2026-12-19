@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/network/api_failure.dart';
+import '../../../core/widgets/app_filter_widgets.dart';
 import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/status_badge.dart';
@@ -127,7 +128,7 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
         leading: IconButton(
           tooltip: 'Kembali ke Beranda',
           onPressed: () => context.go(homePath),
-          icon: const Icon(Icons.arrow_back),
+          icon: const Icon(Icons.arrow_back_rounded),
         ),
         title: const Text('Master Barang'),
       ),
@@ -154,68 +155,32 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      SizedBox(
-                        width: 340,
-                        child: TextField(
-                          controller: _searchController,
-                          textInputAction: TextInputAction.search,
-                          onChanged: controller.onSearchChanged,
-                          onSubmitted: (value) => controller.loadProducts(
-                            page: 1,
-                            searchQuery: value,
-                          ),
-                          decoration: InputDecoration(
-                            hintText: 'Cari kode atau nama barang...',
-                            prefixIcon: const Icon(Icons.search),
-                            border: const OutlineInputBorder(),
-                            isDense: true,
-                            suffixIcon: IconButton(
-                              tooltip: 'Cari',
-                              onPressed: () => controller.loadProducts(
-                                page: 1,
-                                searchQuery: _searchController.text,
-                              ),
-                              icon: const Icon(Icons.arrow_forward),
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (isAdmin)
-                        SegmentedButton<bool?>(
-                          segments: const [
-                            ButtonSegment<bool?>(
-                              value: null,
-                              label: Text('Semua'),
-                            ),
-                            ButtonSegment<bool?>(
-                              value: true,
-                              label: Text('Aktif'),
-                            ),
-                            ButtonSegment<bool?>(
-                              value: false,
-                              label: Text('Nonaktif'),
-                            ),
-                          ],
-                          selected: <bool?>{state.statusFilter},
-                          onSelectionChanged: (selection) {
-                            controller.loadProducts(
-                              page: 1,
-                              statusFilter: selection.first,
-                              updateStatusFilter: true,
-                            );
-                          },
-                        ),
-                    ],
-                  ),
+              AppFilterBar(
+                search: AppSearchField(
+                  controller: _searchController,
+                  hintText: 'Cari kode atau nama barang...',
+                  onChanged: controller.onSearchChanged,
+                  onSubmitted: (value) =>
+                      controller.loadProducts(page: 1, searchQuery: value),
                 ),
+                filters: [
+                  if (isAdmin)
+                    AppFilterChips<bool?>(
+                      options: const [
+                        AppFilterOption<bool?>(value: null, label: 'Semua'),
+                        AppFilterOption<bool?>(value: true, label: 'Aktif'),
+                        AppFilterOption<bool?>(value: false, label: 'Nonaktif'),
+                      ],
+                      selected: state.statusFilter,
+                      onSelected: (nextStatus) {
+                        controller.loadProducts(
+                          page: 1,
+                          statusFilter: nextStatus,
+                          updateStatusFilter: true,
+                        );
+                      },
+                    ),
+                ],
               ),
               const SizedBox(height: 16),
               if (state.isLoading)
@@ -265,13 +230,10 @@ class _ProductsPageState extends ConsumerState<ProductsPage> {
                   ),
                 )
               else if (state.items.isEmpty)
-                const Card(
-                  child: Padding(
-                    padding: EdgeInsets.all(32),
-                    child: Center(
-                      child: Text('Belum ada barang yang sesuai pencarian.'),
-                    ),
-                  ),
+                const AppEmptyState(
+                  icon: Icons.inventory_2_outlined,
+                  title: 'Belum ada barang yang sesuai pencarian.',
+                  message: 'Coba ubah kata kunci pencarian atau filter status.',
                 )
               else ...[
                 ...state.items.map(
@@ -391,14 +353,12 @@ class _ProductListCard extends StatelessWidget {
                         : StatusBadge.inactive(colorScheme),
                 ],
               ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 16,
-                runSpacing: 6,
-                children: [
-                  Text('Isi Dus: ${product.piecesPerBox} pcs/dus'),
-                  Text('Harga Pcs: ${product.formattedPricePiece}'),
-                  Text('Harga Dus: ${product.formattedPriceBox}'),
+              const SizedBox(height: 12),
+              AppInfoGrid(
+                entries: [
+                  ('Isi Dus', '${product.piecesPerBox} pcs/dus'),
+                  ('Harga Pcs', product.formattedPricePiece),
+                  ('Harga Dus', product.formattedPriceBox),
                 ],
               ),
               if (isAdmin) ...[
