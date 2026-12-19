@@ -242,14 +242,15 @@ class _UnifiedProductsPageState extends ConsumerState<UnifiedProductsPage>
                 ),
                 filters: [
                   if (isAdmin)
-                    AppFilterChips<bool?>(
+                    AppFilterDropdown<bool?>(
+                      label: 'Status Barang',
                       options: const [
                         AppFilterOption<bool?>(value: null, label: 'Semua'),
                         AppFilterOption<bool?>(value: true, label: 'Aktif'),
                         AppFilterOption<bool?>(value: false, label: 'Nonaktif'),
                       ],
-                      selected: state.statusFilter,
-                      onSelected: (nextStatus) {
+                      value: state.statusFilter,
+                      onChanged: (nextStatus) {
                         controller.loadProducts(
                           page: 1,
                           statusFilter: nextStatus,

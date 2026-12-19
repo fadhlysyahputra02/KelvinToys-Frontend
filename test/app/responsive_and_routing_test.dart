@@ -671,7 +671,7 @@ void main() {
         await tester.binding.setSurfaceSize(const Size(390, 844));
         await tester.pumpAndSettle();
 
-        expect(find.text('25000'), findsOneWidget);
+        expect(find.text('25.000'), findsOneWidget);
       },
     );
   });

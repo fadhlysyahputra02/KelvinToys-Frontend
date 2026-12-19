@@ -216,14 +216,15 @@ class _SalesManagementPageState extends ConsumerState<SalesManagementPage> {
                   onClear: () => controller.loadSales(page: 1, searchQuery: ''),
                 ),
                 filters: [
-                  AppFilterChips<bool?>(
+                  AppFilterDropdown<bool?>(
+                    label: 'Status Pengguna',
                     options: const [
                       AppFilterOption<bool?>(value: null, label: 'Semua'),
                       AppFilterOption<bool?>(value: true, label: 'Aktif'),
                       AppFilterOption<bool?>(value: false, label: 'Nonaktif'),
                     ],
-                    selected: state.statusFilter,
-                    onSelected: (nextStatus) {
+                    value: state.statusFilter,
+                    onChanged: (nextStatus) {
                       controller.loadSales(
                         page: 1,
                         statusFilter: nextStatus,

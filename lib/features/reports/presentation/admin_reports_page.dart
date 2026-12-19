@@ -525,7 +525,8 @@ class _AdminReportsPageState extends ConsumerState<AdminReportsPage> {
               children: [
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 430),
-                  child: AppFilterChips<_DatePreset>(
+                  child: AppFilterDropdown<_DatePreset>(
+                    label: 'Periode',
                     options: _DatePreset.values
                         .map(
                           (p) => AppFilterOption<_DatePreset>(
@@ -534,8 +535,8 @@ class _AdminReportsPageState extends ConsumerState<AdminReportsPage> {
                           ),
                         )
                         .toList(growable: false),
-                    selected: _draftPreset,
-                    onSelected: _onPresetChanged,
+                    value: _draftPreset,
+                    onChanged: _onPresetChanged,
                   ),
                 ),
                 if (_draftPreset == _DatePreset.custom) ...[
@@ -555,17 +556,15 @@ class _AdminReportsPageState extends ConsumerState<AdminReportsPage> {
                   child: AppFilterDropdown<ReportGrouping>(
                     label: 'Pengelompokan',
                     value: _draftGrouping,
-                    items: ReportGrouping.values
+                    options: ReportGrouping.values
                         .map(
-                          (g) => DropdownMenuItem(
+                          (g) => AppFilterOption<ReportGrouping>(
                             value: g,
-                            child: Text(g.displayLabel),
+                            label: g.displayLabel,
                           ),
                         )
                         .toList(growable: false),
-                    onChanged: (v) {
-                      if (v != null) setState(() => _draftGrouping = v);
-                    },
+                    onChanged: (v) => setState(() => _draftGrouping = v),
                   ),
                 ),
                 SizedBox(
@@ -573,16 +572,14 @@ class _AdminReportsPageState extends ConsumerState<AdminReportsPage> {
                   child: AppFilterDropdown<int?>(
                     label: 'Filter Sales',
                     value: _draftSalesId,
-                    items: [
-                      const DropdownMenuItem<int?>(
+                    options: [
+                      const AppFilterOption<int?>(
                         value: null,
-                        child: Text('Semua Sales'),
+                        label: 'Semua Sales',
                       ),
                       ..._salesUsers.map(
-                        (u) => DropdownMenuItem<int?>(
-                          value: u.id,
-                          child: Text(u.name),
-                        ),
+                        (u) =>
+                            AppFilterOption<int?>(value: u.id, label: u.name),
                       ),
                     ],
                     onChanged: (v) => setState(() => _draftSalesId = v),
@@ -1077,26 +1074,25 @@ class _AdminReportsPageState extends ConsumerState<AdminReportsPage> {
                   child: AppFilterDropdown<String>(
                     label: 'Urutkan Berdasarkan',
                     value: _productSortBy,
-                    items: const [
-                      DropdownMenuItem(
+                    options: const [
+                      AppFilterOption<String>(
                         value: 'net_sales',
-                        child: Text('Penjualan Bersih'),
+                        label: 'Penjualan Bersih',
                       ),
-                      DropdownMenuItem(
+                      AppFilterOption<String>(
                         value: 'gross_profit',
-                        child: Text('Laba Kotor'),
+                        label: 'Laba Kotor',
                       ),
-                      DropdownMenuItem(
+                      AppFilterOption<String>(
                         value: 'pcs_sold',
-                        child: Text('Pcs Terjual'),
+                        label: 'Pcs Terjual',
                       ),
-                      DropdownMenuItem(
+                      AppFilterOption<String>(
                         value: 'net_pcs',
-                        child: Text('Pcs Bersih'),
+                        label: 'Pcs Bersih',
                       ),
                     ],
                     onChanged: (v) {
-                      if (v == null) return;
                       setState(() => _productSortBy = v);
                       _fetchActiveTab(page: 1);
                     },
@@ -1104,7 +1100,8 @@ class _AdminReportsPageState extends ConsumerState<AdminReportsPage> {
                 ),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 270),
-                  child: AppFilterChips<String>(
+                  child: AppFilterDropdown<String>(
+                    label: 'Urutan',
                     options: const [
                       AppFilterOption<String>(
                         value: 'desc',
@@ -1112,8 +1109,8 @@ class _AdminReportsPageState extends ConsumerState<AdminReportsPage> {
                       ),
                       AppFilterOption<String>(value: 'asc', label: 'Terendah'),
                     ],
-                    selected: _productSortDir,
-                    onSelected: (dir) {
+                    value: _productSortDir,
+                    onChanged: (dir) {
                       setState(() => _productSortDir = dir);
                       _fetchActiveTab(page: 1);
                     },

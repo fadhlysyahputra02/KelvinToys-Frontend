@@ -263,7 +263,7 @@ class _ReturnsListPageState extends ConsumerState<ReturnsListPage> {
         onChanged: _onSearchChanged,
       ),
       filters: [
-        AppFilterChips<ReturnRefundStatus?>(
+        AppFilterDropdown<ReturnRefundStatus?>(
           label: 'Status Pengembalian Uang',
           options: const [
             AppFilterOption<ReturnRefundStatus?>(
@@ -283,14 +283,14 @@ class _ReturnsListPageState extends ConsumerState<ReturnsListPage> {
               label: 'Tidak Perlu Pengembalian Uang',
             ),
           ],
-          selected: _refundFilter,
-          onSelected: (value) {
+          value: _refundFilter,
+          onChanged: (value) {
             setState(() => _refundFilter = value);
             _load(page: 1, keepExisting: false);
             _syncUrlQuery(role, 1);
           },
         ),
-        AppFilterChips<ReturnInspectionStatus?>(
+        AppFilterDropdown<ReturnInspectionStatus?>(
           label: 'Status Pemeriksaan',
           options: const [
             AppFilterOption<ReturnInspectionStatus?>(
@@ -310,8 +310,8 @@ class _ReturnsListPageState extends ConsumerState<ReturnsListPage> {
               label: 'Selesai Diperiksa',
             ),
           ],
-          selected: _inspectionFilter,
-          onSelected: (value) {
+          value: _inspectionFilter,
+          onChanged: (value) {
             setState(() => _inspectionFilter = value);
             _load(page: 1, keepExisting: false);
             _syncUrlQuery(role, 1);

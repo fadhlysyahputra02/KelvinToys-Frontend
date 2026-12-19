@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/drafts/widgets/form_draft_banner.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/utils/decimal_price.dart';
+import '../../../core/utils/idr_input_formatter.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../data/products_repository.dart';
 import '../domain/product.dart';
@@ -461,6 +462,7 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
                           const SizedBox(height: 16),
                           TextFormField(
                             controller: _pricePieceController,
+                            inputFormatters: const [IdrInputFormatter()],
                             enabled: !_isSubmitting,
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
@@ -487,6 +489,7 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
                           const SizedBox(height: 16),
                           TextFormField(
                             controller: _priceBoxController,
+                            inputFormatters: const [IdrInputFormatter()],
                             enabled: !_isSubmitting,
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
