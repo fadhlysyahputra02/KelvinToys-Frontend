@@ -10,6 +10,7 @@ import '../../../core/drafts/widgets/form_draft_banner.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/recovery/recovery_repository.dart';
 import '../../../core/utils/decimal_price.dart';
+import '../../../core/utils/idr_input_formatter.dart';
 import '../../../core/utils/idempotency_key.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
@@ -143,8 +144,12 @@ class _ReturnDetailPageState extends ConsumerState<ReturnDetailPage> {
         .firstOrNull;
     setState(() {
       if (parsedMethod != null) _refundMethod = parsedMethod;
-      _cashController.text = (f['cash_amount'] as String?) ?? '';
-      _transferController.text = (f['transfer_amount'] as String?) ?? '';
+      _cashController.text = formatMoneyDraftForInput(
+        (f['cash_amount'] as String?) ?? '',
+      );
+      _transferController.text = formatMoneyDraftForInput(
+        (f['transfer_amount'] as String?) ?? '',
+      );
       _transferRefController.text = (f['transfer_reference'] as String?) ?? '';
       _refundNotesController.text = (f['notes'] as String?) ?? '';
       _refundError = null;
@@ -885,6 +890,7 @@ class _ReturnDetailPageState extends ConsumerState<ReturnDetailPage> {
               if (_refundMethod != RefundMethod.transfer) ...[
                 TextField(
                   controller: _cashController,
+                  inputFormatters: const [IdrInputFormatter()],
                   enabled: !_isSettlingRefund,
                   onChanged: (_) => _refundCoordinator.scheduleAutosave(),
                   keyboardType: const TextInputType.numberWithOptions(
@@ -899,6 +905,7 @@ class _ReturnDetailPageState extends ConsumerState<ReturnDetailPage> {
               if (_refundMethod != RefundMethod.cash) ...[
                 TextField(
                   controller: _transferController,
+                  inputFormatters: const [IdrInputFormatter()],
                   enabled: !_isSettlingRefund,
                   onChanged: (_) => _refundCoordinator.scheduleAutosave(),
                   keyboardType: const TextInputType.numberWithOptions(

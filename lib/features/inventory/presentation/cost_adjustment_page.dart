@@ -8,6 +8,7 @@ import '../../../core/drafts/local_draft_record.dart';
 import '../../../core/drafts/widgets/form_draft_banner.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/utils/decimal_price.dart';
+import '../../../core/utils/idr_input_formatter.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
 import '../data/inventory_repository.dart';
@@ -80,7 +81,9 @@ class _CostAdjustmentPageState extends ConsumerState<CostAdjustmentPage> {
   void _applyRecoveredDraft(LocalDraftRecord record) {
     final f = record.fields;
     setState(() {
-      _costController.text = (f['latest_cost_piece'] as String?) ?? '';
+      _costController.text = formatMoneyDraftForInput(
+        (f['latest_cost_piece'] as String?) ?? '',
+      );
       _reasonController.text = (f['reason'] as String?) ?? '';
       _errorMessage = null;
     });
@@ -467,6 +470,7 @@ class _CostAdjustmentPageState extends ConsumerState<CostAdjustmentPage> {
                           ],
                           TextFormField(
                             controller: _costController,
+                            inputFormatters: const [IdrInputFormatter()],
                             enabled: !_isSubmitting,
                             onChanged: (_) =>
                                 _draftCoordinator.scheduleAutosave(),

@@ -11,6 +11,7 @@ import '../../../core/drafts/widgets/form_draft_banner.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/recovery/recovery_repository.dart';
 import '../../../core/utils/decimal_price.dart';
+import '../../../core/utils/idr_input_formatter.dart';
 import '../../../core/utils/idempotency_key.dart';
 import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/responsive_center_container.dart';
@@ -118,8 +119,12 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
 
     setState(() {
       if (parsedMethod != null) _paymentMethod = parsedMethod;
-      _cashController.text = (f['cash_tendered'] as String?) ?? '';
-      _transferController.text = (f['transfer_amount'] as String?) ?? '';
+      _cashController.text = formatMoneyDraftForInput(
+        (f['cash_tendered'] as String?) ?? '',
+      );
+      _transferController.text = formatMoneyDraftForInput(
+        (f['transfer_amount'] as String?) ?? '',
+      );
       _transferRefController.text = (f['transfer_reference'] as String?) ?? '';
       _transferConfirmedManually = f['transfer_confirmed_manually'] == true;
       _notesController.text = (f['notes'] as String?) ?? '';
@@ -133,7 +138,7 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
               id,
               TextEditingController.new,
             );
-            ctrl.text = entry.value?.toString() ?? '';
+            ctrl.text = formatMoneyDraftForInput(entry.value?.toString() ?? '');
           }
         }
       }
@@ -864,6 +869,9 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
                                   width: 220,
                                   child: TextFormField(
                                     controller: ctrl,
+                                    inputFormatters: const [
+                                      IdrInputFormatter(),
+                                    ],
                                     enabled: !_isSubmitting,
                                     keyboardType:
                                         const TextInputType.numberWithOptions(
@@ -1020,6 +1028,7 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
                   if (_paymentMethod == PaymentMethod.mixed) ...[
                     TextFormField(
                       controller: _transferController,
+                      inputFormatters: const [IdrInputFormatter()],
                       enabled: !_isSubmitting,
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
@@ -1039,6 +1048,7 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
                       _paymentMethod == PaymentMethod.mixed) ...[
                     TextFormField(
                       controller: _cashController,
+                      inputFormatters: const [IdrInputFormatter()],
                       enabled: !_isSubmitting,
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,

@@ -31,8 +31,8 @@ void main() {
     });
 
     test('formats canonical decimals for editing input', () {
-      expect(DecimalPrice.formatForInput('45000.50'), '45000,50');
-      expect(DecimalPrice.formatForInput('510000.00'), '510000');
+      expect(DecimalPrice.formatForInput('45000.50'), '45.000,50');
+      expect(DecimalPrice.formatForInput('510000.00'), '510.000');
     });
   });
 }

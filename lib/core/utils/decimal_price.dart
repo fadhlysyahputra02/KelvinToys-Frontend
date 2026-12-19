@@ -104,15 +104,18 @@ class DecimalPrice {
   }
 
   /// Formats a canonical backend decimal string for editing in an Indonesian
-  /// text field (`"45000.50"` -> `"45000,50"`, `"510000.00"` -> `"510000"`).
+  /// text field with thousand separators (`"45000.50"` -> `"45.000,50"`,
+  /// `"510000.00"` -> `"510.000"`). [normalizeInput] parses it back to the
+  /// same canonical value.
   static String formatForInput(String canonicalDecimal) {
     final normalized = parseBackendDecimal(canonicalDecimal);
     if (normalized == null) return canonicalDecimal;
     final parts = normalized.split('.');
+    final grouped = _groupThousands(parts[0]);
     if (parts[1] == '00') {
-      return parts[0];
+      return grouped;
     }
-    return '${parts[0]},${parts[1]}';
+    return '$grouped,${parts[1]}';
   }
 
   /// Multiplies a canonical decimal string [unitCostPiece] by integer

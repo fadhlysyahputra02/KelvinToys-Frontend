@@ -11,6 +11,7 @@ import '../../../core/drafts/widgets/form_draft_banner.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/recovery/recovery_repository.dart';
 import '../../../core/utils/decimal_price.dart';
+import '../../../core/utils/idr_input_formatter.dart';
 import '../../../core/utils/idempotency_key.dart';
 import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/responsive_center_container.dart';
@@ -172,7 +173,9 @@ class _StockReceiptFormPageState extends ConsumerState<StockReceiptFormPage> {
             : StockInputUnit.pcs;
         draftRow.quantityController.text =
             (rowMap['quantity'] as String?) ?? '1';
-        draftRow.costController.text = (rowMap['cost'] as String?) ?? '';
+        draftRow.costController.text = formatMoneyDraftForInput(
+          (rowMap['cost'] as String?) ?? '',
+        );
         draftRow.setAsLatestCost = rowMap['set_as_latest_cost'] == true;
         final productId = rowMap['product_id'] is int
             ? rowMap['product_id'] as int
@@ -832,6 +835,9 @@ class _StockReceiptFormPageState extends ConsumerState<StockReceiptFormPage> {
                                   width: 240,
                                   child: TextFormField(
                                     controller: row.costController,
+                                    inputFormatters: const [
+                                      IdrInputFormatter(),
+                                    ],
                                     enabled: !_isSubmitting,
                                     keyboardType:
                                         const TextInputType.numberWithOptions(
