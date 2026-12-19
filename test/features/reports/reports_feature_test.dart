@@ -518,8 +518,10 @@ void main() {
         await tester.pump();
 
         // Switch preset to Hari Ini and apply BEFORE first slow response finishes
-        await tester.tap(find.text('Hari Ini'));
-        await tester.pump();
+        await tester.tap(find.text('Bulan Ini'));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(find.text('Hari Ini').last);
+        await tester.pump(const Duration(milliseconds: 400));
         await tester.tap(find.text('Terapkan'));
         await tester.pumpAndSettle();
 
@@ -814,7 +816,9 @@ void main() {
         );
 
         // Selecting "Hari Ini" shows pending notice while keeping loaded period banner
-        await tester.tap(find.text('Hari Ini'));
+        await tester.tap(find.text('Bulan Ini'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Hari Ini').last);
         await tester.pumpAndSettle();
         expect(
           find.text(

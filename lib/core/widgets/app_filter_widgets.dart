@@ -90,7 +90,7 @@ class _AppSearchFieldState extends State<AppSearchField> {
   }
 }
 
-/// One selectable option for [AppFilterChips].
+/// One selectable option for [AppFilterDropdown].
 class AppFilterOption<T> {
   const AppFilterOption({required this.value, required this.label});
 
@@ -98,141 +98,37 @@ class AppFilterOption<T> {
   final String label;
 }
 
-/// Horizontally scrolling pill filter chips (no checkmark).
+/// Soft, rounded dropdown filter with a small label above the field.
 ///
-/// The selected pill uses the soft orange tint with a deep-orange semibold
-/// label; unselected pills stay white with a subtle border.
-class AppFilterChips<T> extends StatelessWidget {
-  const AppFilterChips({
-    required this.options,
-    required this.selected,
-    required this.onSelected,
-    this.label,
-    super.key,
-  });
-
-  final List<AppFilterOption<T>> options;
-  final T selected;
-  final ValueChanged<T> onSelected;
-
-  /// Optional small group label shown above the pills.
-  final String? label;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final chips = SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          for (var i = 0; i < options.length; i++) ...[
-            if (i > 0) const SizedBox(width: 8),
-            _FilterPill(
-              label: options[i].label,
-              selected: options[i].value == selected,
-              onTap: () => onSelected(options[i].value),
-            ),
-          ],
-        ],
-      ),
-    );
-
-    if (label == null) return chips;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(left: 4, bottom: 6),
-          child: Text(
-            label!,
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: AppTheme.mutedText,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-        chips,
-      ],
-    );
-  }
-}
-
-class _FilterPill extends StatelessWidget {
-  const _FilterPill({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: label,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(999),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            curve: Curves.easeOut,
-            constraints: const BoxConstraints(minHeight: 40),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-            decoration: BoxDecoration(
-              color: selected ? AppTheme.orangeSoftPill : AppTheme.cardSurface,
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(
-                color: selected
-                    ? AppTheme.orangeBorderTint
-                    : AppTheme.subtleBorder,
-              ),
-            ),
-            child: Center(
-              widthFactor: 1,
-              child: Text(
-                label,
-                maxLines: 1,
-                style: TextStyle(
-                  fontSize: 14,
-                  height: 1.15,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                  color: selected ? AppTheme.deepOrange : AppTheme.inkText,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Dropdown filter with a small label above the field instead of a floating
-/// label inside it, so it sits calmly next to search fields and chips.
+/// This is the single-choice filter pattern for list pages: a calm white
+/// field with a warm border, an orange focus ring, and a chevron in a soft
+/// orange medallion, matching [AppSearchField] beside it. Long option labels
+/// wrap inside the opened menu and ellipsize inside the closed field, so
+/// nothing is cut off or needs horizontal scrolling.
 class AppFilterDropdown<T> extends StatelessWidget {
   const AppFilterDropdown({
     required this.label,
     required this.value,
-    required this.items,
+    required this.options,
     required this.onChanged,
     super.key,
   });
 
   final String label;
   final T value;
-  final List<DropdownMenuItem<T>> items;
-  final ValueChanged<T?>? onChanged;
+  final List<AppFilterOption<T>> options;
+  final ValueChanged<T> onChanged;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    OutlineInputBorder border(Color color, [double width = 1]) {
+      return OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide(color: color, width: width),
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -250,15 +146,61 @@ class AppFilterDropdown<T> extends StatelessWidget {
         DropdownButtonFormField<T>(
           initialValue: value,
           isExpanded: true,
-          items: items,
-          onChanged: onChanged,
-          icon: const Icon(
-            Icons.expand_more_rounded,
-            color: AppTheme.mutedText,
+          menuMaxHeight: 340,
+          items: [
+            for (final option in options)
+              DropdownMenuItem<T>(
+                value: option.value,
+                child: Text(
+                  option.label,
+                  style: theme.textTheme.bodyLarge?.copyWith(
+                    color: AppTheme.inkText,
+                  ),
+                ),
+              ),
+          ],
+          selectedItemBuilder: (context) => [
+            for (final option in options)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  option.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyLarge?.copyWith(
+                    color: AppTheme.inkText,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+          ],
+          onChanged: (next) {
+            if (next is T) onChanged(next);
+          },
+          icon: Container(
+            width: 30,
+            height: 30,
+            decoration: const BoxDecoration(
+              color: AppTheme.orangeSoftTint,
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.expand_more_rounded,
+              size: 20,
+              color: AppTheme.deepOrange,
+            ),
           ),
-          style: theme.textTheme.bodyLarge?.copyWith(color: AppTheme.inkText),
           dropdownColor: AppTheme.cardSurface,
           borderRadius: BorderRadius.circular(16),
+          elevation: 6,
+          decoration: InputDecoration(
+            filled: true,
+            fillColor: AppTheme.cardSurface,
+            contentPadding: const EdgeInsets.fromLTRB(16, 13, 10, 13),
+            enabledBorder: border(AppTheme.subtleBorder),
+            focusedBorder: border(AppTheme.primaryOrange, 1.5),
+            border: border(AppTheme.subtleBorder),
+          ),
         ),
       ],
     );
@@ -303,7 +245,7 @@ class AppFilterBar extends StatelessWidget {
             }
             if (search == null) {
               return Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   for (var i = 0; i < filters.length; i++) ...[
                     if (i > 0) const SizedBox(width: 12),
@@ -313,7 +255,7 @@ class AppFilterBar extends StatelessWidget {
               );
             }
             return Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Expanded(flex: 2, child: search!),
                 for (final filter in filters) ...[

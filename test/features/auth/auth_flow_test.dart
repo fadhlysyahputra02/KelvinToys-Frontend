@@ -222,7 +222,7 @@ void main() {
         completer.complete(_adminUser);
         await tester.pumpAndSettle();
 
-        expect(find.text('Kelvin Toys — Administrator'), findsOneWidget);
+        expect(find.text('Selamat datang kembali'), findsOneWidget);
         expect(find.text('Pengguna Sales'), findsOneWidget);
       },
     );
@@ -293,12 +293,12 @@ void main() {
 
         expect(find.text('Koneksi Gagal'), findsOneWidget);
         expect(find.text('Coba Lagi'), findsOneWidget);
-        expect(find.text('Kelvin Toys — Administrator'), findsNothing);
+        expect(find.text('Selamat datang kembali'), findsNothing);
 
         await tester.tap(find.text('Coba Lagi'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Kelvin Toys — Administrator'), findsOneWidget);
+        expect(find.text('Selamat datang kembali'), findsOneWidget);
       },
     );
 
@@ -342,7 +342,7 @@ void main() {
       await tester.pumpWidget(_buildApp(authRepository: repo));
       await tester.pumpAndSettle();
 
-      expect(find.text('Kelvin Toys — Administrator'), findsOneWidget);
+      expect(find.text('Selamat datang kembali'), findsOneWidget);
 
       await tester.tap(find.text('Keluar'));
       await tester.pumpAndSettle();

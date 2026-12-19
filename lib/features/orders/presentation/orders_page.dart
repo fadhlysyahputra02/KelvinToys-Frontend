@@ -208,7 +208,7 @@ class _OrdersPageState extends ConsumerState<OrdersPage>
                   onChanged: _onSearchChanged,
                 ),
                 filters: [
-                  AppFilterChips<OrderStatus?>(
+                  AppFilterDropdown<OrderStatus?>(
                     label: 'Status Pesanan',
                     options: [
                       const AppFilterOption<OrderStatus?>(
@@ -222,8 +222,8 @@ class _OrdersPageState extends ConsumerState<OrdersPage>
                         ),
                       ),
                     ],
-                    selected: state.statusFilter,
-                    onSelected: (v) {
+                    value: state.statusFilter,
+                    onChanged: (v) {
                       controller.load(
                         page: 1,
                         status: v,
@@ -241,16 +241,14 @@ class _OrdersPageState extends ConsumerState<OrdersPage>
                     AppFilterDropdown<int?>(
                       label: 'Sales Pemilik',
                       value: state.ownerIdFilter,
-                      items: [
-                        const DropdownMenuItem<int?>(
+                      options: [
+                        const AppFilterOption<int?>(
                           value: null,
-                          child: Text('Semua Sales'),
+                          label: 'Semua Sales',
                         ),
                         ..._salesUsers.map(
-                          (u) => DropdownMenuItem<int?>(
-                            value: u.id,
-                            child: Text(u.name),
-                          ),
+                          (u) =>
+                              AppFilterOption<int?>(value: u.id, label: u.name),
                         ),
                       ],
                       onChanged: (v) {

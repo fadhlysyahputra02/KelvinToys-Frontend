@@ -52,7 +52,8 @@ class _StockReceiptsPageState extends ConsumerState<StockReceiptsPage> {
               ),
               AppFilterBar(
                 filters: [
-                  AppFilterChips<StockReceiptType?>(
+                  AppFilterDropdown<StockReceiptType?>(
+                    label: 'Jenis Penerimaan',
                     options: const [
                       AppFilterOption<StockReceiptType?>(
                         value: null,
@@ -67,8 +68,8 @@ class _StockReceiptsPageState extends ConsumerState<StockReceiptsPage> {
                         label: 'Tambah Stok',
                       ),
                     ],
-                    selected: state.typeFilter,
-                    onSelected: (nextType) {
+                    value: state.typeFilter,
+                    onChanged: (nextType) {
                       controller.loadReceipts(
                         page: 1,
                         typeFilter: nextType,

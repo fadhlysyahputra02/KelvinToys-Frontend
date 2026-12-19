@@ -52,7 +52,8 @@ class _StockMovementsPageState extends ConsumerState<StockMovementsPage> {
               ),
               AppFilterBar(
                 filters: [
-                  AppFilterChips<StockReceiptType?>(
+                  AppFilterDropdown<StockReceiptType?>(
+                    label: 'Jenis Pergerakan',
                     options: const [
                       AppFilterOption<StockReceiptType?>(
                         value: null,
@@ -67,8 +68,8 @@ class _StockMovementsPageState extends ConsumerState<StockMovementsPage> {
                         label: 'Tambah Stok',
                       ),
                     ],
-                    selected: state.typeFilter,
-                    onSelected: (nextType) {
+                    value: state.typeFilter,
+                    onChanged: (nextType) {
                       controller.loadMovements(
                         page: 1,
                         typeFilter: nextType,
