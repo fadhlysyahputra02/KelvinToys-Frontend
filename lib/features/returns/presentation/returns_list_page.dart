@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/routes.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/utils/decimal_price.dart';
+import '../../../core/widgets/app_filter_widgets.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
 import '../../auth/domain/user_account.dart';
@@ -207,10 +208,11 @@ class _ReturnsListPageState extends ConsumerState<ReturnsListPage> {
                 title: isAdmin
                     ? 'Daftar Retur Penjualan'
                     : 'Ringkasan Retur Saya',
+                subtitle: 'Pantau pemeriksaan dan pengembalian uang retur.',
                 onBack: () => context.go(AppRoutes.homeFor(role)),
                 backTooltip: 'Kembali ke Beranda',
               ),
-              _buildFiltersCard(theme, role),
+              _buildFiltersCard(role),
               if (_isRefreshing) const LinearProgressIndicator(minHeight: 3),
               const SizedBox(height: 12),
               if (_error != null && _items.isEmpty)
@@ -221,24 +223,10 @@ class _ReturnsListPageState extends ConsumerState<ReturnsListPage> {
                   child: Center(child: CircularProgressIndicator()),
                 )
               else if (_items.isEmpty)
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(32),
-                    child: Column(
-                      children: [
-                        Icon(
-                          Icons.assignment_return_outlined,
-                          size: 48,
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                        const SizedBox(height: 12),
-                        const Text(
-                          'Belum ada data retur sesuai filter.',
-                          textAlign: TextAlign.center,
-                        ),
-                      ],
-                    ),
-                  ),
+                const AppEmptyState(
+                  icon: Icons.assignment_return_outlined,
+                  title: 'Belum ada data retur sesuai filter.',
+                  message: 'Coba ubah kata kunci pencarian atau filter status.',
                 )
               else ...[
                 if (_error != null)
@@ -267,128 +255,69 @@ class _ReturnsListPageState extends ConsumerState<ReturnsListPage> {
     );
   }
 
-  Widget _buildFiltersCard(ThemeData theme, UserRole role) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            SizedBox(
-              width: 280,
-              child: TextField(
-                controller: _searchController,
-                onChanged: _onSearchChanged,
-                decoration: InputDecoration(
-                  labelText: 'Cari no. retur / penjualan / pelanggan',
-                  prefixIcon: const Icon(Icons.search),
-                  suffixIcon: _searchController.text.isEmpty
-                      ? null
-                      : IconButton(
-                          onPressed: () {
-                            _searchController.clear();
-                            _onSearchChanged('');
-                          },
-                          icon: const Icon(Icons.clear),
-                        ),
-                ),
-              ),
+  Widget _buildFiltersCard(UserRole role) {
+    return AppFilterBar(
+      search: AppSearchField(
+        controller: _searchController,
+        hintText: 'Cari no. retur / penjualan / pelanggan',
+        onChanged: _onSearchChanged,
+      ),
+      filters: [
+        AppFilterChips<ReturnRefundStatus?>(
+          label: 'Status Pengembalian Uang',
+          options: const [
+            AppFilterOption<ReturnRefundStatus?>(
+              value: null,
+              label: 'Semua Status',
             ),
-            SizedBox(
-              width: 240,
-              child: DropdownButtonFormField<ReturnRefundStatus?>(
-                initialValue: _refundFilter,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Status Pengembalian Uang',
-                ),
-                items: const [
-                  DropdownMenuItem(
-                    value: null,
-                    child: Text(
-                      'Semua Status',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  DropdownMenuItem(
-                    value: ReturnRefundStatus.pending,
-                    child: Text(
-                      'Menunggu Pengembalian Uang',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  DropdownMenuItem(
-                    value: ReturnRefundStatus.settled,
-                    child: Text(
-                      'Pengembalian Uang Dicatat',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  DropdownMenuItem(
-                    value: ReturnRefundStatus.notRequired,
-                    child: Text(
-                      'Tidak Perlu Pengembalian Uang',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-                onChanged: (value) {
-                  setState(() => _refundFilter = value);
-                  _load(page: 1, keepExisting: false);
-                  _syncUrlQuery(role, 1);
-                },
-              ),
+            AppFilterOption<ReturnRefundStatus?>(
+              value: ReturnRefundStatus.pending,
+              label: 'Menunggu Pengembalian Uang',
             ),
-            SizedBox(
-              width: 240,
-              child: DropdownButtonFormField<ReturnInspectionStatus?>(
-                initialValue: _inspectionFilter,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Status Pemeriksaan',
-                ),
-                items: const [
-                  DropdownMenuItem(
-                    value: null,
-                    child: Text(
-                      'Semua Status',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  DropdownMenuItem(
-                    value: ReturnInspectionStatus.pending,
-                    child: Text(
-                      'Menunggu Pemeriksaan',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  DropdownMenuItem(
-                    value: ReturnInspectionStatus.partial,
-                    child: Text(
-                      'Sebagian Diperiksa',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  DropdownMenuItem(
-                    value: ReturnInspectionStatus.completed,
-                    child: Text(
-                      'Selesai Diperiksa',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-                onChanged: (value) {
-                  setState(() => _inspectionFilter = value);
-                  _load(page: 1, keepExisting: false);
-                  _syncUrlQuery(role, 1);
-                },
-              ),
+            AppFilterOption<ReturnRefundStatus?>(
+              value: ReturnRefundStatus.settled,
+              label: 'Pengembalian Uang Dicatat',
+            ),
+            AppFilterOption<ReturnRefundStatus?>(
+              value: ReturnRefundStatus.notRequired,
+              label: 'Tidak Perlu Pengembalian Uang',
             ),
           ],
+          selected: _refundFilter,
+          onSelected: (value) {
+            setState(() => _refundFilter = value);
+            _load(page: 1, keepExisting: false);
+            _syncUrlQuery(role, 1);
+          },
         ),
-      ),
+        AppFilterChips<ReturnInspectionStatus?>(
+          label: 'Status Pemeriksaan',
+          options: const [
+            AppFilterOption<ReturnInspectionStatus?>(
+              value: null,
+              label: 'Semua Status',
+            ),
+            AppFilterOption<ReturnInspectionStatus?>(
+              value: ReturnInspectionStatus.pending,
+              label: 'Menunggu Pemeriksaan',
+            ),
+            AppFilterOption<ReturnInspectionStatus?>(
+              value: ReturnInspectionStatus.partial,
+              label: 'Sebagian Diperiksa',
+            ),
+            AppFilterOption<ReturnInspectionStatus?>(
+              value: ReturnInspectionStatus.completed,
+              label: 'Selesai Diperiksa',
+            ),
+          ],
+          selected: _inspectionFilter,
+          onSelected: (value) {
+            setState(() => _inspectionFilter = value);
+            _load(page: 1, keepExisting: false);
+            _syncUrlQuery(role, 1);
+          },
+        ),
+      ],
     );
   }
 

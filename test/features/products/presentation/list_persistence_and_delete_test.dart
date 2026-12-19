@@ -531,7 +531,7 @@ void main() {
         expect(find.text('Koneksi refresh terputus.'), findsOneWidget);
 
         // Navigate back and open Customer Langganan
-        await tester.tap(find.byIcon(Icons.arrow_back));
+        await tester.tap(find.byIcon(Icons.arrow_back_rounded));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Pelanggan Langganan'));
         await tester.pumpAndSettle();

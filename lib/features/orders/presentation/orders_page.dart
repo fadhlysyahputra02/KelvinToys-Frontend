@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/routes.dart';
+import '../../../core/widgets/app_filter_widgets.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
 import '../../../core/widgets/status_badge.dart';
@@ -186,6 +187,9 @@ class _OrdersPageState extends ConsumerState<OrdersPage>
             children: [
               PageHeader(
                 title: isAdmin ? 'Semua Pesanan' : 'Pesanan Saya',
+                subtitle: isAdmin
+                    ? 'Pantau dan kelola pesanan pelanggan.'
+                    : 'Pesanan yang kamu buat untuk pelanggan.',
                 onBack: () => context.go(homePath),
                 backTooltip: 'Kembali ke Beranda',
                 actions: [
@@ -197,105 +201,73 @@ class _OrdersPageState extends ConsumerState<OrdersPage>
                     ),
                 ],
               ),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      SizedBox(
-                        width: 280,
-                        child: TextField(
-                          controller: _searchController,
-                          onChanged: _onSearchChanged,
-                          decoration: const InputDecoration(
-                            labelText: 'Cari nomor pesanan / pelanggan',
-                            prefixIcon: Icon(Icons.search),
-                            border: OutlineInputBorder(),
-                            isDense: true,
-                          ),
-                        ),
-                      ),
-                      SizedBox(
-                        width: 220,
-                        child: DropdownButtonFormField<OrderStatus?>(
-                          initialValue: state.statusFilter,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: 'Status Pesanan',
-                            border: OutlineInputBorder(),
-                            isDense: true,
-                          ),
-                          items: [
-                            const DropdownMenuItem<OrderStatus?>(
-                              value: null,
-                              child: Text('Semua Status'),
-                            ),
-                            ...OrderStatus.values.map(
-                              (s) => DropdownMenuItem<OrderStatus?>(
-                                value: s,
-                                child: Text(s.displayLabel),
-                              ),
-                            ),
-                          ],
-                          onChanged: (v) {
-                            controller.load(
-                              page: 1,
-                              status: v,
-                              clearStatus: v == null,
-                            );
-                            _syncUrlQuery(
-                              role: role,
-                              page: 1,
-                              status: v,
-                              ownerId: state.ownerIdFilter,
-                            );
-                          },
-                        ),
-                      ),
-                      if (isAdmin && _salesUsers.isNotEmpty)
-                        SizedBox(
-                          width: 220,
-                          child: DropdownButtonFormField<int?>(
-                            initialValue: state.ownerIdFilter,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Sales Pemilik',
-                              border: OutlineInputBorder(),
-                              isDense: true,
-                            ),
-                            items: [
-                              const DropdownMenuItem<int?>(
-                                value: null,
-                                child: Text('Semua Sales'),
-                              ),
-                              ..._salesUsers.map(
-                                (u) => DropdownMenuItem<int?>(
-                                  value: u.id,
-                                  child: Text(u.name),
-                                ),
-                              ),
-                            ],
-                            onChanged: (v) {
-                              controller.load(
-                                page: 1,
-                                ownerId: v,
-                                clearOwnerId: v == null,
-                              );
-                              _syncUrlQuery(
-                                role: role,
-                                page: 1,
-                                status: state.statusFilter,
-                                ownerId: v,
-                              );
-                            },
-                          ),
-                        ),
-                    ],
-                  ),
+              AppFilterBar(
+                search: AppSearchField(
+                  controller: _searchController,
+                  hintText: 'Cari nomor pesanan / pelanggan',
+                  onChanged: _onSearchChanged,
                 ),
+                filters: [
+                  AppFilterChips<OrderStatus?>(
+                    label: 'Status Pesanan',
+                    options: [
+                      const AppFilterOption<OrderStatus?>(
+                        value: null,
+                        label: 'Semua Status',
+                      ),
+                      ...OrderStatus.values.map(
+                        (status) => AppFilterOption<OrderStatus?>(
+                          value: status,
+                          label: status.displayLabel,
+                        ),
+                      ),
+                    ],
+                    selected: state.statusFilter,
+                    onSelected: (v) {
+                      controller.load(
+                        page: 1,
+                        status: v,
+                        clearStatus: v == null,
+                      );
+                      _syncUrlQuery(
+                        role: role,
+                        page: 1,
+                        status: v,
+                        ownerId: state.ownerIdFilter,
+                      );
+                    },
+                  ),
+                  if (isAdmin && _salesUsers.isNotEmpty)
+                    AppFilterDropdown<int?>(
+                      label: 'Sales Pemilik',
+                      value: state.ownerIdFilter,
+                      items: [
+                        const DropdownMenuItem<int?>(
+                          value: null,
+                          child: Text('Semua Sales'),
+                        ),
+                        ..._salesUsers.map(
+                          (u) => DropdownMenuItem<int?>(
+                            value: u.id,
+                            child: Text(u.name),
+                          ),
+                        ),
+                      ],
+                      onChanged: (v) {
+                        controller.load(
+                          page: 1,
+                          ownerId: v,
+                          clearOwnerId: v == null,
+                        );
+                        _syncUrlQuery(
+                          role: role,
+                          page: 1,
+                          status: state.statusFilter,
+                          ownerId: v,
+                        );
+                      },
+                    ),
+                ],
               ),
               if (state.isRefreshing) const LinearProgressIndicator(),
               if (state.error != null) ...[
@@ -332,13 +304,10 @@ class _OrdersPageState extends ConsumerState<OrdersPage>
                   ),
                 )
               else if (state.hasLoaded && state.items.isEmpty)
-                const Card(
-                  child: Padding(
-                    padding: EdgeInsets.all(32),
-                    child: Center(
-                      child: Text('Belum ada pesanan yang sesuai.'),
-                    ),
-                  ),
+                const AppEmptyState(
+                  icon: Icons.shopping_bag_outlined,
+                  title: 'Belum ada pesanan yang sesuai.',
+                  message: 'Coba ubah kata kunci pencarian atau filter status.',
                 )
               else ...[
                 ...state.items.map(

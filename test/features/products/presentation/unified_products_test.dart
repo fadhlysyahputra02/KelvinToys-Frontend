@@ -510,7 +510,10 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Mobil Remote Control'), findsOneWidget);
-        expect(find.text('Stok layak jual: 24 pcs'), findsOneWidget);
+        expect(
+          find.bySemanticsLabel('Stok layak jual: 24 pcs'),
+          findsOneWidget,
+        );
         expect(find.textContaining('Modal'), findsNothing);
         expect(find.text('Tambah Barang'), findsNothing);
 
@@ -748,9 +751,9 @@ void main() {
         // Logout clears unified list cache
         final element = tester.element(find.byType(KelvinToysApp));
         final container = ProviderScope.containerOf(element);
-        await tester.tap(find.byIcon(Icons.arrow_back));
+        await tester.tap(find.byIcon(Icons.arrow_back_rounded));
         await tester.pumpAndSettle();
-        await tester.tap(find.byIcon(Icons.arrow_back));
+        await tester.tap(find.byIcon(Icons.arrow_back_rounded));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Keluar'));
         await tester.pumpAndSettle();

@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/routes.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/utils/decimal_price.dart';
+import '../../../core/widgets/app_filter_widgets.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
 import '../data/inventory_repository.dart';
@@ -127,13 +128,11 @@ class _CostHistoryPageState extends ConsumerState<CostHistoryPage> {
                     ),
                     const SizedBox(height: 16),
                     if (_result!.items.isEmpty)
-                      const Card(
-                        child: Padding(
-                          padding: EdgeInsets.all(32),
-                          child: Center(
-                            child: Text('Belum ada riwayat perubahan modal.'),
-                          ),
-                        ),
+                      const AppEmptyState(
+                        icon: Icons.history_rounded,
+                        title: 'Belum ada riwayat perubahan modal.',
+                        message:
+                            'Perubahan modal barang ini akan tercatat di sini.',
                       )
                     else ...[
                       ..._result!.items.map(

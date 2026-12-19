@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/routes.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/utils/decimal_price.dart';
+import '../../../core/widgets/app_filter_widgets.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
 import '../../../core/widgets/status_badge.dart';
@@ -118,28 +119,21 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
             children: [
               PageHeader(
                 title: isAdmin ? 'Semua Penjualan' : 'Penjualan Saya',
+                subtitle: 'Riwayat penjualan yang sudah selesai.',
                 onBack: () => context.go(homePath),
                 backTooltip: 'Kembali ke Beranda',
               ),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: TextField(
-                    controller: _searchController,
-                    decoration: const InputDecoration(
-                      labelText: 'Cari nomor penjualan / pelanggan',
-                      prefixIcon: Icon(Icons.search),
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    onChanged: (_) {
-                      _debounce?.cancel();
-                      _debounce = Timer(
-                        const Duration(milliseconds: 400),
-                        () => _load(page: 1),
-                      );
-                    },
-                  ),
+              AppFilterBar(
+                search: AppSearchField(
+                  controller: _searchController,
+                  hintText: 'Cari nomor penjualan / pelanggan',
+                  onChanged: (_) {
+                    _debounce?.cancel();
+                    _debounce = Timer(
+                      const Duration(milliseconds: 400),
+                      () => _load(page: 1),
+                    );
+                  },
                 ),
               ),
               const SizedBox(height: 12),
@@ -174,13 +168,10 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                   ),
                 )
               else if (_items.isEmpty)
-                const Card(
-                  child: Padding(
-                    padding: EdgeInsets.all(32),
-                    child: Center(
-                      child: Text('Belum ada transaksi penjualan.'),
-                    ),
-                  ),
+                const AppEmptyState(
+                  icon: Icons.receipt_long_outlined,
+                  title: 'Belum ada transaksi penjualan.',
+                  message: 'Coba ubah kata kunci pencarian.',
                 )
               else ...[
                 ..._items.map(

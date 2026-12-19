@@ -347,7 +347,10 @@ void main() {
         await tester.tap(find.text('Barang & Stok'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Stok layak jual: 24 pcs'), findsOneWidget);
+        expect(
+          find.bySemanticsLabel('Stok layak jual: 24 pcs'),
+          findsOneWidget,
+        );
         expect(find.textContaining('Modal'), findsNothing);
         expect(find.text('Input Stok Awal'), findsNothing);
         expect(find.text('Input Restock'), findsNothing);
@@ -429,7 +432,10 @@ void main() {
         await tester.tap(find.text('Barang & Stok'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Modal terbaru: Belum ditetapkan'), findsOneWidget);
+        expect(
+          find.bySemanticsLabel('Modal terbaru: Belum ditetapkan'),
+          findsOneWidget,
+        );
 
         final element = tester.element(find.byType(KelvinToysApp));
         ProviderScope.containerOf(
@@ -513,7 +519,7 @@ void main() {
       final element = tester.element(find.byType(KelvinToysApp));
       final container = ProviderScope.containerOf(element);
 
-      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.tap(find.byIcon(Icons.arrow_back_rounded));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Keluar'));
       await tester.pumpAndSettle();

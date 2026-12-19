@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/routes.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/network/connection_status.dart';
+import '../../../core/widgets/app_filter_widgets.dart';
 import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
@@ -194,6 +195,7 @@ class _SalesManagementPageState extends ConsumerState<SalesManagementPage> {
             children: [
               PageHeader(
                 title: 'Pengguna Sales',
+                subtitle: 'Kelola akun dan status akses sales.',
                 onBack: () => context.go(AppRoutes.adminHome),
                 backTooltip: 'Kembali ke Beranda Admin',
                 actions: [
@@ -205,66 +207,32 @@ class _SalesManagementPageState extends ConsumerState<SalesManagementPage> {
                     ),
                 ],
               ),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      SizedBox(
-                        width: 300,
-                        child: TextField(
-                          controller: _searchController,
-                          textInputAction: TextInputAction.search,
-                          onSubmitted: (value) =>
-                              controller.loadSales(page: 1, searchQuery: value),
-                          decoration: InputDecoration(
-                            hintText: 'Cari nama atau username...',
-                            prefixIcon: const Icon(Icons.search),
-                            border: const OutlineInputBorder(),
-                            isDense: true,
-                            suffixIcon: IconButton(
-                              tooltip: 'Cari',
-                              onPressed: () => controller.loadSales(
-                                page: 1,
-                                searchQuery: _searchController.text,
-                              ),
-                              icon: const Icon(Icons.arrow_forward),
-                            ),
-                          ),
-                        ),
-                      ),
-                      SegmentedButton<bool?>(
-                        segments: const [
-                          ButtonSegment<bool?>(
-                            value: null,
-                            label: Text('Semua'),
-                          ),
-                          ButtonSegment<bool?>(
-                            value: true,
-                            label: Text('Aktif'),
-                          ),
-                          ButtonSegment<bool?>(
-                            value: false,
-                            label: Text('Nonaktif'),
-                          ),
-                        ],
-                        selected: <bool?>{state.statusFilter},
-                        onSelectionChanged: (selection) {
-                          final nextStatus = selection.first;
-                          controller.loadSales(
-                            page: 1,
-                            statusFilter: nextStatus,
-                            updateStatusFilter: true,
-                          );
-                          _syncUrlQuery(1, nextStatus);
-                        },
-                      ),
-                    ],
-                  ),
+              AppFilterBar(
+                search: AppSearchField(
+                  controller: _searchController,
+                  hintText: 'Cari nama atau username...',
+                  onSubmitted: (value) =>
+                      controller.loadSales(page: 1, searchQuery: value),
+                  onClear: () => controller.loadSales(page: 1, searchQuery: ''),
                 ),
+                filters: [
+                  AppFilterChips<bool?>(
+                    options: const [
+                      AppFilterOption<bool?>(value: null, label: 'Semua'),
+                      AppFilterOption<bool?>(value: true, label: 'Aktif'),
+                      AppFilterOption<bool?>(value: false, label: 'Nonaktif'),
+                    ],
+                    selected: state.statusFilter,
+                    onSelected: (nextStatus) {
+                      controller.loadSales(
+                        page: 1,
+                        statusFilter: nextStatus,
+                        updateStatusFilter: true,
+                      );
+                      _syncUrlQuery(1, nextStatus);
+                    },
+                  ),
+                ],
               ),
               const SizedBox(height: 16),
               if (state.isLoading)
@@ -314,13 +282,10 @@ class _SalesManagementPageState extends ConsumerState<SalesManagementPage> {
                   ),
                 )
               else if (state.items.isEmpty)
-                const Card(
-                  child: Padding(
-                    padding: EdgeInsets.all(32),
-                    child: Center(
-                      child: Text('Belum ada akun sales yang sesuai filter.'),
-                    ),
-                  ),
+                const AppEmptyState(
+                  icon: Icons.badge_outlined,
+                  title: 'Belum ada akun sales yang sesuai filter.',
+                  message: 'Coba ubah kata kunci pencarian atau filter status.',
                 )
               else ...[
                 ...state.items.map(

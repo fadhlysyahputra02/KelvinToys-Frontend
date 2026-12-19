@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/routes.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/utils/decimal_price.dart';
+import '../../../core/widgets/app_filter_widgets.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
 import '../../auth/domain/user_account.dart';
@@ -458,6 +459,7 @@ class _AdminReportsPageState extends ConsumerState<AdminReportsPage> {
             children: [
               PageHeader(
                 title: 'Laporan Penjualan & Laba Kotor',
+                subtitle: 'Ringkasan penjualan, retur, dan laba kotor.',
                 onBack: () => context.go(AppRoutes.adminHome),
                 backTooltip: 'Kembali ke Beranda',
               ),
@@ -521,12 +523,20 @@ class _AdminReportsPageState extends ConsumerState<AdminReportsPage> {
               runSpacing: 10,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                SegmentedButton<_DatePreset>(
-                  segments: _DatePreset.values
-                      .map((p) => ButtonSegment(value: p, label: Text(p.label)))
-                      .toList(growable: false),
-                  selected: {_draftPreset},
-                  onSelectionChanged: (s) => _onPresetChanged(s.first),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 430),
+                  child: AppFilterChips<_DatePreset>(
+                    options: _DatePreset.values
+                        .map(
+                          (p) => AppFilterOption<_DatePreset>(
+                            value: p,
+                            label: p.label,
+                          ),
+                        )
+                        .toList(growable: false),
+                    selected: _draftPreset,
+                    onSelected: _onPresetChanged,
+                  ),
                 ),
                 if (_draftPreset == _DatePreset.custom) ...[
                   OutlinedButton.icon(
@@ -541,14 +551,10 @@ class _AdminReportsPageState extends ConsumerState<AdminReportsPage> {
                   ),
                 ],
                 SizedBox(
-                  width: 150,
-                  child: DropdownButtonFormField<ReportGrouping>(
-                    initialValue: _draftGrouping,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Pengelompokan',
-                      isDense: true,
-                    ),
+                  width: 170,
+                  child: AppFilterDropdown<ReportGrouping>(
+                    label: 'Pengelompokan',
+                    value: _draftGrouping,
                     items: ReportGrouping.values
                         .map(
                           (g) => DropdownMenuItem(
@@ -564,13 +570,9 @@ class _AdminReportsPageState extends ConsumerState<AdminReportsPage> {
                 ),
                 SizedBox(
                   width: 210,
-                  child: DropdownButtonFormField<int?>(
-                    initialValue: _draftSalesId,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Filter Sales',
-                      isDense: true,
-                    ),
+                  child: AppFilterDropdown<int?>(
+                    label: 'Filter Sales',
+                    value: _draftSalesId,
                     items: [
                       const DropdownMenuItem<int?>(
                         value: null,
@@ -913,6 +915,7 @@ class _AdminReportsPageState extends ConsumerState<AdminReportsPage> {
                   .map(
                     (tab) => ChoiceChip(
                       label: Text(tab.label),
+                      showCheckmark: false,
                       selected: _activeTab == tab,
                       onSelected: (selected) {
                         if (!selected || _activeTab == tab) return;
@@ -1070,14 +1073,10 @@ class _AdminReportsPageState extends ConsumerState<AdminReportsPage> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 SizedBox(
-                  width: 200,
-                  child: DropdownButtonFormField<String>(
-                    initialValue: _productSortBy,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Urutkan Berdasarkan',
-                      isDense: true,
-                    ),
+                  width: 220,
+                  child: AppFilterDropdown<String>(
+                    label: 'Urutkan Berdasarkan',
+                    value: _productSortBy,
                     items: const [
                       DropdownMenuItem(
                         value: 'net_sales',
@@ -1103,16 +1102,22 @@ class _AdminReportsPageState extends ConsumerState<AdminReportsPage> {
                     },
                   ),
                 ),
-                SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: 'desc', label: Text('Tertinggi')),
-                    ButtonSegment(value: 'asc', label: Text('Terendah')),
-                  ],
-                  selected: {_productSortDir},
-                  onSelectionChanged: (s) {
-                    setState(() => _productSortDir = s.first);
-                    _fetchActiveTab(page: 1);
-                  },
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 270),
+                  child: AppFilterChips<String>(
+                    options: const [
+                      AppFilterOption<String>(
+                        value: 'desc',
+                        label: 'Tertinggi',
+                      ),
+                      AppFilterOption<String>(value: 'asc', label: 'Terendah'),
+                    ],
+                    selected: _productSortDir,
+                    onSelected: (dir) {
+                      setState(() => _productSortDir = dir);
+                      _fetchActiveTab(page: 1);
+                    },
+                  ),
                 ),
               ],
             ),
@@ -1405,11 +1410,10 @@ class _EmptyReportMessage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.all(24),
-      child: Center(
-        child: Text('Tidak ada data pada periode dan filter yang dipilih.'),
-      ),
+    return const AppEmptyState(
+      icon: Icons.bar_chart_outlined,
+      title: 'Tidak ada data pada periode dan filter yang dipilih.',
+      message: 'Coba ubah periode atau filter laporan.',
     );
   }
 }
