@@ -12,6 +12,7 @@ class AppRoutes {
   static const String adminHome = '/admin/home';
   static const String adminProducts = '/admin/barang';
   static const String adminProductCreate = '/admin/barang/tambah';
+  static const String adminProductImport = '/admin/barang/import';
   static String adminProductDetail(int id) => '/admin/barang/$id';
   static String adminProductEdit(int id) => '/admin/barang/$id/ubah';
   static String adminProductCost(int id) => '/admin/barang/$id/modal';
@@ -333,6 +334,7 @@ class AppRoutes {
         adminHome,
         adminProducts,
         adminProductCreate,
+        adminProductImport,
         adminInitialStock,
         adminRestock,
         adminReceipts,
