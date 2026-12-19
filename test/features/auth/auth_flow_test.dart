@@ -12,6 +12,7 @@ import 'package:kelvin_toys/core/network/platform/platform_auth_delegate.dart';
 import 'package:kelvin_toys/features/auth/data/auth_repository.dart';
 import 'package:kelvin_toys/features/auth/domain/user_account.dart';
 import 'package:kelvin_toys/features/sales_management/data/sales_management_repository.dart';
+import 'package:kelvin_toys/features/sales_management/domain/sales_delete_result.dart';
 import 'package:kelvin_toys/features/sales_management/domain/sales_page_result.dart';
 
 class _FakePlatformAuthDelegate implements PlatformAuthDelegate {
@@ -125,6 +126,10 @@ class _EmptySalesRepository implements SalesManagementRepository {
     required int id,
     required bool isActive,
   }) => throw UnimplementedError();
+
+  @override
+  Future<SalesDeleteResult> deleteSales({required int id}) =>
+      throw UnimplementedError();
 }
 
 const _adminUser = UserAccount(

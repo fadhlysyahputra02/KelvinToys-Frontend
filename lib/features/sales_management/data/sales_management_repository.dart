@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_failure.dart';
 import '../../auth/domain/user_account.dart';
+import '../domain/sales_delete_result.dart';
 import '../domain/sales_page_result.dart';
 
 abstract interface class SalesManagementRepository {
@@ -31,6 +32,10 @@ abstract interface class SalesManagementRepository {
     required int id,
     required String password,
   });
+
+  /// Hapus akun sales. Backend menentukan jalurnya: terhapus permanen
+  /// bila belum ada riwayat, atau dinonaktifkan bila sudah berriwayat.
+  Future<SalesDeleteResult> deleteSales({required int id});
 }
 
 class ApiSalesManagementRepository implements SalesManagementRepository {
@@ -122,6 +127,30 @@ class ApiSalesManagementRepository implements SalesManagementRepository {
       return (data['message'] as String).trim();
     }
     return 'Password akun sales berhasil direset.';
+  }
+
+  @override
+  Future<SalesDeleteResult> deleteSales({required int id}) async {
+    final json = await _apiClient.delete('$baseEndpoint/$id');
+
+    if (json is! Map<String, dynamic> || json['success'] != true) {
+      throw const InvalidResponseFormatFailure(
+        message: 'Format respons hapus akun sales tidak sesuai kontrak.',
+      );
+    }
+    final data = json['data'];
+    if (data is! Map<String, dynamic>) {
+      throw const InvalidResponseFormatFailure(
+        message: 'Field "data" hapus akun sales tidak valid.',
+      );
+    }
+    final result = SalesDeleteResult.fromData(data);
+    if (!result.deleted && !result.deactivated) {
+      throw const InvalidResponseFormatFailure(
+        message: 'Hasil hapus akun sales tidak dikenali oleh aplikasi.',
+      );
+    }
+    return result;
   }
 
   UserAccount _extractUser(dynamic json) {

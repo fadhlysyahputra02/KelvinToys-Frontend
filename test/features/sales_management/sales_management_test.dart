@@ -7,6 +7,7 @@ import 'package:kelvin_toys/core/network/api_failure.dart';
 import 'package:kelvin_toys/features/auth/data/auth_repository.dart';
 import 'package:kelvin_toys/features/auth/domain/user_account.dart';
 import 'package:kelvin_toys/features/sales_management/data/sales_management_repository.dart';
+import 'package:kelvin_toys/features/sales_management/domain/sales_delete_result.dart';
 import 'package:kelvin_toys/features/sales_management/domain/sales_page_result.dart';
 
 class _FakeAdminAuthRepository implements AuthRepository {
@@ -47,6 +48,10 @@ class _FakeSalesRepository implements SalesManagementRepository {
   int updateNameCalls = 0;
   int updateStatusCalls = 0;
   int resetPasswordCalls = 0;
+  int deleteCalls = 0;
+
+  /// Bila true, backend menonaktifkan akun karena sudah berriwayat.
+  bool deleteDeactivates = false;
   ApiFailure? nextError;
 
   @override
@@ -61,12 +66,15 @@ class _FakeSalesRepository implements SalesManagementRepository {
       nextError = null;
       throw err;
     }
+    final filtered = isActive == null
+        ? List<UserAccount>.from(_accounts)
+        : _accounts.where((a) => a.isActive == isActive).toList();
     return SalesPageResult(
-      items: List<UserAccount>.from(_accounts),
+      items: filtered,
       pagination: PaginationMeta(
         currentPage: page,
         perPage: perPage,
-        total: _accounts.length,
+        total: filtered.length,
         lastPage: 1,
       ),
     );
@@ -127,6 +135,38 @@ class _FakeSalesRepository implements SalesManagementRepository {
   }) async {
     resetPasswordCalls++;
     return 'Password akun sales berhasil direset.';
+  }
+
+  @override
+  Future<SalesDeleteResult> deleteSales({required int id}) async {
+    deleteCalls++;
+    final index = _accounts.indexWhere((a) => a.id == id);
+    final account = _accounts[index];
+    if (deleteDeactivates) {
+      final deactivated = account.copyWith(isActive: false);
+      _accounts[index] = deactivated;
+      return SalesDeleteResult(
+        deleted: false,
+        deactivated: true,
+        hasHistory: true,
+        message:
+            'Akun sales "${account.name}" (${account.username}) tidak '
+            'dihapus permanen karena sudah memiliki riwayat '
+            'transaksi/pesanan. Akun telah dinonaktifkan dan seluruh '
+            'sesi aktifnya dicabut agar riwayat tetap utuh.',
+        user: deactivated,
+      );
+    }
+    _accounts.removeAt(index);
+    return SalesDeleteResult(
+      deleted: true,
+      deactivated: false,
+      hasHistory: false,
+      message:
+          'Akun sales "${account.name}" (${account.username}) berhasil '
+          'dihapus permanen.',
+      user: account,
+    );
   }
 }
 
@@ -206,6 +246,97 @@ void main() {
         await tester.pumpAndSettle();
         expect(salesRepo.createCalls, 1);
         expect(find.text('Siti Sales'), findsOneWidget);
+      },
+    );
+
+    Future<void> openSalesPage(
+      WidgetTester tester,
+      _FakeSalesRepository salesRepo,
+    ) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appConfigProvider.overrideWithValue(
+              AppConfig.fromRaw('http://localhost:8000/api/v1'),
+            ),
+            authRepositoryProvider.overrideWithValue(
+              _FakeAdminAuthRepository(),
+            ),
+            salesManagementRepositoryProvider.overrideWithValue(salesRepo),
+          ],
+          child: const KelvinToysApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Pengguna Sales'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pengguna Sales'));
+      await tester.pumpAndSettle();
+      expect(find.text('Budi Sales'), findsOneWidget);
+    }
+
+    testWidgets(
+      'delete asks confirmation naming the account, then deletes permanently',
+      (tester) async {
+        final salesRepo = _FakeSalesRepository();
+        await openSalesPage(tester, salesRepo);
+
+        await tester.tap(find.text('Hapus'));
+        await tester.pumpAndSettle();
+
+        // Dialog konfirmasi menyebut nama dan username.
+        expect(find.text('Hapus Akun Sales?'), findsOneWidget);
+        expect(
+          find.textContaining('Akun "Budi Sales" (budi_sales) akan dihapus.'),
+          findsOneWidget,
+        );
+
+        // Batal: tidak ada panggilan hapus, akun tetap tampil.
+        await tester.tap(find.widgetWithText(TextButton, 'Batal'));
+        await tester.pumpAndSettle();
+        expect(salesRepo.deleteCalls, 0);
+        expect(find.text('Budi Sales'), findsOneWidget);
+
+        await tester.tap(find.text('Hapus'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Hapus'));
+        await tester.pumpAndSettle();
+
+        expect(salesRepo.deleteCalls, 1);
+        expect(
+          find.text(
+            'Akun sales "Budi Sales" (budi_sales) berhasil dihapus permanen.',
+          ),
+          findsOneWidget,
+        );
+        // Daftar ter-refresh: akun hilang.
+        expect(find.text('Username: budi_sales'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'delete with history shows deactivated message and refreshes list',
+      (tester) async {
+        final salesRepo = _FakeSalesRepository()..deleteDeactivates = true;
+        await openSalesPage(tester, salesRepo);
+
+        await tester.tap(find.text('Hapus'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Hapus'));
+        await tester.pumpAndSettle();
+
+        expect(salesRepo.deleteCalls, 1);
+        expect(
+          find.textContaining(
+            'tidak dihapus permanen karena sudah memiliki riwayat '
+            'transaksi/pesanan. Akun telah dinonaktifkan',
+          ),
+          findsOneWidget,
+        );
+        // Daftar ter-refresh: akun kini berstatus nonaktif.
+        expect(find.text('Budi Sales'), findsOneWidget);
+        expect(find.text('Aktifkan'), findsOneWidget);
       },
     );
 
