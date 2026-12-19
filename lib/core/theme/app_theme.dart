@@ -126,22 +126,70 @@ class AppTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: cardSurface,
+        fillColor: subtleSurface,
+        hintStyle: TextStyle(color: mutedText.withValues(alpha: 0.75)),
+        labelStyle: const TextStyle(color: mutedText),
+        floatingLabelStyle: const TextStyle(
+          color: deepOrange,
+          fontWeight: FontWeight.w600,
+        ),
+        helperStyle: const TextStyle(color: mutedText),
+        prefixIconColor: mutedText,
+        suffixIconColor: mutedText,
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: inputBorder),
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: subtleBorder),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: inputBorder),
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: subtleBorder),
+        ),
+        disabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: subtleBorder.withValues(alpha: 0.6)),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: primaryOrange, width: 1.8),
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: primaryOrange, width: 1.5),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: Color(0xFFB3261E), width: 1.2),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: Color(0xFFB3261E), width: 1.5),
         ),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
-          vertical: 14,
+          vertical: 15,
+        ),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          backgroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) return orangeSoftPill;
+            return cardSurface;
+          }),
+          foregroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) return deepOrange;
+            return mutedText;
+          }),
+          side: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return const BorderSide(color: orangeBorderTint);
+            }
+            return const BorderSide(color: subtleBorder);
+          }),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+          ),
+          textStyle: const WidgetStatePropertyAll(
+            TextStyle(fontWeight: FontWeight.w600),
+          ),
+          padding: const WidgetStatePropertyAll(
+            EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          ),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
@@ -208,8 +256,24 @@ class AppTheme {
         backgroundColor: cardSurface,
         selectedColor: orangeSoftPill,
         checkmarkColor: deepOrange,
+        disabledColor: subtleSurface,
+        shadowColor: Colors.transparent,
+        selectedShadowColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        pressElevation: 0,
         side: const BorderSide(color: subtleBorder),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+        labelStyle: const TextStyle(
+          color: inkText,
+          fontWeight: FontWeight.w500,
+        ),
+        secondaryLabelStyle: const TextStyle(
+          color: deepOrange,
+          fontWeight: FontWeight.w600,
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        iconTheme: const IconThemeData(color: mutedText, size: 18),
       ),
       tabBarTheme: const TabBarThemeData(
         labelColor: deepOrange,

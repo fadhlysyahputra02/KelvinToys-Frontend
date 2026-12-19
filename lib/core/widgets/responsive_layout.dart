@@ -55,17 +55,25 @@ class PageHeader extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               if (onBack != null) ...[
-                Container(
-                  decoration: BoxDecoration(
-                    color: colorScheme.surface,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: colorScheme.outlineVariant),
-                  ),
-                  child: IconButton(
-                    tooltip: backTooltip,
-                    onPressed: onBack,
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.arrow_back, size: 20),
+                Tooltip(
+                  message: backTooltip,
+                  child: Material(
+                    color: AppTheme.orangeSoftTint,
+                    shape: const CircleBorder(),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: onBack,
+                      customBorder: const CircleBorder(),
+                      child: const SizedBox(
+                        width: 44,
+                        height: 44,
+                        child: Icon(
+                          Icons.arrow_back_rounded,
+                          size: 20,
+                          color: AppTheme.deepOrange,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 10),
