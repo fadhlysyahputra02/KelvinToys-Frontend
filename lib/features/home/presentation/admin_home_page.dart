@@ -77,7 +77,7 @@ class AdminHomePage extends ConsumerWidget {
       route: AppRoutes.adminSalesUsers,
     ),
     _HomeMenuItem(
-      icon: Icons.warehouse_outlined,
+      icon: Icons.badge_outlined,
       title: 'Pengguna Gudang',
       subtitle:
           'Kelola akun gudang: tambah akun, ubah nama, '
@@ -85,7 +85,7 @@ class AdminHomePage extends ConsumerWidget {
       route: AppRoutes.adminWarehouseUsers,
     ),
     _HomeMenuItem(
-      icon: Icons.fact_check_outlined,
+      icon: Icons.checklist_rounded,
       title: 'Checklist Gudang',
       subtitle:
           'Pantau pesanan terkonfirmasi/final yang sudah dicek '
