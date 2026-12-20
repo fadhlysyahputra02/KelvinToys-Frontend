@@ -88,6 +88,13 @@ class AdminHomePage extends ConsumerWidget {
       subtitle: 'Lihat transaksi penjualan final, diskon, dan pembayaran.',
       route: AppRoutes.adminTransactions,
     ),
+    _HomeMenuItem(
+      icon: Icons.print_outlined,
+      title: 'Pengaturan Printer',
+      subtitle:
+          'Hubungkan printer thermal Bluetooth 80 mm dan cetak struk uji.',
+      route: AppRoutes.adminPrinter,
+    ),
   ];
 
   @override

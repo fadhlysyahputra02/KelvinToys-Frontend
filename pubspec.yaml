@@ -47,6 +47,10 @@ dependencies:
   # 11.x adalah versi tertinggi yang kompatibel dengan Dart 3.9
   # (Flutter 3.35.6); 12.0.0+ butuh Dart >=3.10, 13.x butuh Dart >=3.11.
   file_picker: ^11.0.3
+  # Pinned: 1.2.2+ requires Flutter >=3.44; 1.2.1 is tested on
+  # Flutter 3.35 / Dart 3.9, which this project targets.
+  print_bluetooth_thermal: 1.2.1
+  esc_pos_utils_plus: ^2.0.4
 
 dev_dependencies:
   flutter_test:

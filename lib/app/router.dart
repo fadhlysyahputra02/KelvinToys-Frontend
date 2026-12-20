@@ -32,6 +32,7 @@ import '../features/products/presentation/product_import_page.dart';
 import '../features/products/presentation/unified_product_create_page.dart';
 import '../features/products/presentation/unified_product_detail_page.dart';
 import '../features/products/presentation/unified_products_page.dart';
+import '../features/printer/presentation/printer_settings_page.dart';
 import '../features/reports/presentation/admin_reports_page.dart';
 import '../features/returns/presentation/return_create_page.dart';
 import '../features/returns/presentation/return_detail_page.dart';
@@ -519,6 +520,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             name: 'admin_sales_users',
             builder: (context, state) =>
                 SalesManagementPage(queryParameters: state.uri.queryParameters),
+          ),
+          GoRoute(
+            path: AppRoutes.adminPrinter,
+            name: 'admin_printer',
+            builder: (context, state) => const PrinterSettingsPage(),
           ),
           GoRoute(
             path: AppRoutes.adminSettings,

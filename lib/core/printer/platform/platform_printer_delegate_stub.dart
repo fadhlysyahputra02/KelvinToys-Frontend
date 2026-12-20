@@ -1,0 +1,40 @@
+import '../../../features/printer/domain/printer_connection_state.dart';
+import '../../../features/printer/domain/printer_device.dart';
+import 'platform_printer_delegate.dart';
+
+PlatformPrinterDelegate createDelegate() => const _UnsupportedPrinterDelegate();
+
+class _UnsupportedPrinterDelegate implements PlatformPrinterDelegate {
+  const _UnsupportedPrinterDelegate();
+
+  @override
+  bool get isSupported => false;
+
+  @override
+  Future<bool> hasBluetoothPermission() async => false;
+
+  @override
+  Future<PrinterPermissionResult> requestBluetoothPermission() async =>
+      PrinterPermissionResult.unsupported;
+
+  @override
+  Future<void> openAppSettings() async {}
+
+  @override
+  Future<bool> isBluetoothEnabled() async => false;
+
+  @override
+  Future<List<PrinterDevice>> pairedDevices() async => const <PrinterDevice>[];
+
+  @override
+  Future<bool> connect(String macAddress) async => false;
+
+  @override
+  Future<bool> disconnect() async => false;
+
+  @override
+  Future<bool> get isConnected async => false;
+
+  @override
+  Future<bool> writeBytes(List<int> bytes) async => false;
+}

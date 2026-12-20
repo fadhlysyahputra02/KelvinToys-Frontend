@@ -114,6 +114,13 @@ const List<_ShellDestination> _adminDestinations = <_ShellDestination>[
     isNotifications: true,
   ),
   _ShellDestination(
+    label: 'Printer',
+    route: AppRoutes.adminPrinter,
+    icon: Icons.print_outlined,
+    selectedIcon: Icons.print,
+    matchesPrefixes: <String>[AppRoutes.adminPrinter],
+  ),
+  _ShellDestination(
     label: 'Pengaturan',
     route: AppRoutes.adminSettings,
     icon: Icons.settings_outlined,
@@ -322,47 +329,51 @@ class _AppShellState extends ConsumerState<AppShell> {
         final theme = Theme.of(sheetContext);
         final colorScheme = theme.colorScheme;
         return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-                child: Text(
-                  'Menu Lainnya',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              ...overflowDestinations.map((dest) {
-                final selected = dest.matches(currentLocation);
-                return ListTile(
-                  leading: _destinationIcon(
-                    dest,
-                    selected: selected,
-                    unreadCount: unreadCount,
-                    color: selected
-                        ? colorScheme.primary
-                        : colorScheme.onSurfaceVariant,
-                  ),
-                  title: Text(
-                    dest.label,
-                    style: TextStyle(
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                      color: selected ? colorScheme.primary : null,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                  child: Text(
+                    'Menu Lainnya',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
-                  selected: selected,
-                  selectedTileColor: AppTheme.orangeSoftTint,
-                  onTap: () {
-                    Navigator.of(sheetContext).pop();
-                    _navigateWithGuard(dest.route);
-                  },
-                );
-              }),
-              const SizedBox(height: 8),
-            ],
+                ),
+                ...overflowDestinations.map((dest) {
+                  final selected = dest.matches(currentLocation);
+                  return ListTile(
+                    leading: _destinationIcon(
+                      dest,
+                      selected: selected,
+                      unreadCount: unreadCount,
+                      color: selected
+                          ? colorScheme.primary
+                          : colorScheme.onSurfaceVariant,
+                    ),
+                    title: Text(
+                      dest.label,
+                      style: TextStyle(
+                        fontWeight: selected
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        color: selected ? colorScheme.primary : null,
+                      ),
+                    ),
+                    selected: selected,
+                    selectedTileColor: AppTheme.orangeSoftTint,
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      _navigateWithGuard(dest.route);
+                    },
+                  );
+                }),
+                const SizedBox(height: 8),
+              ],
+            ),
           ),
         );
       },
