@@ -510,9 +510,124 @@ void main() {
         expect(repository.connectCalls, 1);
         expect(repository.lastWrittenBytes, isNotNull);
       });
+
+      test(
+        'failed open shows raw Chrome error and phone/pairing steps',
+        () async {
+          final repository = FakePrinterRepository(
+            usesChooser: true,
+            devices: const <PrinterDevice>[webPrinter],
+            connectResult: const PrinterConnectResult(
+              connected: false,
+              failureCode: 'port_gagal_dibuka',
+              attempts: 3,
+              method: 'web-serial',
+              operation: 'open',
+              domErrorName: 'NetworkError',
+              domErrorMessage: 'Failed to open serial port',
+            ),
+          );
+          final container = buildContainer(
+            repository: repository,
+            store: FakePrinterSettingsStore(saved: webPrinter),
+          );
+          final controller = container.read(printerControllerProvider.notifier);
+
+          await controller.load();
+          await controller.connectSelected();
+          final state = container.read(printerControllerProvider);
+
+          expect(state.status, PrinterConnectionStatus.failed);
+          expect(state.selectedDevice, webPrinter);
+          expect(state.message, contains('kode: port_gagal_dibuka'));
+          expect(state.message, contains('3 percobaan'));
+          expect(state.message, contains('operasi: open'));
+          expect(
+            state.message,
+            contains('error Chrome: NetworkError: Failed to open serial port'),
+          );
+          expect(state.message, contains('Putuskan printer dari HP'));
+          expect(state.message, contains('matikan Bluetooth HP'));
+          expect(state.message, contains('Ganti Printer'));
+        },
+      );
+
+      test(
+        'change printer forgets stale grant before fresh chooser pick',
+        () async {
+          const freshPrinter = PrinterDevice(
+            name: 'Printer Bluetooth (Chrome)',
+            macAddress: 'web-serial:1',
+          );
+          final repository = FakePrinterRepository(
+            usesChooser: true,
+            devices: const <PrinterDevice>[webPrinter],
+            requestDeviceResult: freshPrinter,
+          );
+          final store = FakePrinterSettingsStore(saved: webPrinter);
+          final container = buildContainer(
+            repository: repository,
+            store: store,
+          );
+          final controller = container.read(printerControllerProvider.notifier);
+
+          await controller.load();
+          await controller.changePrinter();
+          final state = container.read(printerControllerProvider);
+
+          // Stale grant revoked first, then a genuinely new pick.
+          expect(repository.callLog, <String>['forgetDevice', 'requestDevice']);
+          expect(repository.lastForgottenAddress, 'web-serial:0');
+          expect(state.status, PrinterConnectionStatus.connected);
+          expect(state.selectedDevice, freshPrinter);
+          expect(store.saved, freshPrinter);
+        },
+      );
+
+      test('cancelling change printer after forget clears selection', () async {
+        final repository = FakePrinterRepository(
+          usesChooser: true,
+          devices: const <PrinterDevice>[webPrinter],
+        );
+        final store = FakePrinterSettingsStore(saved: webPrinter);
+        final container = buildContainer(repository: repository, store: store);
+        final controller = container.read(printerControllerProvider.notifier);
+
+        await controller.load();
+        await controller.changePrinter();
+        final state = container.read(printerControllerProvider);
+
+        expect(repository.forgetCalls, 1);
+        expect(state.selectedDevice, isNull);
+        expect(store.saved, isNull);
+        expect(state.message, contains('Hubungkan Printer Bluetooth'));
+        expect(state.message, contains('kode: pilihan_dibatalkan'));
+      });
+
+      test('change printer while connected keeps printer on cancel', () async {
+        final repository = FakePrinterRepository(
+          usesChooser: true,
+          devices: const <PrinterDevice>[webPrinter],
+          requestDeviceResult: webPrinter,
+        );
+        final store = FakePrinterSettingsStore(saved: webPrinter);
+        final container = buildContainer(repository: repository, store: store);
+        final controller = container.read(printerControllerProvider.notifier);
+
+        await controller.load();
+        await controller.connectSelected();
+        repository.requestDeviceResult = null;
+        await controller.changePrinter();
+        final state = container.read(printerControllerProvider);
+
+        expect(repository.forgetCalls, 0);
+        expect(state.status, PrinterConnectionStatus.connected);
+        expect(state.selectedDevice, webPrinter);
+        expect(state.message, contains('tetap dipilih'));
+      });
     });
 
-    test('test print does nothing while disconnected', () async {
+    test('test print reopens a selected disconnected printer', () async {
       final repository = FakePrinterRepository();
       final container = buildContainer(
         repository: repository,
@@ -523,7 +638,36 @@ void main() {
       await controller.load();
       await controller.testPrint();
 
+      expect(repository.connectCalls, 1);
+      expect(repository.lastWrittenBytes, isNotNull);
+      expect(
+        container.read(printerControllerProvider).status,
+        PrinterConnectionStatus.connected,
+      );
+    });
+
+    test('test print writes nothing when reopening fails', () async {
+      final repository = FakePrinterRepository(
+        connectResult: const PrinterConnectResult(
+          connected: false,
+          failureCode: 'socket_ditolak',
+          attempts: 3,
+        ),
+      );
+      final container = buildContainer(
+        repository: repository,
+        store: FakePrinterSettingsStore(saved: testPrinter),
+      );
+      final controller = container.read(printerControllerProvider.notifier);
+
+      await controller.load();
+      await controller.testPrint();
+
       expect(repository.lastWrittenBytes, isNull);
+      expect(
+        container.read(printerControllerProvider).status,
+        PrinterConnectionStatus.failed,
+      );
     });
   });
 }

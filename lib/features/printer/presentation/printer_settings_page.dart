@@ -214,13 +214,22 @@ class _WebSerialCard extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             '1. Nyalakan printer POS80-01 dalam mode struk.\n'
-            '2. Pairing printer di Pengaturan Bluetooth komputer ini '
-            '(di Mac: Pengaturan Sistem > Bluetooth).\n'
-            '3. Tekan tombol di bawah, lalu pilih printer pada jendela '
-            'yang dibuka Chrome.\n\n'
+            '2. Putuskan printer dari HP: printer Bluetooth hanya '
+            'bisa terhubung ke satu perangkat, jadi matikan '
+            'Bluetooth HP sementara agar HP tidak menyambung lagi '
+            'sendiri.\n'
+            '3. Pairing printer di Pengaturan Bluetooth komputer ini '
+            '(di Mac: Pengaturan Sistem > Bluetooth) sampai '
+            'selesai, dan tutup tab Kelvin Toys lain atau aplikasi '
+            'lain yang mungkin memakai printer.\n'
+            '4. Tekan tombol di bawah, lalu pilih printer pada '
+            'jendela yang dibuka Chrome.\n\n'
             'Chrome mengingat izin ini, jadi setelah halaman dimuat '
-            'ulang printer tidak perlu dipilih lagi. Cetak via PDF '
-            'tetap tersedia sebagai cadangan.',
+            'ulang printer tidak perlu dipilih lagi. Bila koneksi '
+            'gagal dibuka, periksa langkah 2–3 lalu tekan Hubungkan '
+            'lagi; bila tetap gagal, tekan Ganti Printer untuk '
+            'meminta izin baru dari Chrome. Cetak via PDF tetap '
+            'tersedia sebagai cadangan.',
             style: theme.textTheme.bodyMedium?.copyWith(
               color: colorScheme.onSurfaceVariant,
             ),
@@ -615,9 +624,10 @@ class _SelectedPrinterCard extends StatelessWidget {
                     ),
                   ),
                 FilledButton.icon(
-                  onPressed: state.isConnected && !state.isPrinting
-                      ? controller.testPrint
-                      : null,
+                  // Enabled while merely selected: testPrint reopens
+                  // the printer first, so it doubles as the
+                  // reconnect-and-verify step.
+                  onPressed: !state.isBusy ? controller.testPrint : null,
                   icon: state.isPrinting
                       ? const SizedBox(
                           width: 18,
@@ -646,8 +656,8 @@ class _SelectedPrinterCard extends StatelessWidget {
             if (!state.isConnected) ...[
               const SizedBox(height: 10),
               Text(
-                'Hubungkan printer terlebih dahulu untuk memakai '
-                'Test Print.',
+                'Tekan Hubungkan, atau langsung Test Print untuk '
+                'menghubungkan ulang lalu mencetak struk uji.',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: colorScheme.onSurfaceVariant,
                 ),

@@ -30,6 +30,11 @@ abstract interface class PrinterRepository {
 
   Future<PrinterConnectResult> connect(PrinterDevice device);
 
+  /// Revokes Chrome's grant for [device] (Web Serial `forget()`), so
+  /// choosing a printer again is a fresh grant, not a stale one.
+  /// No-op on Android.
+  Future<void> forgetDevice(PrinterDevice device);
+
   Future<bool> disconnect();
 
   Future<bool> get isConnected;
@@ -75,6 +80,10 @@ class PlatformPrinterRepository implements PrinterRepository {
   @override
   Future<PrinterConnectResult> connect(PrinterDevice device) =>
       _delegate.connect(device.macAddress);
+
+  @override
+  Future<void> forgetDevice(PrinterDevice device) =>
+      _delegate.forgetDevice(device.macAddress);
 
   @override
   Future<bool> disconnect() => _delegate.disconnect();

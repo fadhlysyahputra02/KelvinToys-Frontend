@@ -5,6 +5,7 @@ import '../data/printer_repository.dart';
 import '../data/printer_settings_store.dart';
 import '../domain/printer_connection_state.dart';
 import '../domain/printer_device.dart';
+import '../domain/web_serial_diagnostics.dart';
 
 /// Immutable state for the printer settings page.
 class PrinterSettingsState {
@@ -327,7 +328,9 @@ class PrinterController extends Notifier<PrinterSettingsState> {
             'coba lagi. Cetak via PDF tetap bisa dipakai.\n'
             'Detail teknis: '
             '${PrinterConnectResult(connected: false, failureCode: e.code).failureDescription} '
-            '(kode: ${e.code}).',
+            '(kode: ${e.code}'
+            '${e.operation == null ? '' : ', operasi: ${e.operation}'}'
+            '${PrinterConnectResult(connected: false, domErrorName: e.domErrorName, domErrorMessage: e.domErrorMessage).domErrorDetail}).',
       );
       return;
     } catch (_) {
@@ -421,17 +424,7 @@ class PrinterController extends Notifier<PrinterSettingsState> {
               PrinterConnectionStatus.bluetoothUnavailable,
             _ => PrinterConnectionStatus.failed,
           },
-          message:
-              'Gagal terhubung ke ${device.displayName}. Pastikan printer '
-              'menyala, berada dalam jangkauan, dan dalam mode struk'
-              '${_repository.usesDeviceChooser ? ', sudah ter-pairing di Bluetooth komputer ini, dan tidak sedang terhubung ke tab/aplikasi lain' : ''}, '
-              'lalu coba lagi.\n'
-              'Detail teknis: ${result.failureDescription} '
-              '(kode: ${result.failureCode ?? 'tidak_diketahui'}, '
-              '${result.attempts} percobaan'
-              '${result.operation == null ? '' : ', operasi: ${result.operation}'}'
-              '${result.bonded ? '' : ', printer tidak ter-pairing di Android'}'
-              ').',
+          message: _connectFailureMessage(device, result),
         );
       }
     } catch (_) {
@@ -444,6 +437,31 @@ class PrinterController extends Notifier<PrinterSettingsState> {
             '(kode: kesalahan_tidak_dikenal).',
       );
     }
+  }
+
+  /// Failure message with the outside-the-page checklist on Chrome
+  /// (printer still on the phone, macOS pairing, other tab/app) and
+  /// the raw Chrome error in the technical detail, so a screenshot
+  /// of this banner is enough to diagnose the next step.
+  String _connectFailureMessage(
+    PrinterDevice device,
+    PrinterConnectResult result,
+  ) {
+    final guidance = _repository.usesDeviceChooser
+        ? webSerialFailureGuidance(result.failureCode)
+        : null;
+    return 'Gagal terhubung ke ${device.displayName}. Pastikan printer '
+        'menyala, berada dalam jangkauan, dan dalam mode struk'
+        '${_repository.usesDeviceChooser ? ', sudah ter-pairing di Bluetooth komputer ini, dan tidak sedang terhubung ke HP/tab/aplikasi lain' : ''}, '
+        'lalu coba lagi.'
+        '${guidance == null ? '' : '\n$guidance'}\n'
+        'Detail teknis: ${result.failureDescription} '
+        '(kode: ${result.failureCode ?? 'tidak_diketahui'}, '
+        '${result.attempts} percobaan'
+        '${result.operation == null ? '' : ', operasi: ${result.operation}'}'
+        '${result.domErrorDetail}'
+        '${result.bonded ? '' : ', printer tidak ter-pairing di Android'}'
+        ').';
   }
 
   Future<void> disconnect() async {
@@ -459,9 +477,115 @@ class PrinterController extends Notifier<PrinterSettingsState> {
     );
   }
 
-  /// Disconnects and forgets the saved printer so another one can be chosen.
+  /// Chooses another printer.
+  ///
+  /// On Chrome the chooser normally opens FIRST, inside the tap:
+  /// awaiting disconnect/store work before `requestPort()` can let
+  /// the user gesture expire, and Chrome then refuses with
+  /// `SecurityError`. Cancelling then keeps the current printer
+  /// untouched, and a different pick forgets the old grant
+  /// (`port.forget()`).
+  ///
+  /// The exception is a selected printer that is not connected
+  /// (the stale-grant case): its grant is forgotten BEFORE the
+  /// chooser, because picking the same printer again would
+  /// otherwise hand back the very grant that keeps failing to open.
+  /// Forgetting is a fast local call, well inside Chrome's gesture
+  /// window; cancelling after that leaves no selection, which the
+  /// message explains.
+  ///
+  /// On Android this disconnects and clears the saved selection so
+  /// another paired device can be chosen.
   Future<void> changePrinter() async {
     if (state.isBusy) return;
+    if (_repository.usesDeviceChooser) {
+      final previous = state.selectedDevice;
+      final forgetFirst = previous != null && !state.isConnected;
+      if (forgetFirst) {
+        try {
+          await _repository.disconnect();
+        } catch (_) {
+          // Ignore; forgetting below still revokes the grant.
+        }
+        try {
+          await _repository.forgetDevice(previous);
+        } catch (_) {
+          // Ignore; the chooser below still asks for a fresh grant.
+        }
+        try {
+          await _store.clearSelectedPrinter();
+        } catch (_) {
+          // Ignore; state is corrected by the pick/cancel below.
+        }
+      }
+      final PrinterDevice? device;
+      try {
+        device = await _repository.requestDevice();
+      } on PrinterBluetoothException catch (e) {
+        state = state.copyWith(
+          status: PrinterConnectionStatus.failed,
+          message:
+              'Pemilihan printer di Chrome gagal. Pastikan printer '
+              'sudah ter-pairing di Bluetooth komputer ini dan '
+              'menyala, lalu coba lagi. Cetak via PDF tetap bisa '
+              'dipakai.\n'
+              'Detail teknis: '
+              '${PrinterConnectResult(connected: false, failureCode: e.code).failureDescription} '
+              '(kode: ${e.code}'
+              '${e.operation == null ? '' : ', operasi: ${e.operation}'}'
+              '${PrinterConnectResult(connected: false, domErrorName: e.domErrorName, domErrorMessage: e.domErrorMessage).domErrorDetail}).',
+        );
+        return;
+      } catch (_) {
+        state = state.copyWith(
+          status: PrinterConnectionStatus.failed,
+          message:
+              'Pemilihan printer di Chrome gagal. Coba lagi, atau '
+              'cetak via PDF.\n'
+              'Detail teknis: penyebab tidak diketahui '
+              '(kode: kesalahan_tidak_dikenal).',
+        );
+        return;
+      }
+      if (device == null) {
+        state = forgetFirst
+            ? state.copyWith(
+                status: PrinterConnectionStatus.disconnected,
+                clearSelectedDevice: true,
+                message:
+                    'Pemilihan printer dibatalkan dan izin printer '
+                    'sebelumnya sudah dilupakan Chrome. Tekan '
+                    'Hubungkan Printer Bluetooth untuk memilih '
+                    'printer lagi.\n'
+                    'Detail teknis: pemilihan printer dibatalkan '
+                    '(kode: pilihan_dibatalkan).',
+              )
+            : state.copyWith(
+                message:
+                    'Pemilihan printer dibatalkan; printer '
+                    'sebelumnya tetap dipilih.\n'
+                    'Detail teknis: pemilihan printer dibatalkan '
+                    '(kode: pilihan_dibatalkan).',
+              );
+        return;
+      }
+      if (!forgetFirst &&
+          previous != null &&
+          previous.macAddress != device.macAddress) {
+        try {
+          await _repository.disconnect();
+        } catch (_) {
+          // Ignore; forgetting below still revokes the old grant.
+        }
+        try {
+          await _repository.forgetDevice(previous);
+        } catch (_) {
+          // Ignore; the new selection below is what matters.
+        }
+      }
+      await selectAndConnect(device);
+      return;
+    }
     try {
       await _repository.disconnect();
     } catch (_) {
@@ -475,15 +599,9 @@ class PrinterController extends Notifier<PrinterSettingsState> {
     state = state.copyWith(
       status: PrinterConnectionStatus.disconnected,
       clearSelectedDevice: true,
-      message: _repository.usesDeviceChooser
-          ? 'Pilih printer lain di jendela Chrome.'
-          : 'Pilih printer lain dari daftar perangkat ter-pairing.',
+      message: 'Pilih printer lain dari daftar perangkat ter-pairing.',
     );
-    if (_repository.usesDeviceChooser) {
-      await requestAndConnect();
-    } else {
-      await refreshDevices();
-    }
+    await refreshDevices();
   }
 
   /// Loads the saved selection if needed, then always re-syncs with the
@@ -638,10 +756,23 @@ class PrinterController extends Notifier<PrinterSettingsState> {
     }
   }
 
-  /// Prints the 80 mm test receipt. Never retries automatically.
+  /// Prints the 80 mm test receipt. Never retries the bytes
+  /// automatically. A selected-but-disconnected printer is reopened
+  /// first (same as Cetak on invoice/return pages), so Test Print
+  /// also works as the reconnect-and-verify step after fixing the
+  /// cause of a failed connect, instead of staying disabled.
   Future<void> testPrint({DateTime? printedAt}) async {
+    if (state.isPrinting || state.isConnecting) return;
+    if (state.selectedDevice == null) {
+      await refreshConnectionStatus();
+    }
+    if (state.selectedDevice == null) return;
+    if (!state.isConnected) {
+      await connectSelected();
+      if (!state.isConnected) return;
+    }
     final device = state.selectedDevice;
-    if (device == null || !state.isConnected || state.isPrinting) return;
+    if (device == null || state.isPrinting) return;
     state = state.copyWith(isPrinting: true, clearMessage: true);
     try {
       final bytes = await buildTestReceiptBytes(

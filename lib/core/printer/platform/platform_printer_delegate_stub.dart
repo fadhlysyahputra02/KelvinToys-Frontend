@@ -44,6 +44,9 @@ class _UnsupportedPrinterDelegate implements PlatformPrinterDelegate {
       );
 
   @override
+  Future<void> forgetDevice(String macAddress) async {}
+
+  @override
   Future<bool> disconnect() async => false;
 
   @override

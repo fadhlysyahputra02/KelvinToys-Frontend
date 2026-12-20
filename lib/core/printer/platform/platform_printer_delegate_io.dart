@@ -214,6 +214,12 @@ class _IoPrinterDelegate implements PlatformPrinterDelegate {
   }
 
   @override
+  Future<void> forgetDevice(String macAddress) async {
+    // Android pairing is managed in OS Bluetooth settings; there is
+    // no per-app grant to revoke.
+  }
+
+  @override
   Future<bool> disconnect() async {
     if (!isSupported) return false;
     try {
