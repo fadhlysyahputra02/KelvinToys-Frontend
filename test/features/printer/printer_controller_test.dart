@@ -177,6 +177,7 @@ void main() {
           connected: false,
           failureCode: 'izin_ditolak',
           attempts: 1,
+          operation: 'socket_connect',
         ),
       );
       final container = buildContainer(
@@ -192,6 +193,10 @@ void main() {
       expect(repository.connectCalls, 1);
       expect(state.status, PrinterConnectionStatus.permissionDenied);
       expect(state.message, contains('kode: izin_ditolak'));
+      // The refused Android operation is named, so a permission failure
+      // cannot be blamed on the wrong permission again (cancelDiscovery
+      // needs BLUETOOTH_SCAN, which the app deliberately does not declare).
+      expect(state.message, contains('operasi: socket_connect'));
     });
 
     test('truly disabled bluetooth blocks connect attempt', () async {

@@ -33,8 +33,12 @@ import java.util.concurrent.TimeoutException
  *   2. insecure RFCOMM (SPP UUID)
  *   3. insecure RFCOMM again after a short pause
  *
- * Discovery is cancelled before every attempt (active discovery is a classic
- * cause of RFCOMM connect failures), each attempt has a hard timeout, failed
+ * Discovery cancellation is attempted before every attempt (active discovery
+ * is a classic cause of RFCOMM connect failures), but only as best effort:
+ * on Android 12+ cancelDiscovery() requires BLUETOOTH_SCAN, which this app
+ * deliberately does not declare (paired devices only, never discovery), so
+ * its SecurityException must never fail or misclassify the connect. Each
+ * attempt has a hard timeout, failed
  * sockets are always closed, and the result carries a short diagnostic code
  * so the UI can show *why* connecting failed instead of a generic message.
  */
@@ -164,6 +168,7 @@ class PrinterBluetooth(private val context: Context) : MethodChannel.MethodCallH
             return mapOf(
                 "status" to "izin_ditolak",
                 "code" to "izin_ditolak",
+                "operation" to "cek_izin_connect",
                 "state" to null,
                 "source" to null,
             )
@@ -198,6 +203,7 @@ class PrinterBluetooth(private val context: Context) : MethodChannel.MethodCallH
             mapOf(
                 "status" to "izin_ditolak",
                 "code" to "izin_ditolak",
+                "operation" to "adapter_state",
                 "state" to null,
                 "source" to source,
             )
@@ -214,7 +220,7 @@ class PrinterBluetooth(private val context: Context) : MethodChannel.MethodCallH
     @SuppressLint("MissingPermission")
     private fun pairedDevices(): Map<String, Any?> {
         if (!hasConnectPermission()) {
-            return mapOf("code" to "izin_ditolak", "devices" to emptyList<Any>())
+            return mapOf("code" to "izin_ditolak", "operation" to "cek_izin_connect", "devices" to emptyList<Any>())
         }
         val adapter = adapter()
             ?: return mapOf(
@@ -232,7 +238,11 @@ class PrinterBluetooth(private val context: Context) : MethodChannel.MethodCallH
             }
             mapOf("code" to "ok", "devices" to devices)
         } catch (_: SecurityException) {
-            mapOf("code" to "izin_ditolak", "devices" to emptyList<Any>())
+            mapOf(
+                "code" to "izin_ditolak",
+                "operation" to "bonded_devices",
+                "devices" to emptyList<Any>(),
+            )
         } catch (_: Exception) {
             mapOf(
                 "code" to "kesalahan_tidak_dikenal",
@@ -243,7 +253,7 @@ class PrinterBluetooth(private val context: Context) : MethodChannel.MethodCallH
 
     @SuppressLint("MissingPermission")
     private fun connect(address: String): Map<String, Any?> {
-        if (!hasConnectPermission()) return failure("izin_ditolak", 0, null)
+        if (!hasConnectPermission()) return failure("izin_ditolak", 0, null, operation = "cek_izin_connect")
         val adapter = adapter() ?: return failure("bluetooth_tidak_tersedia", 0, null)
         // Deliberately no isEnabled gate here: the Dart side only calls
         // connect when the radio is on or its state is unknown, and the
@@ -261,7 +271,7 @@ class PrinterBluetooth(private val context: Context) : MethodChannel.MethodCallH
         val device = try {
             adapter.getRemoteDevice(address)
         } catch (e: SecurityException) {
-            return failure("izin_ditolak", 0, null)
+            return failure("izin_ditolak", 0, null, operation = "get_remote_device")
         } catch (e: IllegalArgumentException) {
             return failure("alamat_tidak_valid", 0, null)
         }
@@ -269,7 +279,7 @@ class PrinterBluetooth(private val context: Context) : MethodChannel.MethodCallH
         val bonded = try {
             device.bondState == BluetoothDevice.BOND_BONDED
         } catch (_: SecurityException) {
-            return failure("izin_ditolak", 0, null)
+            return failure("izin_ditolak", 0, null, operation = "bond_state")
         }
         val plan = listOf(
             Attempt(secure = true, delayBeforeMs = 0),
@@ -279,6 +289,7 @@ class PrinterBluetooth(private val context: Context) : MethodChannel.MethodCallH
 
         var lastCode = "socket_ditolak"
         var lastMethod: String? = null
+        var lastOperation: String? = null
         plan.forEachIndexed { index, attempt ->
             if (attempt.delayBeforeMs > 0) Thread.sleep(attempt.delayBeforeMs)
             lastMethod = if (attempt.secure) "aman" else "insecure"
@@ -290,12 +301,13 @@ class PrinterBluetooth(private val context: Context) : MethodChannel.MethodCallH
                 return success(attempts = index + 1, method = lastMethod)
             }
             lastCode = outcome.code
+            lastOperation = outcome.operation
             // A permission problem will not fix itself by retrying.
             if (lastCode == "izin_ditolak") {
-                return failure(lastCode, index + 1, lastMethod, bonded)
+                return failure(lastCode, index + 1, lastMethod, bonded, lastOperation)
             }
         }
-        return failure(lastCode, plan.size, lastMethod, bonded)
+        return failure(lastCode, plan.size, lastMethod, bonded, lastOperation)
     }
 
     @SuppressLint("MissingPermission")
@@ -305,14 +317,28 @@ class PrinterBluetooth(private val context: Context) : MethodChannel.MethodCallH
         secure: Boolean,
     ): ConnectOutcome {
         var candidate: BluetoothSocket? = null
+        var operation = "buat_socket"
         return try {
-            // Active discovery slows and often breaks RFCOMM connects.
-            adapter.cancelDiscovery()
+            // Active discovery slows and often breaks RFCOMM connects, so
+            // cancel it best-effort. On Android 12+ cancelDiscovery()
+            // requires BLUETOOTH_SCAN; this app only uses paired devices and
+            // deliberately does not declare that permission, so Android
+            // throws SecurityException here even when BLUETOOTH_CONNECT is
+            // granted. That must not fail the connect, and must never be
+            // reported as the connect permission being denied.
+            try {
+                adapter.cancelDiscovery()
+            } catch (_: SecurityException) {
+                // No BLUETOOTH_SCAN: nothing to cancel for us; continue.
+            } catch (_: Exception) {
+                // Best effort only; the socket attempt decides the outcome.
+            }
             candidate = if (secure) {
                 device.createRfcommSocketToServiceRecord(SPP_UUID)
             } else {
                 device.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
             }
+            operation = "socket_connect"
             connectWithTimeout(candidate)
             if (candidate.isConnected && candidate.outputStream != null) {
                 ConnectOutcome(socket = candidate, code = "ok")
@@ -322,7 +348,7 @@ class PrinterBluetooth(private val context: Context) : MethodChannel.MethodCallH
             }
         } catch (e: SecurityException) {
             candidate?.closeQuietly()
-            ConnectOutcome(socket = null, code = "izin_ditolak")
+            ConnectOutcome(socket = null, code = "izin_ditolak", operation = operation)
         } catch (e: TimeoutException) {
             candidate?.closeQuietly()
             ConnectOutcome(socket = null, code = "timeout")
@@ -350,8 +376,12 @@ class PrinterBluetooth(private val context: Context) : MethodChannel.MethodCallH
                 candidate.closeQuietly()
                 throw e
             } catch (e: Exception) {
-                // Unwrap the IOException raised by connect() itself.
-                throw (e.cause as? IOException) ?: e
+                // Unwrap the exception raised by connect() itself, so a
+                // SecurityException there is still classified as a
+                // permission refusal instead of an unknown error.
+                throw (e.cause as? IOException)
+                    ?: (e.cause as? SecurityException)
+                    ?: e
             }
         } finally {
             pool.shutdownNow()
@@ -422,17 +452,21 @@ class PrinterBluetooth(private val context: Context) : MethodChannel.MethodCallH
         attempts: Int,
         method: String?,
         bonded: Boolean = true,
+        operation: String? = null,
     ): Map<String, Any?> = mapOf(
         "connected" to false,
         "code" to code,
         "attempts" to attempts,
         "method" to method,
         "bonded" to bonded,
+        // Which Android operation was refused, so a permission failure can
+        // never again be blamed on the wrong permission.
+        "operation" to operation,
     )
 
     private data class Attempt(val secure: Boolean, val delayBeforeMs: Long)
 
-    private class ConnectOutcome(val socket: BluetoothSocket?, val code: String)
+    private class ConnectOutcome(val socket: BluetoothSocket?, val code: String, val operation: String? = null)
 
     companion object {
         const val CHANNEL_NAME = "kelvin_toys/printer_bluetooth"
