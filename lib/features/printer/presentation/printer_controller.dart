@@ -393,6 +393,50 @@ class PrinterController extends Notifier<PrinterSettingsState> {
     await refreshDevices();
   }
 
+  /// Loads saved selection/status once, for pages that only need to show
+  /// printer status (e.g. the invoice print page).
+  Future<void> ensureLoaded() async {
+    if (state.hasLoaded || state.isBusy) return;
+    await load();
+  }
+
+  /// Sends already-built ESC/POS [bytes] to the connected printer.
+  /// Returns true only when the transport accepted the bytes. Never
+  /// retries automatically, so a receipt is never printed twice silently.
+  Future<bool> printBytes(List<int> bytes, {required String label}) async {
+    final device = state.selectedDevice;
+    if (device == null || state.isPrinting) return false;
+    if (!state.isConnected) {
+      await connectSelected();
+      if (!state.isConnected) return false;
+    }
+    state = state.copyWith(isPrinting: true, clearMessage: true);
+    try {
+      final sent = await _repository.writeBytes(bytes);
+      state = state.copyWith(
+        isPrinting: false,
+        status: sent
+            ? PrinterConnectionStatus.connected
+            : PrinterConnectionStatus.disconnected,
+        message: sent
+            ? '$label terkirim ke ${device.displayName}. '
+                  'Periksa hasil cetak fisiknya.'
+            : '$label gagal dicetak. Periksa kertas dan koneksi '
+                  'printer, hubungkan ulang, lalu coba lagi.',
+      );
+      return sent;
+    } catch (_) {
+      state = state.copyWith(
+        isPrinting: false,
+        status: PrinterConnectionStatus.disconnected,
+        message:
+            '$label gagal dicetak. Periksa kertas dan koneksi '
+            'printer, hubungkan ulang, lalu coba lagi.',
+      );
+      return false;
+    }
+  }
+
   /// Prints the 80 mm test receipt. Never retries automatically.
   Future<void> testPrint({DateTime? printedAt}) async {
     final device = state.selectedDevice;

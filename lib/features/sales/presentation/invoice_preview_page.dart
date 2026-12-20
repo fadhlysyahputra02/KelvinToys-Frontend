@@ -12,9 +12,12 @@ import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
 import '../../auth/domain/user_account.dart';
 import '../../auth/presentation/auth_controller.dart';
+import '../../printer/domain/printer_connection_state.dart';
+import '../../printer/presentation/printer_controller.dart';
 import '../data/sales_repository.dart';
 import '../domain/invoice.dart';
 import '../domain/warehouse_checklist.dart';
+import 'invoice_escpos_renderer.dart';
 import 'invoice_pdf_renderer.dart';
 import 'sales_print_bundle_renderer.dart';
 import 'warehouse_checklist_pdf_renderer.dart';
@@ -109,6 +112,11 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
     final auth = ref.read(authControllerProvider);
     _activeUserId = auth is AuthAuthenticated ? auth.user.id : null;
     Future.microtask(_loadInvoice);
+    if (!kIsWeb) {
+      Future.microtask(
+        () => ref.read(printerControllerProvider.notifier).ensureLoaded(),
+      );
+    }
   }
 
   @override
@@ -326,7 +334,98 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
     }
   }
 
+  int get _escPosColumns =>
+      _layoutConfig.preset == ReceiptPaperPreset.mm58 ||
+          (_layoutConfig.preset == ReceiptPaperPreset.custom &&
+              _layoutConfig.customWidthMm < 72)
+      ? escPos58mmColumns
+      : escPos80mmColumnsDirect;
+
+  bool get _directPrintAvailable =>
+      !kIsWeb && ref.read(printerControllerProvider).selectedDevice != null;
+
   Future<void> _onPrintModePressed(SalesPrintDocumentMode mode) async {
+    if (_directPrintAvailable) {
+      await _onDirectPrintPressed(mode);
+    } else {
+      await _onPdfPrintPressed(mode);
+    }
+  }
+
+  Future<void> _onDirectPrintPressed(SalesPrintDocumentMode mode) async {
+    final inv = _invoice;
+    final chk = _checklist;
+    if (_isActing || inv == null || chk == null || !_isAuthorizedAdmin) {
+      return;
+    }
+    setState(() => _isActing = true);
+    try {
+      await _recordAuditBestEffort(
+        saleId: inv.transactionId,
+        action: 'print_requested',
+        channel: 'bluetooth',
+      );
+      if (!mounted || !_isAuthorizedAdmin) return;
+      final bytes = await buildInvoiceEscPosBytes(
+        invoice: inv,
+        checklist: chk,
+        includeInvoice: mode != SalesPrintDocumentMode.checklistOnly,
+        includeChecklist: mode != SalesPrintDocumentMode.invoiceOnly,
+        columns: _escPosColumns,
+      );
+      final sent = await ref
+          .read(printerControllerProvider.notifier)
+          .printBytes(bytes, label: mode.shortLabel);
+      if (!mounted) return;
+      if (sent) {
+        final name =
+            ref.read(printerControllerProvider).selectedDevice?.displayName ??
+            'printer';
+        AppSnackBar.showInfo(
+          '${mode.shortLabel} terkirim ke $name. Periksa hasil cetak fisiknya.',
+          context: context,
+        );
+      } else {
+        await _showDirectPrintFailure(mode);
+      }
+    } catch (_) {
+      if (!mounted) return;
+      await _showDirectPrintFailure(mode);
+    } finally {
+      if (mounted) setState(() => _isActing = false);
+    }
+  }
+
+  Future<void> _showDirectPrintFailure(SalesPrintDocumentMode mode) async {
+    final message = ref.read(printerControllerProvider).message;
+    final usePdf = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Cetak Langsung Gagal'),
+        content: Text(
+          message ??
+              'Printer tidak dapat dihubungi. Pastikan printer menyala, '
+                  'dalam mode struk, dan berada dalam jangkauan.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Tutup'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Cetak via PDF'),
+          ),
+        ],
+      ),
+    );
+    if (usePdf == true && mounted) {
+      setState(() => _isActing = false);
+      await _onPdfPrintPressed(mode);
+    }
+  }
+
+  Future<void> _onPdfPrintPressed(SalesPrintDocumentMode mode) async {
     final inv = _invoice;
     final payload = _payloadForMode(mode);
     if (_isActing || inv == null || payload == null || !_isAuthorizedAdmin) {
@@ -398,6 +497,8 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authControllerProvider);
+    // Rebuild when printer connection status changes.
+    ref.watch(printerControllerProvider);
     final isAdminSession =
         authState is AuthAuthenticated &&
         authState.user.role == UserRole.administrator;
@@ -542,28 +643,17 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
                   ),
                 ),
                 const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    SegmentedButton<ReceiptPaperPreset>(
-                      segments: ReceiptPaperPreset.values
-                          .map(
-                            (p) => ButtonSegment(
-                              value: p,
-                              label: Text(p.displayLabel),
-                            ),
-                          )
-                          .toList(growable: false),
-                      selected: {_layoutConfig.preset},
-                      onSelectionChanged: _isActing
-                          ? null
-                          : (selection) => _updatePaperPreset(selection.first),
-                    ),
-                    if (_layoutConfig.preset == ReceiptPaperPreset.custom)
-                      SizedBox(
-                        width: 140,
+                _TidySegmented<ReceiptPaperPreset>(
+                  values: ReceiptPaperPreset.values,
+                  labelOf: (p) => p.displayLabel,
+                  selected: _layoutConfig.preset,
+                  onChanged: _isActing ? null : _updatePaperPreset,
+                ),
+                if (_layoutConfig.preset == ReceiptPaperPreset.custom) ...[
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
                         child: TextField(
                           controller: _customWidthController,
                           keyboardType: TextInputType.number,
@@ -575,13 +665,17 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
                           onSubmitted: (_) => _applyCustomWidth(),
                         ),
                       ),
-                    if (_layoutConfig.preset == ReceiptPaperPreset.custom)
-                      OutlinedButton(
-                        onPressed: _applyCustomWidth,
-                        child: const Text('Terapkan'),
+                      const SizedBox(width: 10),
+                      SizedBox(
+                        height: 48,
+                        child: OutlinedButton(
+                          onPressed: _applyCustomWidth,
+                          child: const Text('Terapkan'),
+                        ),
                       ),
-                  ],
-                ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
@@ -664,47 +758,70 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
           ),
         ],
         const SizedBox(height: 12),
-        Wrap(
-          spacing: 10,
-          runSpacing: 8,
+        if (!kIsWeb) ...[
+          _buildPrinterStatusCard(theme, colorScheme),
+          const SizedBox(height: 12),
+        ],
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            FilledButton.icon(
-              onPressed:
-                  _isActing || _combinedOutput == null || !_isAuthorizedAdmin
-                  ? null
-                  : () => _onPrintModePressed(SalesPrintDocumentMode.combined),
-              icon: const Icon(Icons.print_outlined),
-              label: const Text('Cetak Struk + Checklist Gudang'),
+            _printButton(
+              primary: true,
+              icon: Icons.print_outlined,
+              label: 'Cetak Struk + Checklist Gudang',
+              enabled:
+                  !_isActing &&
+                  _isAuthorizedAdmin &&
+                  (_directPrintAvailable || _combinedOutput != null),
+              onPressed: () =>
+                  _onPrintModePressed(SalesPrintDocumentMode.combined),
             ),
-            OutlinedButton.icon(
-              onPressed:
-                  _isActing || _invoiceOutput == null || !_isAuthorizedAdmin
-                  ? null
-                  : () =>
-                        _onPrintModePressed(SalesPrintDocumentMode.invoiceOnly),
-              icon: const Icon(Icons.receipt_long_outlined),
-              label: const Text('Cetak Struk Saja'),
+            const SizedBox(height: 10),
+            _printButton(
+              icon: Icons.receipt_long_outlined,
+              label: 'Cetak Struk Saja',
+              enabled:
+                  !_isActing &&
+                  _isAuthorizedAdmin &&
+                  (_directPrintAvailable || _invoiceOutput != null),
+              onPressed: () =>
+                  _onPrintModePressed(SalesPrintDocumentMode.invoiceOnly),
             ),
-            OutlinedButton.icon(
-              onPressed:
-                  _isActing || _checklistOutput == null || !_isAuthorizedAdmin
-                  ? null
-                  : () => _onPrintModePressed(
-                      SalesPrintDocumentMode.checklistOnly,
-                    ),
-              icon: const Icon(Icons.checklist_rounded),
-              label: const Text('Cetak Checklist Gudang Saja'),
+            const SizedBox(height: 10),
+            _printButton(
+              icon: Icons.checklist_rounded,
+              label: 'Cetak Checklist Gudang Saja',
+              enabled:
+                  !_isActing &&
+                  _isAuthorizedAdmin &&
+                  (_directPrintAvailable || _checklistOutput != null),
+              onPressed: () =>
+                  _onPrintModePressed(SalesPrintDocumentMode.checklistOnly),
             ),
-            FilledButton.tonalIcon(
-              onPressed:
-                  _isActing || activePayload == null || !_isAuthorizedAdmin
-                  ? null
-                  : _onDownloadOrSharePressed,
-              icon: Icon(kIsWeb ? Icons.download : Icons.share_outlined),
-              label: Text(
-                kIsWeb
-                    ? 'Unduh PDF (${_previewMode.shortLabel})'
-                    : 'Simpan / Bagikan PDF',
+            if (_directPrintAvailable) ...[
+              const SizedBox(height: 10),
+              _printButton(
+                icon: Icons.picture_as_pdf_outlined,
+                label: 'Cetak via PDF (Cadangan)',
+                enabled:
+                    !_isActing && _isAuthorizedAdmin && activePayload != null,
+                onPressed: () => _onPdfPrintPressed(_previewMode),
+              ),
+            ],
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 52,
+              child: FilledButton.tonalIcon(
+                onPressed:
+                    _isActing || activePayload == null || !_isAuthorizedAdmin
+                    ? null
+                    : _onDownloadOrSharePressed,
+                icon: Icon(kIsWeb ? Icons.download : Icons.share_outlined),
+                label: Text(
+                  kIsWeb
+                      ? 'Unduh PDF (${_previewMode.shortLabel})'
+                      : 'Simpan / Bagikan PDF',
+                ),
               ),
             ),
           ],
@@ -716,36 +833,19 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 8,
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      '${inv.store.name} • ${inv.customerName} • '
-                      '${inv.itemCount} item (${activePayload?.output.pageFormats.length ?? _slices.length} halaman)',
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    SegmentedButton<SalesPrintDocumentMode>(
-                      segments: SalesPrintDocumentMode.values
-                          .map(
-                            (mode) => ButtonSegment(
-                              value: mode,
-                              label: Text(mode.shortLabel),
-                            ),
-                          )
-                          .toList(growable: false),
-                      selected: {_previewMode},
-                      onSelectionChanged: (selection) {
-                        setState(() {
-                          _previewMode = selection.first;
-                        });
-                      },
-                    ),
-                  ],
+                Text(
+                  '${inv.store.name} • ${inv.customerName} • '
+                  '${inv.itemCount} item (${activePayload?.output.pageFormats.length ?? _slices.length} halaman)',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                _TidySegmented<SalesPrintDocumentMode>(
+                  values: SalesPrintDocumentMode.values,
+                  labelOf: (mode) => mode.shortLabel,
+                  selected: _previewMode,
+                  onChanged: (mode) => setState(() => _previewMode = mode),
                 ),
                 const SizedBox(height: 10),
                 Wrap(
@@ -821,6 +921,224 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
           ),
         ),
       ],
+    );
+  }
+}
+
+extension _InvoicePreviewPrintUi on _InvoicePreviewPageState {
+  Widget _printButton({
+    required IconData icon,
+    required String label,
+    required bool enabled,
+    required VoidCallback onPressed,
+    bool primary = false,
+  }) {
+    final child = Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(icon, size: 20),
+        const SizedBox(width: 10),
+        Flexible(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(label, maxLines: 1),
+          ),
+        ),
+      ],
+    );
+    return SizedBox(
+      height: 52,
+      child: primary
+          ? FilledButton(onPressed: enabled ? onPressed : null, child: child)
+          : OutlinedButton(onPressed: enabled ? onPressed : null, child: child),
+    );
+  }
+
+  Widget _buildPrinterStatusCard(ThemeData theme, ColorScheme colorScheme) {
+    final printer = ref.watch(printerControllerProvider);
+    final device = printer.selectedDevice;
+    final connected = printer.isConnected && device != null;
+    final (title, subtitle, icon) = switch (printer.status) {
+      PrinterConnectionStatus.connected when device != null => (
+        'Printer terhubung: ${device.displayName}',
+        'Tombol Cetak mencetak langsung ke printer ini '
+            '($_escPosColumns kolom).',
+        Icons.bluetooth_connected,
+      ),
+      PrinterConnectionStatus.connecting when device != null => (
+        'Menghubungkan ke ${device.displayName}...',
+        'Tunggu sampai status terhubung, lalu tekan Cetak.',
+        Icons.bluetooth_searching,
+      ),
+      PrinterConnectionStatus.permissionDenied => (
+        'Izin Bluetooth belum diberikan',
+        'Berikan izin "Perangkat di sekitar" agar bisa cetak langsung, '
+            'atau gunakan Cetak via PDF.',
+        Icons.bluetooth_disabled,
+      ),
+      PrinterConnectionStatus.bluetoothOff => (
+        'Bluetooth belum menyala',
+        'Nyalakan Bluetooth untuk cetak langsung, atau gunakan '
+            'Cetak via PDF.',
+        Icons.bluetooth_disabled,
+      ),
+      _ when device != null => (
+        'Printer tersimpan: ${device.displayName}',
+        'Belum terhubung. Tekan Hubungkan, atau langsung tekan Cetak '
+            'untuk menghubungkan otomatis.',
+        Icons.print_outlined,
+      ),
+      _ => (
+        'Belum ada printer dipilih',
+        'Pilih printer di Pengaturan Printer untuk cetak langsung. '
+            'Sementara ini tombol Cetak membuka PDF.',
+        Icons.print_disabled_outlined,
+      ),
+    };
+    return Card(
+      color: connected
+          ? colorScheme.primaryContainer
+          : colorScheme.surfaceContainerHighest,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(icon),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(subtitle, style: theme.textTheme.bodySmall),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (!connected) ...[
+              const SizedBox(height: 12),
+              SizedBox(
+                height: 48,
+                child:
+                    device != null &&
+                        printer.status !=
+                            PrinterConnectionStatus.permissionDenied
+                    ? FilledButton.icon(
+                        onPressed: printer.isBusy
+                            ? null
+                            : () => ref
+                                  .read(printerControllerProvider.notifier)
+                                  .connectSelected(),
+                        icon: const Icon(Icons.bluetooth_connected),
+                        label: Text(
+                          printer.isConnecting
+                              ? 'Menghubungkan...'
+                              : 'Hubungkan Printer',
+                        ),
+                      )
+                    : OutlinedButton.icon(
+                        onPressed: () => context.go(AppRoutes.adminPrinter),
+                        icon: const Icon(Icons.settings_outlined),
+                        label: const Text('Buka Pengaturan Printer'),
+                      ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Equal-width segmented control: every segment gets the same width and
+/// height, labels shrink instead of wrapping unevenly on mobile.
+class _TidySegmented<T> extends StatelessWidget {
+  const _TidySegmented({
+    required this.values,
+    required this.labelOf,
+    required this.selected,
+    required this.onChanged,
+  });
+
+  final List<T> values;
+  final String Function(T value) labelOf;
+  final T selected;
+  final ValueChanged<T>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      height: 52,
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: colorScheme.outlineVariant),
+      ),
+      child: Row(
+        children: [
+          for (final value in values)
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: Material(
+                  color: value == selected
+                      ? colorScheme.primaryContainer
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(12),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: onChanged == null ? null : () => onChanged!(value),
+                    child: SizedBox.expand(
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          if (value == selected) ...[
+                            Icon(
+                              Icons.check,
+                              size: 16,
+                              color: colorScheme.onPrimaryContainer,
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                labelOf(value),
+                                maxLines: 1,
+                                style: TextStyle(
+                                  fontWeight: value == selected
+                                      ? FontWeight.w800
+                                      : FontWeight.w600,
+                                  color: value == selected
+                                      ? colorScheme.onPrimaryContainer
+                                      : colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

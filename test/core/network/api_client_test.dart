@@ -190,7 +190,7 @@ void main() {
       },
     );
 
-    test('maps 403, 422, 429, and SESSION_REPLACED contract errors', () async {
+    test('maps contract errors incl. login codes 409/401/500', () async {
       Future<void> expectError(
         int status,
         Map<String, dynamic> body,
@@ -265,29 +265,109 @@ void main() {
         ),
       );
 
-      // Kode khusus yang belum dikenal frontend (mis. sales sudah login
-      // di perangkat lain) harus mempertahankan pesan Indonesia backend.
+      // Sales yang sudah login di perangkat lain ditolak backend dengan
+      // 409 SALES_ALREADY_LOGGED_IN; pesannya harus tampil apa adanya,
+      // bukan keterangan gangguan server.
       await expectError(
         409,
         <String, dynamic>{
           'success': false,
           'error': <String, dynamic>{
-            'code': 'ACCOUNT_ALREADY_ACTIVE',
+            'code': 'SALES_ALREADY_LOGGED_IN',
             'message':
-                'Akun sales ini sudah login di perangkat lain. '
-                'Logout dari perangkat tersebut terlebih dahulu.',
+                'Akun sales ini sedang login di perangkat lain. Logout '
+                'dulu dari perangkat tersebut, lalu coba lagi.',
           },
         },
-        isA<HttpResponseFailure>()
-            .having((e) => e.statusCode, 'statusCode', 409)
+        isA<SalesAlreadyLoggedInFailure>().having(
+          (e) => e.message,
+          'message',
+          'Akun sales ini sedang login di perangkat lain. Logout dulu '
+              'dari perangkat tersebut, lalu coba lagi.',
+        ),
+      );
+
+      // Kredensial salah tetap pesan kredensial backend.
+      await expectError(
+        401,
+        <String, dynamic>{
+          'success': false,
+          'error': <String, dynamic>{
+            'code': 'INVALID_CREDENTIALS',
+            'message': 'Username atau password tidak valid.',
+          },
+        },
+        isA<InvalidCredentialsFailure>().having(
+          (e) => e.message,
+          'message',
+          'Username atau password tidak valid.',
+        ),
+      );
+
+      // 500 sungguhan tetap gangguan generik; pesan internal server
+      // tidak boleh bocor ke pengguna.
+      await expectError(
+        500,
+        <String, dynamic>{
+          'success': false,
+          'error': <String, dynamic>{
+            'code': 'SERVER_ERROR',
+            'message': 'SQLSTATE[HY000] connection refused',
+          },
+        },
+        isA<ServerErrorFailure>()
+            .having((e) => e.statusCode, 'statusCode', 500)
             .having(
               (e) => e.message,
               'message',
-              'Akun sales ini sudah login di perangkat lain. '
-                  'Logout dari perangkat tersebut terlebih dahulu.',
+              'Layanan sedang mengalami gangguan. Silakan coba kembali '
+                  'beberapa saat lagi.',
             ),
       );
     });
+
+    test(
+      'keeps SALES_ALREADY_LOGGED_IN message when body is not JSON-typed',
+      () async {
+        // Content-Type non-JSON membuat Dio menyerahkan body sebagai
+        // String mentah; pesan berkode khusus tetap harus terbaca.
+        final adapter = _FakeHttpClientAdapter((options) async {
+          return ResponseBody.fromString(
+            jsonEncode(<String, dynamic>{
+              'success': false,
+              'error': <String, dynamic>{
+                'code': 'SALES_ALREADY_LOGGED_IN',
+                'message':
+                    'Akun sales ini sedang login di perangkat lain. Logout '
+                    'dulu dari perangkat tersebut, lalu coba lagi.',
+              },
+            }),
+            409,
+            headers: <String, List<String>>{
+              Headers.contentTypeHeader: <String>['text/plain'],
+            },
+          );
+        });
+        final dio = Dio()..httpClientAdapter = adapter;
+        final client = ApiClient(
+          config: AppConfig.fromRaw('http://localhost:8000/api/v1'),
+          platformDelegate: _TestPlatformDelegate(),
+          dio: dio,
+        );
+
+        await expectLater(
+          () => client.post('/auth/mobile/login', data: <String, dynamic>{}),
+          throwsA(
+            isA<SalesAlreadyLoggedInFailure>().having(
+              (e) => e.message,
+              'message',
+              'Akun sales ini sedang login di perangkat lain. Logout dulu '
+                  'dari perangkat tersebut, lalu coba lagi.',
+            ),
+          ),
+        );
+      },
+    );
 
     test('attaches Bearer token on mobile and X-XSRF-TOKEN on web', () async {
       final requestedHeaders = <Map<String, dynamic>>[];
@@ -329,38 +409,33 @@ void main() {
       expect(requestedHeaders.last.containsKey('Authorization'), isFalse);
     });
 
-    test(
-      'getBytes accepts octet-stream and json and returns bytes',
-      () async {
-        String? acceptHeader;
-        final adapter = _FakeHttpClientAdapter((options) async {
-          acceptHeader = options.headers['Accept'] as String?;
-          return ResponseBody.fromBytes(
-            <int>[0x50, 0x4B, 0x03, 0x04],
-            200,
-            headers: <String, List<String>>{
-              Headers.contentTypeHeader: <String>[
-                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-              ],
-            },
-          );
-        });
-        final client = ApiClient(
-          config: AppConfig.fromRaw('http://localhost:8000/api/v1'),
-          platformDelegate: _TestPlatformDelegate(),
-          dio: Dio()..httpClientAdapter = adapter,
+    test('getBytes accepts octet-stream and json and returns bytes', () async {
+      String? acceptHeader;
+      final adapter = _FakeHttpClientAdapter((options) async {
+        acceptHeader = options.headers['Accept'] as String?;
+        return ResponseBody.fromBytes(
+          <int>[0x50, 0x4B, 0x03, 0x04],
+          200,
+          headers: <String, List<String>>{
+            Headers.contentTypeHeader: <String>[
+              'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            ],
+          },
         );
+      });
+      final client = ApiClient(
+        config: AppConfig.fromRaw('http://localhost:8000/api/v1'),
+        platformDelegate: _TestPlatformDelegate(),
+        dio: Dio()..httpClientAdapter = adapter,
+      );
 
-        final bytes = await client.getBytes(
-          '/admin/products/import/template',
-        );
+      final bytes = await client.getBytes('/admin/products/import/template');
 
-        expect(bytes, <int>[0x50, 0x4B, 0x03, 0x04]);
-        // application/json harus ikut agar error 401/500 tetap JSON.
-        expect(acceptHeader, contains('application/octet-stream'));
-        expect(acceptHeader, contains('application/json'));
-      },
-    );
+      expect(bytes, <int>[0x50, 0x4B, 0x03, 0x04]);
+      // application/json harus ikut agar error 401/500 tetap JSON.
+      expect(acceptHeader, contains('application/octet-stream'));
+      expect(acceptHeader, contains('application/json'));
+    });
 
     test('getBytes rejects empty download body', () async {
       final adapter = _FakeHttpClientAdapter((options) async {

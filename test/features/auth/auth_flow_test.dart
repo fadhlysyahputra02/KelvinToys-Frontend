@@ -259,11 +259,11 @@ void main() {
       'shows backend message when sales already logged in on another device',
       (tester) async {
         const message =
-            'Akun sales ini sudah login di perangkat lain. '
-            'Logout dari perangkat tersebut terlebih dahulu.';
+            'Akun sales ini sedang login di perangkat lain. Logout dulu '
+            'dari perangkat tersebut, lalu coba lagi.';
         final repo = _FakeAuthRepository(
           onLogin: (_, __) async {
-            throw const HttpResponseFailure(statusCode: 409, message: message);
+            throw const SalesAlreadyLoggedInFailure(message: message);
           },
         );
 
