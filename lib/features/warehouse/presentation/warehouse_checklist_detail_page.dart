@@ -202,19 +202,24 @@ class _WarehouseChecklistDetailPageState
                       Chip(label: Text(summary.orderStatusLabel)),
                     ],
                   ),
-                  const SizedBox(height: 6),
-                  Text('Pelanggan: ${summary.customerName}'),
+                  const SizedBox(height: 10),
+                  _SummaryRow(label: 'Pelanggan', value: summary.customerName),
                   if (summary.salesOwner != null)
-                    Text('Sales: ${summary.salesOwner!.displayName}'),
+                    _SummaryRow(
+                      label: 'Sales',
+                      value: summary.salesOwner!.displayName,
+                    ),
                   if (summary.saleNumber != null)
-                    Text('Penjualan: ${summary.saleNumber}'),
+                    _SummaryRow(label: 'Penjualan', value: summary.saleNumber!),
                   if (date != null)
-                    Text(
-                      '${summary.isFinalized ? 'Final/lunas' : 'Terkonfirmasi'}: '
-                      '${formatIndonesianDateTime(date)}',
+                    _SummaryRow(
+                      label: summary.isFinalized
+                          ? 'Final/lunas'
+                          : 'Terkonfirmasi',
+                      value: formatIndonesianDateTime(date),
                     ),
                   if (summary.notes != null && summary.notes!.trim().isNotEmpty)
-                    Text('Catatan: ${summary.notes}'),
+                    _SummaryRow(label: 'Catatan', value: summary.notes!),
                   const SizedBox(height: 16),
                   Row(
                     children: [
@@ -346,6 +351,42 @@ class _WarehouseChecklistDetailPageState
                 label: const Text('Buka Lagi Checklist'),
               ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Baris ringkasan label : nilai dengan lebar label tetap, supaya titik
+/// dua sejajar vertikal dan nilai panjang wrap tanpa menggesernya.
+class _SummaryRow extends StatelessWidget {
+  const _SummaryRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final labelStyle = theme.textTheme.bodyMedium?.copyWith(
+      color: AppTheme.mutedText,
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(width: 116, child: Text(label, style: labelStyle)),
+          Text(':', style: labelStyle),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              value,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
         ],
       ),
     );

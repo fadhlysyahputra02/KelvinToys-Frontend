@@ -90,7 +90,7 @@ class _WarehouseHomePageState extends ConsumerState<WarehouseHomePage> {
               final wide = constraints.maxWidth >= 720;
               final cards = <Widget>[
                 _MenuCard(
-                  icon: Icons.fact_check_outlined,
+                  icon: Icons.checklist_rounded,
                   title: 'Checklist Pengambilan',
                   subtitle: _isLoading
                       ? 'Memuat...'
@@ -112,6 +112,7 @@ class _WarehouseHomePageState extends ConsumerState<WarehouseHomePage> {
               ];
               if (!wide) {
                 return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     for (var i = 0; i < cards.length; i++) ...[
                       if (i > 0) const SizedBox(height: 12),
@@ -213,36 +214,66 @@ class _MenuCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    // Sama seperti kartu menu beranda admin: full width, ikon kiri,
+    // judul + deskripsi di sampingnya, chevron di kanan.
     return Card(
       clipBehavior: Clip.antiAlias,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: const BorderSide(color: AppTheme.subtleBorder),
+      ),
       child: InkWell(
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.all(18),
-          child: Column(
+          child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                width: 46,
-                height: 46,
-                decoration: const BoxDecoration(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
                   color: AppTheme.orangeSoftTint,
-                  shape: BoxShape.circle,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppTheme.orangeBorderTint),
                 ),
-                child: Icon(icon, color: AppTheme.deepOrange, size: 24),
+                child: Icon(icon, color: AppTheme.primaryOrange),
               ),
-              const SizedBox(height: 12),
-              Text(
-                title,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      subtitle,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: AppTheme.mutedText,
+              const SizedBox(width: 8),
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: AppTheme.orangeSoftTint,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: AppTheme.deepOrange,
                 ),
               ),
             ],
