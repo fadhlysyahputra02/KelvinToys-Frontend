@@ -446,8 +446,10 @@ class ApiClient {
               'Username atau password salah, atau akun nonaktif.',
         );
       case 'SESSION_REPLACED':
-        return const SessionReplacedFailure(
-          message: 'Akun Anda digunakan untuk login pada perangkat lain.',
+        return SessionReplacedFailure(
+          message:
+              serverMessage ??
+              'Akun Anda digunakan untuk login pada perangkat lain.',
         );
       case 'ACCOUNT_DISABLED':
         return AccountDisabledFailure(
@@ -848,9 +850,13 @@ class ApiClient {
       );
     }
 
+    // Unknown/special error codes (e.g. a login rejected because the
+    // account is already active on another device) must keep the
+    // backend's Indonesian message so it can be shown as-is.
     return HttpResponseFailure(
       statusCode: statusCode,
       message:
+          serverMessage ??
           'Layanan sedang mengalami gangguan. Silakan coba kembali beberapa saat lagi.',
     );
   }

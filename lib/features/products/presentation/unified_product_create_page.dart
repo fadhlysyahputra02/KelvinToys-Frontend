@@ -766,14 +766,54 @@ class _UnifiedProductCreatePageState
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Text(
-                            'Harga dan modal',
+                            'Modal dan harga',
                             style: theme.textTheme.titleMedium?.copyWith(
                               fontWeight: FontWeight.bold,
                             ),
                           ),
                           const SizedBox(height: 16),
+                          // Urutan field: modal paling atas, lalu harga per
+                          // pcs, terakhir harga per dus.
                           ResponsiveFormPair(
                             first: TextFormField(
+                              controller: _latestCostController,
+                              inputFormatters: const [IdrInputFormatter()],
+                              enabled: !_isSubmitting,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              onChanged: (_) =>
+                                  _onIdentityOrPriceChanged(costChanged: true),
+                              decoration: InputDecoration(
+                                labelText: _includeInitialStock
+                                    ? 'Modal Acuan per Pcs (Wajib untuk stok awal)'
+                                    : 'Modal Acuan per Pcs (Opsional)',
+                                prefixText: 'Rp ',
+                                suffixIcon: const FieldHelpIcon(
+                                  message:
+                                      'Biarkan kosong jika modal belum ditetapkan. Nilai Rp 0 berbeda dengan modal kosong.',
+                                ),
+                                border: const OutlineInputBorder(),
+                                errorText: _fieldErrors['latest_cost_piece']
+                                    ?.firstOrNull,
+                              ),
+                              validator: (value) {
+                                final trimmed = value?.trim() ?? '';
+                                if (trimmed.isEmpty) {
+                                  if (_includeInitialStock) {
+                                    return 'Modal acuan wajib diisi saat menambahkan stok awal.';
+                                  }
+                                  return null;
+                                }
+                                if (DecimalPrice.normalizeInput(trimmed) ==
+                                    null) {
+                                  return 'Nominal modal tidak valid.';
+                                }
+                                return null;
+                              },
+                            ),
+                            second: TextFormField(
                               controller: _pricePieceController,
                               inputFormatters: const [IdrInputFormatter()],
                               enabled: !_isSubmitting,
@@ -804,71 +844,33 @@ class _UnifiedProductCreatePageState
                                 return null;
                               },
                             ),
-                            second: TextFormField(
-                              controller: _priceBoxController,
-                              inputFormatters: const [IdrInputFormatter()],
-                              enabled: !_isSubmitting,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                    decimal: true,
-                                  ),
-                              onChanged: (_) => _onIdentityOrPriceChanged(
-                                priceOrBoxChanged: true,
-                              ),
-                              decoration: InputDecoration(
-                                labelText: 'Harga Jual per Dus (Total 1 Dus)',
-                                prefixText: 'Rp ',
-                                suffixIcon: const FieldHelpIcon(
-                                  message:
-                                      'Merupakan harga jual total untuk satu dus utuh dan diatur terpisah dari harga per pcs.',
-                                ),
-                                border: const OutlineInputBorder(),
-                                errorText: _fieldErrors['selling_price_box']
-                                    ?.firstOrNull,
-                              ),
-                              validator: (value) {
-                                if (DecimalPrice.normalizeInput(value ?? '') ==
-                                    null) {
-                                  return 'Nominal harga dus tidak valid.';
-                                }
-                                return null;
-                              },
-                            ),
                           ),
                           const SizedBox(height: 14),
                           TextFormField(
-                            controller: _latestCostController,
+                            controller: _priceBoxController,
                             inputFormatters: const [IdrInputFormatter()],
                             enabled: !_isSubmitting,
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
                             ),
-                            onChanged: (_) =>
-                                _onIdentityOrPriceChanged(costChanged: true),
+                            onChanged: (_) => _onIdentityOrPriceChanged(
+                              priceOrBoxChanged: true,
+                            ),
                             decoration: InputDecoration(
-                              labelText: _includeInitialStock
-                                  ? 'Modal Acuan per Pcs (Wajib untuk stok awal)'
-                                  : 'Modal Acuan per Pcs (Opsional)',
+                              labelText: 'Harga Jual per Dus (Total 1 Dus)',
                               prefixText: 'Rp ',
                               suffixIcon: const FieldHelpIcon(
                                 message:
-                                    'Biarkan kosong jika modal belum ditetapkan. Nilai Rp 0 berbeda dengan modal kosong.',
+                                    'Merupakan harga jual total untuk satu dus utuh dan diatur terpisah dari harga per pcs.',
                               ),
                               border: const OutlineInputBorder(),
-                              errorText: _fieldErrors['latest_cost_piece']
+                              errorText: _fieldErrors['selling_price_box']
                                   ?.firstOrNull,
                             ),
                             validator: (value) {
-                              final trimmed = value?.trim() ?? '';
-                              if (trimmed.isEmpty) {
-                                if (_includeInitialStock) {
-                                  return 'Modal acuan wajib diisi saat menambahkan stok awal.';
-                                }
-                                return null;
-                              }
-                              if (DecimalPrice.normalizeInput(trimmed) ==
+                              if (DecimalPrice.normalizeInput(value ?? '') ==
                                   null) {
-                                return 'Nominal modal tidak valid.';
+                                return 'Nominal harga dus tidak valid.';
                               }
                               return null;
                             },

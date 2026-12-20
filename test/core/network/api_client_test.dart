@@ -249,13 +249,44 @@ void main() {
         },
       }, isA<RateLimitedFailure>());
 
-      await expectError(401, <String, dynamic>{
-        'success': false,
-        'error': <String, dynamic>{
-          'code': 'SESSION_REPLACED',
-          'message': 'Replaced',
+      await expectError(
+        401,
+        <String, dynamic>{
+          'success': false,
+          'error': <String, dynamic>{
+            'code': 'SESSION_REPLACED',
+            'message': 'Replaced',
+          },
         },
-      }, isA<SessionReplacedFailure>());
+        isA<SessionReplacedFailure>().having(
+          (e) => e.message,
+          'message',
+          'Replaced',
+        ),
+      );
+
+      // Kode khusus yang belum dikenal frontend (mis. sales sudah login
+      // di perangkat lain) harus mempertahankan pesan Indonesia backend.
+      await expectError(
+        409,
+        <String, dynamic>{
+          'success': false,
+          'error': <String, dynamic>{
+            'code': 'ACCOUNT_ALREADY_ACTIVE',
+            'message':
+                'Akun sales ini sudah login di perangkat lain. '
+                'Logout dari perangkat tersebut terlebih dahulu.',
+          },
+        },
+        isA<HttpResponseFailure>()
+            .having((e) => e.statusCode, 'statusCode', 409)
+            .having(
+              (e) => e.message,
+              'message',
+              'Akun sales ini sudah login di perangkat lain. '
+                  'Logout dari perangkat tersebut terlebih dahulu.',
+            ),
+      );
     });
 
     test('attaches Bearer token on mobile and X-XSRF-TOKEN on web', () async {

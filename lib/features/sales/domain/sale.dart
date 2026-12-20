@@ -466,6 +466,8 @@ class Sale {
     required this.payment,
     required this.items,
     this.notes,
+    this.finalizedAt,
+    this.createdAt,
   });
 
   final int id;
@@ -485,6 +487,16 @@ class Sale {
   final SalePayment payment;
   final List<SaleItem> items;
   final String? notes;
+
+  /// When the sale was finalized, as sent by the API (`finalized_at`).
+  final DateTime? finalizedAt;
+
+  /// Record creation time, as sent by the API (`created_at`).
+  final DateTime? createdAt;
+
+  /// Best available sale date for display: finalization time first, then
+  /// payment time, then record creation time.
+  DateTime? get saleDate => finalizedAt ?? payment.paidAt ?? createdAt;
 
   String get displayCustomerName {
     final name = customerNameSnapshot?.trim();
@@ -545,6 +557,12 @@ class Sale {
       items: items,
       notes: rawNotes is String && rawNotes.trim().isNotEmpty
           ? rawNotes.trim()
+          : null,
+      finalizedAt: json['finalized_at'] is String
+          ? DateTime.tryParse((json['finalized_at'] as String).trim())
+          : null,
+      createdAt: json['created_at'] is String
+          ? DateTime.tryParse((json['created_at'] as String).trim())
           : null,
     );
   }

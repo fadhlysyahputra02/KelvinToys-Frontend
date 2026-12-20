@@ -255,6 +255,31 @@ void main() {
       expect(find.text('Masuk'), findsOneWidget);
     });
 
+    testWidgets(
+      'shows backend message when sales already logged in on another device',
+      (tester) async {
+        const message =
+            'Akun sales ini sudah login di perangkat lain. '
+            'Logout dari perangkat tersebut terlebih dahulu.';
+        final repo = _FakeAuthRepository(
+          onLogin: (_, __) async {
+            throw const HttpResponseFailure(statusCode: 409, message: message);
+          },
+        );
+
+        await tester.pumpWidget(_buildApp(authRepository: repo));
+        await tester.pumpAndSettle();
+
+        await tester.enterText(find.byType(TextFormField).first, 'budi_sales');
+        await tester.enterText(find.byType(TextFormField).last, 'secret123');
+        await tester.tap(find.text('Masuk'));
+        await tester.pumpAndSettle();
+
+        expect(find.text(message), findsOneWidget);
+        expect(find.text('Masuk'), findsOneWidget);
+      },
+    );
+
     testWidgets('restores sales session and blocks deep link to /admin/sales', (
       tester,
     ) async {

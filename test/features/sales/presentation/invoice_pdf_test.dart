@@ -668,7 +668,12 @@ void main() {
 
         await tester.tap(find.text('Riwayat Penjualan'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('SL-20261215101530-AB12CD'));
+        expect(find.text('15 Desember 2026, 10.15'), findsOneWidget);
+        expect(
+          find.textContaining('No. Invoice: SL-20261215101530-AB12CD'),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('15 Desember 2026, 10.15'));
         await tester.pumpAndSettle();
 
         expect(find.text('Invoice'), findsOneWidget);
@@ -889,7 +894,12 @@ void main() {
         await tester.ensureVisible(find.text('Penjualan Saya'));
         await tester.tap(find.text('Penjualan Saya'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('SL-20261215101530-AB12CD'));
+        expect(find.text('15 Desember 2026, 10.15'), findsOneWidget);
+        expect(
+          find.textContaining('No. Invoice: SL-20261215101530-AB12CD'),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('15 Desember 2026, 10.15'));
         await tester.pumpAndSettle();
 
         expect(find.text('Invoice'), findsNothing);

@@ -1705,7 +1705,7 @@ void main() {
         router.go(AppRoutes.adminProductCreate);
         await tester.pumpAndSettle();
         expect(find.text('Informasi barang'), findsOneWidget);
-        expect(find.text('Harga dan modal'), findsOneWidget);
+        expect(find.text('Modal dan harga'), findsOneWidget);
 
         router.go(AppRoutes.adminOrderCreate);
         await tester.pumpAndSettle();

@@ -610,12 +610,30 @@ void main() {
         await tester.tap(find.text('Tambah Barang'));
         await tester.pumpAndSettle();
 
+        // Urutan field: modal paling atas/pertama, lalu harga per pcs,
+        // terakhir harga per dus.
+        final modalLabel = find.text('Modal Acuan per Pcs (Opsional)');
+        final pricePieceLabel = find.text('Harga Jual per Pcs');
+        final priceBoxLabel = find.text('Harga Jual per Dus (Total 1 Dus)');
+        expect(modalLabel, findsOneWidget);
+        expect(pricePieceLabel, findsOneWidget);
+        expect(priceBoxLabel, findsOneWidget);
+        expect(
+          tester.getTopLeft(modalLabel).dx,
+          lessThan(tester.getTopLeft(pricePieceLabel).dx),
+        );
+        expect(
+          tester.getTopLeft(priceBoxLabel).dy,
+          greaterThan(tester.getTopLeft(pricePieceLabel).dy),
+        );
+
         final fieldsA = find.byType(TextFormField);
         await tester.enterText(fieldsA.at(0), 'KT-UNI-A');
         await tester.enterText(fieldsA.at(1), 'Balon Warna');
         await tester.enterText(fieldsA.at(2), '100');
-        await tester.enterText(fieldsA.at(3), '1000');
-        await tester.enterText(fieldsA.at(4), '90000');
+        // fieldsA.at(3) = modal (opsional, dikosongkan)
+        await tester.enterText(fieldsA.at(4), '1000');
+        await tester.enterText(fieldsA.at(5), '90000');
 
         await tester.ensureVisible(find.text('Simpan Barang'));
         await tester.pumpAndSettle();
@@ -635,8 +653,9 @@ void main() {
         await tester.enterText(fieldsC.at(0), 'KT-UNI-C');
         await tester.enterText(fieldsC.at(1), 'Mobil Miniatur');
         await tester.enterText(fieldsC.at(2), '12');
-        await tester.enterText(fieldsC.at(3), '25000');
-        await tester.enterText(fieldsC.at(4), '280000');
+        // fieldsC.at(3) = modal, diisi belakangan di bawah
+        await tester.enterText(fieldsC.at(4), '25000');
+        await tester.enterText(fieldsC.at(5), '280000');
 
         await tester.tap(find.byType(CheckboxListTile));
         await tester.pumpAndSettle();
@@ -654,8 +673,8 @@ void main() {
         );
 
         // Enter modal & 2 box
-        await tester.ensureVisible(fieldsC.at(5));
-        await tester.enterText(fieldsC.at(5), '18000');
+        await tester.ensureVisible(fieldsC.at(3));
+        await tester.enterText(fieldsC.at(3), '18000');
         await tester.tap(find.text('Pcs'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Dus').last);
