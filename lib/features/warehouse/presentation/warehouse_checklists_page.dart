@@ -219,43 +219,38 @@ class WarehouseChecklistCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          summary.orderNumber,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final titleColumn = Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        summary.orderNumber,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          summary.customerName,
-                          style: theme.textTheme.bodyMedium,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        summary.customerName,
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                      Text(
+                        [
+                          if (summary.salesOwner != null)
+                            'Sales: ${summary.salesOwner!.displayName}',
+                          if (summary.saleNumber != null) summary.saleNumber!,
+                          if (date != null) formatIndonesianDateTime(date),
+                        ].join(' • '),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: AppTheme.mutedText,
                         ),
-                        Text(
-                          [
-                            if (summary.salesOwner != null)
-                              'Sales: ${summary.salesOwner!.displayName}',
-                            if (summary.saleNumber != null) summary.saleNumber!,
-                            if (date != null) formatIndonesianDateTime(date),
-                          ].join(' • '),
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: AppTheme.mutedText,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Wrap(
+                      ),
+                    ],
+                  );
+                  final badges = Wrap(
                     spacing: 6,
                     runSpacing: 6,
-                    alignment: WrapAlignment.end,
                     children: [
                       StatusBadge(
                         label: summary.orderStatusLabel,
@@ -268,8 +263,28 @@ class WarehouseChecklistCard extends StatelessWidget {
                       ),
                       _checklistStatusBadge(summary.status),
                     ],
-                  ),
-                ],
+                  );
+                  // Di layar sempit badge turun ke bawah judul supaya
+                  // nomor pesanan tidak terjepit dan tidak overflow.
+                  if (constraints.maxWidth < 560) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        titleColumn,
+                        const SizedBox(height: 8),
+                        badges,
+                      ],
+                    );
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: titleColumn),
+                      const SizedBox(width: 8),
+                      badges,
+                    ],
+                  );
+                },
               ),
               const SizedBox(height: 12),
               Row(

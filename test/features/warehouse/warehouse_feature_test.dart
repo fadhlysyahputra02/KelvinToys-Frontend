@@ -9,6 +9,7 @@ import 'package:kelvin_toys/features/sales_management/domain/sales_page_result.d
 import 'package:kelvin_toys/features/warehouse/data/warehouse_repository.dart';
 import 'package:kelvin_toys/features/warehouse/domain/warehouse_models.dart';
 import 'package:kelvin_toys/features/warehouse/presentation/warehouse_checklist_detail_page.dart';
+import 'package:kelvin_toys/features/warehouse/presentation/warehouse_home_page.dart';
 import 'package:kelvin_toys/features/warehouse/presentation/warehouse_products_page.dart';
 
 void main() {
@@ -171,6 +172,10 @@ void main() {
 
   group('halaman checklist gudang', () {
     testWidgets('centang item lalu tombol selesai aktif', (tester) async {
+      // Layar tinggi supaya seluruh detail + tombol selesai terlihat.
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final repository = _FakeWarehouseRepository();
       await tester.pumpWidget(
         ProviderScope(
@@ -232,6 +237,68 @@ void main() {
         expect(checkbox.onChanged, isNull);
       }
       expect(find.text('Tandai Checklist Selesai'), findsNothing);
+    });
+  });
+
+  group('beranda gudang', () {
+    testWidgets('kartu menu full width sejajar tepi halaman', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final repository = _FakeWarehouseRepository();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            warehouseRepositoryProvider.overrideWithValue(repository),
+          ],
+          child: const MaterialApp(home: Scaffold(body: WarehouseHomePage())),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      for (final title in [
+        'Checklist Pengambilan',
+        'Barang & Qty',
+        'Notifikasi',
+      ]) {
+        final card = find.ancestor(
+          of: find.text(title),
+          matching: find.byType(Card),
+        );
+        expect(card, findsOneWidget);
+        // Padding halaman mobile 12 kiri-kanan: kartu harus selebar
+        // sisa layar dan mulai tepat di tepi kiri konten.
+        expect(tester.getSize(card).width, closeTo(390 - 24, 0.1));
+        expect(tester.getTopLeft(card).dx, closeTo(12, 0.1));
+      }
+      expect(find.byIcon(Icons.chevron_right_rounded), findsNWidgets(3));
+    });
+
+    testWidgets('titik dua kartu ringkasan checklist sejajar', (tester) async {
+      final repository = _FakeWarehouseRepository();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            warehouseRepositoryProvider.overrideWithValue(repository),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: WarehouseChecklistDetailPage(orderId: 7)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final colons = find.text(':');
+      expect(colons, findsNWidgets(4));
+      final positions = [
+        for (var i = 0; i < 4; i++) tester.getTopLeft(colons.at(i)).dx,
+      ];
+      for (final x in positions) {
+        expect(x, closeTo(positions.first, 0.1));
+      }
+      expect(find.text('Pelanggan'), findsOneWidget);
+      // Label baris + chip status sama-sama bertuliskan Terkonfirmasi.
+      expect(find.text('Terkonfirmasi'), findsNWidgets(2));
     });
   });
 
@@ -355,6 +422,8 @@ class _FakeWarehouseRepository implements WarehouseRepository {
         totalItems: items.length,
         checkedItems: _checked.length,
         salesOwner: const WarehouseActorRef(id: 3, name: 'Sales A'),
+        saleNumber: 'INV-7',
+        confirmedAt: DateTime(2026, 12, 20, 10),
       ),
       items: items,
     );
