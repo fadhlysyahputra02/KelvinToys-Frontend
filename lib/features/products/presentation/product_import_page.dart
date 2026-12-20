@@ -1,3 +1,4 @@
+import 'dart:developer' as developer;
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -123,7 +124,16 @@ class _ProductImportPageState extends ConsumerState<ProductImportPage> {
     } on ApiFailure catch (failure) {
       if (!mounted) return;
       setState(() => _errorMessage = failure.message);
-    } catch (_) {
+    } catch (error, stackTrace) {
+      // Error non-API (mis. penyimpanan file browser) tetap dicatat
+      // agar penyebabnya bisa ditelusuri dari console, bukan hilang
+      // di balik pesan generik.
+      developer.log(
+        'Unduh template import gagal: $error',
+        name: 'ProductImportPage',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (!mounted) return;
       setState(
         () => _errorMessage =
