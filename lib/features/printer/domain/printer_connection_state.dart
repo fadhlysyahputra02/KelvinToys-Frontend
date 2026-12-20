@@ -142,6 +142,15 @@ class PrinterConnectResult {
     'bluetooth_tidak_tersedia' => 'Bluetooth tidak tersedia di perangkat ini',
     'alamat_tidak_valid' => 'alamat Bluetooth printer tidak valid',
     'socket_tidak_terhubung' => 'socket terbuka tetapi tidak terhubung',
+    'port_sibuk' =>
+      'port printer sedang dipakai tab/aplikasi lain di komputer ini',
+    'port_terputus' => 'koneksi ke printer terputus',
+    'port_tidak_ditemukan' =>
+      'printer yang pernah diizinkan tidak ditemukan lagi di Chrome',
+    'pilihan_dibatalkan' => 'pemilihan printer dibatalkan',
+    'serial_tidak_tersedia' =>
+      'browser ini tidak mendukung cetak Bluetooth langsung',
+    'koneksi_gagal' => 'Chrome gagal membuka koneksi ke printer',
     _ => 'penyebab tidak diketahui',
   };
 }

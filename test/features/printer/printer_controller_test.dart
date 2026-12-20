@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kelvin_toys/features/printer/data/printer_repository.dart';
 import 'package:kelvin_toys/features/printer/data/printer_settings_store.dart';
 import 'package:kelvin_toys/features/printer/domain/printer_connection_state.dart';
+import 'package:kelvin_toys/features/printer/domain/printer_device.dart';
 import 'package:kelvin_toys/features/printer/presentation/printer_controller.dart';
 
 import 'printer_test_fakes.dart';
@@ -382,6 +383,133 @@ void main() {
         container.read(printerControllerProvider).selectedDevice,
         testPrinter,
       );
+    });
+
+    group('Chrome Web Serial (chooser)', () {
+      const webPrinter = PrinterDevice(
+        name: 'Printer Bluetooth (Chrome)',
+        macAddress: 'web-serial:0',
+      );
+
+      test('load restores granted port as selected, disconnected', () async {
+        final container = buildContainer(
+          repository: FakePrinterRepository(
+            usesChooser: true,
+            devices: const <PrinterDevice>[webPrinter],
+          ),
+          store: FakePrinterSettingsStore(saved: webPrinter),
+        );
+
+        await container.read(printerControllerProvider.notifier).load();
+        final state = container.read(printerControllerProvider);
+
+        expect(state.status, PrinterConnectionStatus.disconnected);
+        expect(state.selectedDevice, webPrinter);
+      });
+
+      test('load drops saved port Chrome no longer grants', () async {
+        final container = buildContainer(
+          repository: FakePrinterRepository(
+            usesChooser: true,
+            devices: const <PrinterDevice>[],
+          ),
+          store: FakePrinterSettingsStore(saved: webPrinter),
+        );
+
+        await container.read(printerControllerProvider.notifier).load();
+
+        expect(
+          container.read(printerControllerProvider).selectedDevice,
+          isNull,
+        );
+      });
+
+      test('requestAndConnect connects the granted printer', () async {
+        final repository = FakePrinterRepository(
+          usesChooser: true,
+          devices: const <PrinterDevice>[webPrinter],
+          requestDeviceResult: webPrinter,
+        );
+        final store = FakePrinterSettingsStore();
+        final container = buildContainer(repository: repository, store: store);
+        final controller = container.read(printerControllerProvider.notifier);
+
+        await controller.requestAndConnect();
+        final state = container.read(printerControllerProvider);
+
+        expect(repository.requestDeviceCalls, 1);
+        expect(state.status, PrinterConnectionStatus.connected);
+        expect(state.selectedDevice, webPrinter);
+        expect(store.saved, webPrinter);
+      });
+
+      test('cancelling the chooser is calm and coded', () async {
+        final repository = FakePrinterRepository(
+          usesChooser: true,
+          devices: const <PrinterDevice>[],
+        );
+        final container = buildContainer(
+          repository: repository,
+          store: FakePrinterSettingsStore(),
+        );
+        final controller = container.read(printerControllerProvider.notifier);
+
+        await controller.requestAndConnect();
+        final state = container.read(printerControllerProvider);
+
+        expect(state.status, PrinterConnectionStatus.disconnected);
+        expect(state.message, contains('kode: pilihan_dibatalkan'));
+        expect(state.message, contains('pairing dulu printer'));
+      });
+
+      test('busy port failure carries port_sibuk detail', () async {
+        final repository = FakePrinterRepository(
+          usesChooser: true,
+          devices: const <PrinterDevice>[webPrinter],
+          connectResult: const PrinterConnectResult(
+            connected: false,
+            failureCode: 'port_sibuk',
+            attempts: 1,
+            method: 'web-serial',
+          ),
+        );
+        final container = buildContainer(
+          repository: repository,
+          store: FakePrinterSettingsStore(saved: webPrinter),
+        );
+        final controller = container.read(printerControllerProvider.notifier);
+
+        await controller.load();
+        await controller.connectSelected();
+        final state = container.read(printerControllerProvider);
+
+        expect(state.status, PrinterConnectionStatus.failed);
+        expect(state.message, contains('kode: port_sibuk'));
+        expect(state.message, contains('tab/aplikasi lain'));
+      });
+
+      test('printBytes reopens granted port without chooser', () async {
+        final repository = FakePrinterRepository(
+          usesChooser: true,
+          devices: const <PrinterDevice>[webPrinter],
+        );
+        final container = buildContainer(
+          repository: repository,
+          store: FakePrinterSettingsStore(saved: webPrinter),
+        );
+        final controller = container.read(printerControllerProvider.notifier);
+
+        await controller.load();
+        final sent = await controller.printBytes(const <int>[
+          0x1B,
+          0x40,
+        ], label: 'Struk');
+
+        expect(sent, isTrue);
+        expect(repository.requestDeviceCalls, 0);
+        expect(repository.connectCalls, 1);
+        expect(repository.lastWrittenBytes, isNotNull);
+      });
     });
 
     test('test print does nothing while disconnected', () async {

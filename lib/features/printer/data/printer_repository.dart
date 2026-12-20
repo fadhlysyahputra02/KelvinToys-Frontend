@@ -21,6 +21,13 @@ abstract interface class PrinterRepository {
 
   Future<List<PrinterDevice>> pairedDevices();
 
+  /// True on Chrome Web Serial, where the printer is granted through
+  /// Chrome's chooser rather than listed from OS pairing (Android).
+  bool get usesDeviceChooser;
+
+  /// Opens Chrome's chooser; null when the user cancels.
+  Future<PrinterDevice?> requestDevice();
+
   Future<PrinterConnectResult> connect(PrinterDevice device);
 
   Future<bool> disconnect();
@@ -58,6 +65,12 @@ class PlatformPrinterRepository implements PrinterRepository {
 
   @override
   Future<List<PrinterDevice>> pairedDevices() => _delegate.pairedDevices();
+
+  @override
+  bool get usesDeviceChooser => _delegate.usesDeviceChooser;
+
+  @override
+  Future<PrinterDevice?> requestDevice() => _delegate.requestDevice();
 
   @override
   Future<PrinterConnectResult> connect(PrinterDevice device) =>

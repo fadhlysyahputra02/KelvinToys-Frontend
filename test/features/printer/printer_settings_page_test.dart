@@ -38,9 +38,49 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Pengaturan Printer'), findsOneWidget);
-      expect(find.text('Cetak Langsung Hanya di Android'), findsOneWidget);
-      expect(find.textContaining('dialog cetak browser'), findsOneWidget);
+      expect(
+        find.text('Cetak Bluetooth Langsung Butuh Chrome atau Android'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Google Chrome'), findsOneWidget);
+      expect(find.textContaining('memakai PDF'), findsOneWidget);
       expect(find.text('Test Print'), findsNothing);
+    });
+
+    testWidgets('Chrome shows chooser card and connects via chooser', (
+      tester,
+    ) async {
+      const webPrinter = PrinterDevice(
+        name: 'Printer Bluetooth (Chrome)',
+        macAddress: 'web-serial:0',
+      );
+      final repository = FakePrinterRepository(
+        usesChooser: true,
+        devices: const <PrinterDevice>[],
+        requestDeviceResult: webPrinter,
+      );
+      await tester.pumpWidget(
+        _buildTestApp(
+          repository: repository,
+          store: FakePrinterSettingsStore(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Hubungkan dari Chrome'), findsOneWidget);
+      expect(
+        find.textContaining('Pengaturan Sistem > Bluetooth'),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(find.text('Hubungkan Printer Bluetooth'));
+      await tester.tap(find.text('Hubungkan Printer Bluetooth'));
+      await tester.pumpAndSettle();
+
+      expect(repository.requestDeviceCalls, 1);
+      expect(find.text('Terhubung'), findsOneWidget);
+      expect(find.text('Test Print'), findsOneWidget);
+      // Synthetic port id is never shown as a MAC address.
+      expect(find.textContaining('web-serial'), findsNothing);
     });
 
     testWidgets('shows pairing guidance when no paired devices', (

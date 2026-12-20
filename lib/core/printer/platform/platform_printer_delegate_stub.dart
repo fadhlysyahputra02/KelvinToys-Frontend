@@ -31,6 +31,12 @@ class _UnsupportedPrinterDelegate implements PlatformPrinterDelegate {
   Future<List<PrinterDevice>> pairedDevices() async => const <PrinterDevice>[];
 
   @override
+  bool get usesDeviceChooser => false;
+
+  @override
+  Future<PrinterDevice?> requestDevice() async => null;
+
+  @override
   Future<PrinterConnectResult> connect(String macAddress) async =>
       const PrinterConnectResult(
         connected: false,
