@@ -44,6 +44,11 @@ import '../features/sales/presentation/sale_detail_page.dart';
 import '../features/sales/presentation/transactions_page.dart';
 import '../features/sales_management/presentation/sales_management_page.dart';
 import '../features/settings/presentation/admin_settings_page.dart';
+import '../features/warehouse/presentation/admin_warehouse_users_page.dart';
+import '../features/warehouse/presentation/warehouse_checklist_detail_page.dart';
+import '../features/warehouse/presentation/warehouse_checklists_page.dart';
+import '../features/warehouse/presentation/warehouse_home_page.dart';
+import '../features/warehouse/presentation/warehouse_products_page.dart';
 import 'routes.dart';
 
 class _RouterRefreshNotifier extends ChangeNotifier {
@@ -169,14 +174,20 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           return safeTarget ?? homePath;
         }
 
-        if (role == UserRole.sales && location.startsWith('/admin')) {
+        // Setiap role hanya boleh berada di prefix-nya sendiri.
+        final allowedPrefix = switch (role) {
+          UserRole.administrator => '/admin',
+          UserRole.sales => '/sales',
+          UserRole.warehouse => '/gudang',
+        };
+        final isRoleLocation =
+            location == allowedPrefix || location.startsWith('$allowedPrefix/');
+        if (!isRoleLocation &&
+            (location.startsWith('/admin') ||
+                location.startsWith('/sales') ||
+                location.startsWith('/gudang'))) {
           pendingRedirect = null;
-          return AppRoutes.salesHome;
-        }
-
-        if (role == UserRole.administrator && location.startsWith('/sales')) {
-          pendingRedirect = null;
-          return AppRoutes.adminHome;
+          return homePath;
         }
 
         final mappedLegacy = AppRoutes.mapLegacyPath(location, role: role);
@@ -522,6 +533,26 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 SalesManagementPage(queryParameters: state.uri.queryParameters),
           ),
           GoRoute(
+            path: AppRoutes.adminWarehouseUsers,
+            name: 'admin_warehouse_users',
+            builder: (context, state) => const AdminWarehouseUsersPage(),
+          ),
+          GoRoute(
+            path: AppRoutes.adminWarehouseChecklists,
+            name: 'admin_warehouse_checklists',
+            builder: (context, state) =>
+                const WarehouseChecklistsPage(adminMode: true),
+          ),
+          GoRoute(
+            path: '/admin/checklist-gudang/:id',
+            name: 'admin_warehouse_checklist_detail',
+            builder: (context, state) => withPositiveId(
+              state.pathParameters['id'],
+              UserRole.administrator,
+              (id) => WarehouseChecklistDetailPage(orderId: id, readOnly: true),
+            ),
+          ),
+          GoRoute(
             path: AppRoutes.adminPrinter,
             name: 'admin_printer',
             builder: (context, state) => const PrinterSettingsPage(),
@@ -642,6 +673,37 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: AppRoutes.salesNotifications,
             name: 'sales_notifications',
+            builder: (context, state) => const NotificationsPage(),
+          ),
+
+          // --- Warehouse (Gudang) Canonical Routes ---
+          GoRoute(
+            path: AppRoutes.warehouseHome,
+            name: 'warehouse_home',
+            builder: (context, state) => const WarehouseHomePage(),
+          ),
+          GoRoute(
+            path: AppRoutes.warehouseChecklists,
+            name: 'warehouse_checklists',
+            builder: (context, state) => const WarehouseChecklistsPage(),
+          ),
+          GoRoute(
+            path: '/gudang/checklist/:id',
+            name: 'warehouse_checklist_detail',
+            builder: (context, state) => withPositiveId(
+              state.pathParameters['id'],
+              UserRole.warehouse,
+              (id) => WarehouseChecklistDetailPage(orderId: id),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.warehouseProducts,
+            name: 'warehouse_products',
+            builder: (context, state) => const WarehouseProductsPage(),
+          ),
+          GoRoute(
+            path: AppRoutes.warehouseNotifications,
+            name: 'warehouse_notifications',
             builder: (context, state) => const NotificationsPage(),
           ),
         ],

@@ -435,11 +435,12 @@ class ApiClient {
     // adanya di semua jalur login (web cookie maupun Android bearer),
     // apa pun status HTTP-nya, dan tidak boleh tertelan pemetaan
     // gangguan server di bawah.
-    if (errorCode == 'SALES_ALREADY_LOGGED_IN') {
+    if (errorCode == 'SALES_ALREADY_LOGGED_IN' ||
+        errorCode == 'ACCOUNT_ALREADY_LOGGED_IN') {
       return SalesAlreadyLoggedInFailure(
         message:
             serverMessage ??
-            'Akun sales ini sedang login di perangkat lain. Logout dulu '
+            'Akun ini sedang login di perangkat lain. Logout dulu '
                 'dari perangkat tersebut, lalu coba lagi.',
       );
     }

@@ -2,16 +2,19 @@ import '../../../core/network/api_failure.dart';
 
 enum UserRole {
   administrator,
-  sales;
+  sales,
+  warehouse;
 
   String get apiValue => switch (this) {
     UserRole.administrator => 'administrator',
     UserRole.sales => 'sales',
+    UserRole.warehouse => 'warehouse',
   };
 
   String get displayLabel => switch (this) {
     UserRole.administrator => 'Administrator',
     UserRole.sales => 'Sales',
+    UserRole.warehouse => 'Gudang',
   };
 
   static UserRole fromApiValue(dynamic value) {
@@ -23,6 +26,7 @@ enum UserRole {
     return switch (value.trim()) {
       'administrator' => UserRole.administrator,
       'sales' => UserRole.sales,
+      'warehouse' => UserRole.warehouse,
       _ => throw const InvalidResponseFormatFailure(
         message: 'Role pengguna tidak dikenali oleh aplikasi.',
       ),
@@ -156,5 +160,6 @@ class UserAccount {
   }
 
   @override
-  int get hashCode => Object.hash(id, name, username, role, isActive, storeId, storeName);
+  int get hashCode =>
+      Object.hash(id, name, username, role, isActive, storeId, storeName);
 }
