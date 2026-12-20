@@ -9,11 +9,16 @@ import '../../../core/network/api_failure.dart';
 import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
+import '../../../core/utils/decimal_price.dart';
 import '../../auth/presentation/auth_controller.dart';
+import '../../printer/presentation/printer_controller.dart';
+import '../../printer/presentation/printer_status_card.dart';
+import '../../sales/presentation/invoice_escpos_renderer.dart';
 import '../../sales/presentation/invoice_pdf_renderer.dart';
 import '../../sales/presentation/invoice_preview_page.dart';
 import '../data/returns_repository.dart';
 import '../domain/sales_return.dart';
+import 'return_receipt_escpos_renderer.dart';
 import 'return_receipt_pdf_renderer.dart';
 
 class ReturnReceiptPreviewPage extends ConsumerStatefulWidget {
@@ -57,6 +62,11 @@ class _ReturnReceiptPreviewPageState
     final auth = ref.read(authControllerProvider);
     _activeUserId = auth is AuthAuthenticated ? auth.user.id : null;
     Future.microtask(_loadReceipt);
+    if (!kIsWeb) {
+      Future.microtask(
+        () => ref.read(printerControllerProvider.notifier).ensureLoaded(),
+      );
+    }
   }
 
   @override
@@ -182,7 +192,96 @@ class _ReturnReceiptPreviewPageState
     }
   }
 
+  int get _escPosColumns =>
+      _layoutConfig.preset == ReceiptPaperPreset.mm58 ||
+          (_layoutConfig.preset == ReceiptPaperPreset.custom &&
+              _layoutConfig.customWidthMm < 72)
+      ? escPos58mmColumns
+      : escPos80mmColumnsDirect;
+
   Future<void> _handlePrint() async {
+    if (_receipt == null || _isActing) return;
+    if (kIsWeb) {
+      await _handlePdfPrint();
+      return;
+    }
+    // Android prints directly to the Bluetooth printer only. Refresh
+    // the connection status first: the native socket can be connected
+    // even when Dart state has no selected device (hot restart, failed
+    // save), and that must not silently fall back to anything else.
+    await ref.read(printerControllerProvider.notifier).ensureLoaded();
+    if (!mounted) return;
+    if (ref.read(printerControllerProvider).selectedDevice != null) {
+      await _handleDirectPrint();
+      return;
+    }
+    final choice = await showNoPrinterDialog(context);
+    if (!mounted) return;
+    if (choice == NoPrinterChoice.openSettings) {
+      context.go(AppRoutes.adminPrinter);
+    }
+  }
+
+  Future<void> _handleDirectPrint() async {
+    final receipt = _receipt;
+    if (receipt == null || _isActing) return;
+    setState(() => _isActing = true);
+    try {
+      final bytes = await buildReturnReceiptEscPosBytes(
+        receipt: receipt,
+        columns: _escPosColumns,
+      );
+      final sent = await ref
+          .read(printerControllerProvider.notifier)
+          .printBytes(bytes, label: 'Bukti Retur');
+      if (!mounted) return;
+      if (sent) {
+        final name =
+            ref.read(printerControllerProvider).selectedDevice?.displayName ??
+            'printer';
+        AppSnackBar.showInfo(
+          'Bukti Retur terkirim ke $name. Periksa hasil cetak fisiknya.',
+          context: context,
+        );
+      } else {
+        await _showDirectPrintFailure();
+      }
+    } catch (_) {
+      if (!mounted) return;
+      await _showDirectPrintFailure();
+    } finally {
+      if (mounted) setState(() => _isActing = false);
+    }
+  }
+
+  Future<void> _showDirectPrintFailure() async {
+    final printer = ref.read(printerControllerProvider);
+    final choice = await showDirectPrintFailureDialog(
+      context,
+      message: printer.message,
+      canReconnect: printer.selectedDevice != null,
+    );
+    if (!mounted || choice == null) return;
+    switch (choice) {
+      case DirectPrintFailureChoice.openSettings:
+        context.go(AppRoutes.adminPrinter);
+      case DirectPrintFailureChoice.reconnect:
+        // Reconnect only; the user presses Cetak again so a partially
+        // printed receipt is never duplicated automatically.
+        await ref.read(printerControllerProvider.notifier).connectSelected();
+        if (!mounted) return;
+        final after = ref.read(printerControllerProvider);
+        if (after.isConnected) {
+          AppSnackBar.showInfo(
+            'Terhubung ke ${after.selectedDevice?.displayName ?? 'printer'}. '
+            'Tekan Cetak lagi untuk mencetak.',
+            context: context,
+          );
+        }
+    }
+  }
+
+  Future<void> _handlePdfPrint() async {
     final receipt = _receipt;
     final bytes = _pdfBytes;
     if (receipt == null || bytes == null || _isActing) return;
@@ -240,6 +339,8 @@ class _ReturnReceiptPreviewPageState
 
   @override
   Widget build(BuildContext context) {
+    // Rebuild when printer connection status changes.
+    ref.watch(printerControllerProvider);
     ref.listen<AuthState>(authControllerProvider, (previous, next) {
       if (next is! AuthAuthenticated || next.user.id != _activeUserId) {
         _epoch++;
@@ -266,13 +367,12 @@ class _ReturnReceiptPreviewPageState
                     : context.go(AppRoutes.adminReturnDetail(widget.returnId)),
                 actions: [
                   if (_receipt != null && _pdfBytes != null) ...[
-                    TextButton.icon(
-                      onPressed: _isActing ? null : _handleShareOrDownload,
-                      icon: Icon(
-                        kIsWeb ? Icons.download_outlined : Icons.share_outlined,
+                    if (kIsWeb)
+                      TextButton.icon(
+                        onPressed: _isActing ? null : _handleShareOrDownload,
+                        icon: const Icon(Icons.download_outlined),
+                        label: const Text('Unduh PDF'),
                       ),
-                      label: Text(kIsWeb ? 'Unduh PDF' : 'Simpan / Bagikan'),
-                    ),
                     FilledButton.icon(
                       onPressed: _isActing ? null : _handlePrint,
                       icon: const Icon(Icons.print_outlined),
@@ -411,8 +511,15 @@ class _ReturnReceiptPreviewPageState
             ],
           ),
         ),
+        if (!kIsWeb)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: PrinterStatusCard(columns: _escPosColumns),
+          ),
         Expanded(
-          child: widget.useNativePdfPreview
+          child: !kIsWeb
+              ? _buildAndroidDocumentSummary(theme, receipt)
+              : widget.useNativePdfPreview
               ? PdfPreview(
                   build: (format) async => bytes,
                   canChangeOrientation: false,
@@ -439,6 +546,68 @@ class _ReturnReceiptPreviewPageState
                     );
                   },
                 ),
+        ),
+      ],
+    );
+  }
+
+  /// Android document preview: a plain summary of what will be printed
+  /// directly to the Bluetooth printer. Android has no PDF print flow,
+  /// so the preview is deliberately not a PDF page.
+  Widget _buildAndroidDocumentSummary(
+    ThemeData theme,
+    ReturnReceiptData receipt,
+  ) {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Pratinjau isi cetakan printer ($_escPosColumns kolom)',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '${receipt.store.name} • ${receipt.documentTitle}',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                Text('No. Retur: ${receipt.returnNumber}'),
+                Text('Ref. Jual: ${receipt.saleNumber}'),
+                Text('Pelanggan: ${receipt.customerName}'),
+                Text('Alasan: ${receipt.reason}'),
+                const SizedBox(height: 8),
+                for (final item in receipt.items)
+                  Text(
+                    '${item.lineNumber}. ${item.productName} — '
+                    '${item.returnPieces} pcs • '
+                    '${DecimalPrice.formatIdr(item.netRefundAmount)}',
+                  ),
+                const SizedBox(height: 8),
+                Text(
+                  'Total Nilai Retur: '
+                  '${DecimalPrice.formatIdr(receipt.refundDue)}',
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
+                Text(
+                  'Status Pemeriksaan: '
+                  '${receipt.inspectionStatus.displayLabel}',
+                ),
+                Text(
+                  'Status Pengembalian Uang: '
+                  '${receipt.refundStatus.displayLabel}',
+                ),
+              ],
+            ),
+          ),
         ),
       ],
     );

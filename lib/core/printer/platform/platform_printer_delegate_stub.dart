@@ -44,5 +44,8 @@ class _UnsupportedPrinterDelegate implements PlatformPrinterDelegate {
   Future<bool> get isConnected async => false;
 
   @override
+  Future<String?> get connectedAddress async => null;
+
+  @override
   Future<bool> writeBytes(List<int> bytes) async => false;
 }
