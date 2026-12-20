@@ -51,6 +51,7 @@ class AppRoutes {
   static const String adminNotifications = '/admin/notifikasi';
   static const String adminReports = '/admin/laporan';
   static const String adminSalesUsers = '/admin/pengguna-sales';
+  static const String adminPrinter = '/admin/printer';
   static const String adminSettings = '/admin/pengaturan';
 
   // Sales canonical paths
@@ -135,6 +136,7 @@ class AppRoutes {
         path == adminReturns ||
         path == adminReports ||
         path == adminSalesUsers ||
+        path == adminPrinter ||
         path == adminSettings ||
         path == adminNotifications ||
         path == salesNotifications ||
@@ -358,6 +360,7 @@ class AppRoutes {
         adminReturns,
         adminReports,
         adminSalesUsers,
+        adminPrinter,
         adminSettings,
         adminNotifications,
       };

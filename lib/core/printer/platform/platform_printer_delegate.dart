@@ -1,0 +1,37 @@
+import '../../../features/printer/domain/printer_connection_state.dart';
+import '../../../features/printer/domain/printer_device.dart';
+import 'platform_printer_delegate_stub.dart'
+    if (dart.library.js_interop) 'platform_printer_delegate_web.dart'
+    if (dart.library.io) 'platform_printer_delegate_io.dart'
+    as platform_impl;
+
+/// Platform-specific Bluetooth thermal printer transport.
+///
+/// Android talks to a paired Bluetooth Classic (SPP) printer. Web and other
+/// platforms report [isSupported] as false so the UI can explain that direct
+/// printing is Android-only and the OS print dialog remains the fallback.
+abstract interface class PlatformPrinterDelegate {
+  bool get isSupported;
+
+  Future<bool> hasBluetoothPermission();
+
+  Future<PrinterPermissionResult> requestBluetoothPermission();
+
+  Future<void> openAppSettings();
+
+  Future<bool> isBluetoothEnabled();
+
+  /// Devices already paired in Android Bluetooth settings. No discovery.
+  Future<List<PrinterDevice>> pairedDevices();
+
+  Future<bool> connect(String macAddress);
+
+  Future<bool> disconnect();
+
+  Future<bool> get isConnected;
+
+  Future<bool> writeBytes(List<int> bytes);
+}
+
+PlatformPrinterDelegate createPlatformPrinterDelegate() =>
+    platform_impl.createDelegate();
