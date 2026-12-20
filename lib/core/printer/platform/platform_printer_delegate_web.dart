@@ -29,7 +29,11 @@ class _WebPrinterDelegate implements PlatformPrinterDelegate {
   Future<List<PrinterDevice>> pairedDevices() async => const <PrinterDevice>[];
 
   @override
-  Future<bool> connect(String macAddress) async => false;
+  Future<PrinterConnectResult> connect(String macAddress) async =>
+      const PrinterConnectResult(
+        connected: false,
+        failureCode: 'tidak_didukung',
+      );
 
   @override
   Future<bool> disconnect() async => false;

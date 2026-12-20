@@ -24,7 +24,7 @@ abstract interface class PlatformPrinterDelegate {
   /// Devices already paired in Android Bluetooth settings. No discovery.
   Future<List<PrinterDevice>> pairedDevices();
 
-  Future<bool> connect(String macAddress);
+  Future<PrinterConnectResult> connect(String macAddress);
 
   Future<bool> disconnect();
 

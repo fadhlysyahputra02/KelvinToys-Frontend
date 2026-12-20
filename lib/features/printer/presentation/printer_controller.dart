@@ -229,8 +229,8 @@ class PrinterController extends Notifier<PrinterSettingsState> {
         );
         return;
       }
-      final connected = await _repository.connect(device);
-      if (connected) {
+      final result = await _repository.connect(device);
+      if (result.connected) {
         state = state.copyWith(
           status: PrinterConnectionStatus.connected,
           message: 'Terhubung ke ${device.displayName}.',
@@ -241,7 +241,12 @@ class PrinterController extends Notifier<PrinterSettingsState> {
           message:
               'Gagal terhubung ke ${device.displayName}. Pastikan printer '
               'menyala, berada dalam jangkauan, dan dalam mode struk, '
-              'lalu coba lagi.',
+              'lalu coba lagi.\n'
+              'Detail teknis: ${result.failureDescription} '
+              '(kode: ${result.failureCode ?? 'tidak_diketahui'}, '
+              '${result.attempts} percobaan'
+              '${result.bonded ? '' : ', printer tidak ter-pairing di Android'}'
+              ').',
         );
       }
     } catch (_) {
