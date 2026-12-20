@@ -108,15 +108,15 @@ const List<_ShellDestination> _adminDestinations = <_ShellDestination>[
   _ShellDestination(
     label: 'Pengguna Gudang',
     route: AppRoutes.adminWarehouseUsers,
-    icon: Icons.warehouse_outlined,
-    selectedIcon: Icons.warehouse,
+    icon: Icons.badge_outlined,
+    selectedIcon: Icons.badge,
     matchesPrefixes: <String>[AppRoutes.adminWarehouseUsers],
   ),
   _ShellDestination(
     label: 'Checklist Gudang',
     route: AppRoutes.adminWarehouseChecklists,
-    icon: Icons.fact_check_outlined,
-    selectedIcon: Icons.fact_check,
+    icon: Icons.checklist_rounded,
+    selectedIcon: Icons.checklist_rounded,
     matchesPrefixes: <String>[AppRoutes.adminWarehouseChecklists],
   ),
   _ShellDestination(
@@ -207,8 +207,8 @@ const List<_ShellDestination> _warehouseDestinations = <_ShellDestination>[
   _ShellDestination(
     label: 'Checklist',
     route: AppRoutes.warehouseChecklists,
-    icon: Icons.fact_check_outlined,
-    selectedIcon: Icons.fact_check,
+    icon: Icons.checklist_rounded,
+    selectedIcon: Icons.checklist_rounded,
     matchesPrefixes: <String>[AppRoutes.warehouseChecklists],
   ),
   _ShellDestination(
@@ -759,7 +759,7 @@ class _ShellTopBar extends ConsumerWidget {
                     UserRole.administrator =>
                       Icons.admin_panel_settings_outlined,
                     UserRole.sales => Icons.badge_outlined,
-                    UserRole.warehouse => Icons.warehouse_outlined,
+                    UserRole.warehouse => Icons.badge_outlined,
                   },
                   backgroundColor: isAdmin
                       ? AppTheme.orangeSoftTint
