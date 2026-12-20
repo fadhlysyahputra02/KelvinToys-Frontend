@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../../features/auth/presentation/auth_controller.dart';
+import '../../features/notifications/domain/app_notification.dart';
 import '../config/app_config.dart';
 import '../network/api_client.dart';
 import '../network/api_failure.dart';
@@ -55,6 +56,54 @@ class InventoryAvailabilityEvent {
   }
 }
 
+/// Event broadcast `notification.created` pada channel privat per pengguna.
+class NotificationCreatedEvent {
+  const NotificationCreatedEvent({
+    required this.notification,
+    this.unreadCount,
+  });
+
+  final AppNotification notification;
+
+  /// Jumlah belum dibaca menurut server, bila disertakan pada payload.
+  final int? unreadCount;
+
+  static NotificationCreatedEvent? tryFromPusherData(dynamic rawData) {
+    dynamic decoded = rawData;
+    if (rawData is String) {
+      try {
+        decoded = jsonDecode(rawData);
+      } catch (_) {
+        return null;
+      }
+    }
+    if (decoded is! Map<String, dynamic>) return null;
+
+    // Payload kontrak: field item notifikasi + unread_count. Toleran juga
+    // terhadap bentuk bersarang {notification: {...}} / {item: {...}}.
+    Map<String, dynamic> itemJson = decoded;
+    final nested = decoded['notification'] ?? decoded['item'];
+    if (nested is Map<String, dynamic>) {
+      itemJson = nested;
+    }
+
+    final notification = AppNotification.tryFromJson(itemJson);
+    if (notification == null) return null;
+
+    final rawCount = decoded['unread_count'] ?? itemJson['unread_count'];
+    final unreadCount = rawCount is int
+        ? rawCount
+        : (rawCount is num
+              ? rawCount.toInt()
+              : (rawCount is String ? int.tryParse(rawCount.trim()) : null));
+
+    return NotificationCreatedEvent(
+      notification: notification,
+      unreadCount: unreadCount,
+    );
+  }
+}
+
 abstract interface class ReverbClient {
   static String inventoryUpdatesChannel(int storeId) =>
       'private-store.$storeId.inventory.updates';
@@ -62,10 +111,14 @@ abstract interface class ReverbClient {
   static String productChannel(int storeId, int productId) =>
       'private-store.$storeId.inventory.product.$productId';
 
+  static String userNotificationsChannel(int userId) =>
+      'private-user.$userId.notifications';
+
   ReverbConnectionState get currentState;
   String? get lastError;
   Stream<ReverbConnectionState> get connectionStateStream;
   Stream<InventoryAvailabilityEvent> get availabilityEvents;
+  Stream<NotificationCreatedEvent> get notificationEvents;
 
   Future<void> connect();
   Future<void> disconnect();
@@ -82,19 +135,24 @@ class WebSocketReverbClient implements ReverbClient {
     required ApiClient apiClient,
     WebSocketChannelFactory? channelFactory,
     int? storeId,
+    int? userId,
   }) : _config = config,
        _apiClient = apiClient,
        _channelFactory = channelFactory ?? WebSocketChannel.connect,
-       _storeId = storeId;
+       _storeId = storeId,
+       _userId = userId;
 
   final AppConfig _config;
   final int? _storeId;
+  final int? _userId;
   final ApiClient _apiClient;
   final WebSocketChannelFactory _channelFactory;
 
   final _stateController = StreamController<ReverbConnectionState>.broadcast();
   final _eventsController =
       StreamController<InventoryAvailabilityEvent>.broadcast();
+  final _notificationEventsController =
+      StreamController<NotificationCreatedEvent>.broadcast();
 
   ReverbConnectionState _state = ReverbConnectionState.disconnected;
   String? _lastError;
@@ -108,6 +166,7 @@ class WebSocketReverbClient implements ReverbClient {
   int _generation = 0;
   late final Set<String> _desiredChannels = <String>{
     if (_storeId != null) ReverbClient.inventoryUpdatesChannel(_storeId),
+    if (_userId != null) ReverbClient.userNotificationsChannel(_userId),
   };
   final Set<String> _subscribedChannels = <String>{};
 
@@ -125,6 +184,10 @@ class WebSocketReverbClient implements ReverbClient {
   @override
   Stream<InventoryAvailabilityEvent> get availabilityEvents =>
       _eventsController.stream;
+
+  @override
+  Stream<NotificationCreatedEvent> get notificationEvents =>
+      _notificationEventsController.stream;
 
   void _setState(ReverbConnectionState next) {
     if (_disposed || _state == next) return;
@@ -221,6 +284,15 @@ class WebSocketReverbClient implements ReverbClient {
       final parsed = InventoryAvailabilityEvent.tryFromPusherData(msg['data']);
       if (parsed != null && !_disposed) {
         _eventsController.add(parsed);
+      }
+      return;
+    }
+
+    if (eventName == 'notification.created' ||
+        eventName == '.notification.created') {
+      final parsed = NotificationCreatedEvent.tryFromPusherData(msg['data']);
+      if (parsed != null && !_disposed) {
+        _notificationEventsController.add(parsed);
       }
     }
   }
@@ -372,6 +444,7 @@ class WebSocketReverbClient implements ReverbClient {
     _channel?.sink.close();
     _stateController.close();
     _eventsController.close();
+    _notificationEventsController.close();
   }
 }
 
@@ -388,11 +461,17 @@ final reverbClientProvider = Provider<ReverbClient>((ref) {
       (state) => state is AuthAuthenticated ? state.user.storeId : null,
     ),
   );
+  final userId = ref.watch(
+    authControllerProvider.select(
+      (state) => state is AuthAuthenticated ? state.user.id : null,
+    ),
+  );
   final client = WebSocketReverbClient(
     config: config,
     apiClient: apiClient,
     channelFactory: channelFactory,
     storeId: storeId,
+    userId: userId,
   );
 
   ref.listen<AuthState>(authControllerProvider, (previous, next) {

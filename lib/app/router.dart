@@ -24,6 +24,7 @@ import '../features/inventory/presentation/stock_movements_page.dart';
 import '../features/inventory/presentation/stock_receipt_detail_page.dart';
 import '../features/inventory/presentation/stock_receipt_form_page.dart';
 import '../features/inventory/presentation/stock_receipts_page.dart';
+import '../features/notifications/presentation/notifications_page.dart';
 import '../features/orders/presentation/order_detail_page.dart';
 import '../features/orders/presentation/order_form_page.dart';
 import '../features/orders/presentation/orders_page.dart';
@@ -524,6 +525,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             name: 'admin_settings',
             builder: (context, state) => const AdminSettingsPage(),
           ),
+          GoRoute(
+            path: AppRoutes.adminNotifications,
+            name: 'admin_notifications',
+            builder: (context, state) => const NotificationsPage(),
+          ),
 
           // --- Sales Canonical Routes ---
           GoRoute(
@@ -626,6 +632,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               UserRole.sales,
               (id) => ReturnDetailPage(returnId: id),
             ),
+          ),
+          GoRoute(
+            path: AppRoutes.salesNotifications,
+            name: 'sales_notifications',
+            builder: (context, state) => const NotificationsPage(),
           ),
         ],
       ),
