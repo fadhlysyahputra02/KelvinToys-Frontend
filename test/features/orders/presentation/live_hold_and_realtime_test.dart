@@ -67,6 +67,10 @@ class _FakeReverbClient implements ReverbClient {
   Stream<InventoryAvailabilityEvent> get availabilityEvents =>
       _eventsController.stream;
 
+  @override
+  Stream<NotificationCreatedEvent> get notificationEvents =>
+      const Stream<NotificationCreatedEvent>.empty();
+
   void emitState(ReverbConnectionState next) {
     _state = next;
     _stateController.add(next);

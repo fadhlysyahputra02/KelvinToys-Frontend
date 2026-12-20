@@ -10,6 +10,7 @@ import '../core/realtime/reverb_client.dart';
 import '../core/theme/app_theme.dart';
 import '../core/widgets/app_snackbar.dart';
 import '../features/auth/presentation/auth_controller.dart';
+import '../features/notifications/presentation/notifications_controller.dart';
 import 'router.dart';
 
 class KelvinToysApp extends ConsumerStatefulWidget {
@@ -95,6 +96,9 @@ class _KelvinToysAppState extends ConsumerState<KelvinToysApp>
     // Keep Reverb, ConnectionStatusNotifier, and LocalDraftManager initialized
     // at app root so auth restore/login/revocation and transitions work cleanly.
     ref.watch(reverbClientProvider);
+    // Notifikasi: muat awal setelah login + dengarkan broadcast realtime
+    // sejak aplikasi terbuka, bukan hanya saat halaman notifikasi dibuka.
+    ref.watch(notificationsControllerProvider);
     ref.watch(connectionStatusProvider);
     ref.watch(localDraftManagerProvider);
     final router = ref.watch(appRouterProvider);

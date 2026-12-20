@@ -126,6 +126,10 @@ class _TestReverbClient implements ReverbClient {
       _eventsController.stream;
 
   @override
+  Stream<NotificationCreatedEvent> get notificationEvents =>
+      const Stream<NotificationCreatedEvent>.empty();
+
+  @override
   Future<void> connect() async {}
 
   @override

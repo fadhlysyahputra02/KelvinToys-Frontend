@@ -6,6 +6,10 @@ import '../../app/back_navigation.dart';
 import '../../app/routes.dart';
 import '../../features/auth/domain/user_account.dart';
 import '../../features/auth/presentation/auth_controller.dart';
+import '../../features/notifications/presentation/notification_bell_button.dart';
+import '../../features/notifications/presentation/notification_toast_overlay.dart';
+import '../../features/notifications/presentation/notification_ui_helpers.dart';
+import '../../features/notifications/presentation/notifications_controller.dart';
 import '../config/app_config.dart';
 import '../drafts/local_draft_manager.dart';
 import '../drafts/widgets/form_draft_banner.dart';
@@ -22,6 +26,7 @@ class _ShellDestination {
     required this.icon,
     required this.selectedIcon,
     required this.matchesPrefixes,
+    this.isNotifications = false,
   });
 
   final String label;
@@ -29,6 +34,9 @@ class _ShellDestination {
   final IconData icon;
   final IconData selectedIcon;
   final List<String> matchesPrefixes;
+
+  /// Destinasi notifikasi menampilkan badge jumlah belum dibaca.
+  final bool isNotifications;
 
   bool matches(String location) {
     for (final prefix in matchesPrefixes) {
@@ -98,6 +106,14 @@ const List<_ShellDestination> _adminDestinations = <_ShellDestination>[
     matchesPrefixes: <String>[AppRoutes.adminSalesUsers],
   ),
   _ShellDestination(
+    label: 'Notifikasi',
+    route: AppRoutes.adminNotifications,
+    icon: Icons.notifications_outlined,
+    selectedIcon: Icons.notifications_rounded,
+    matchesPrefixes: <String>[AppRoutes.adminNotifications],
+    isNotifications: true,
+  ),
+  _ShellDestination(
     label: 'Pengaturan',
     route: AppRoutes.adminSettings,
     icon: Icons.settings_outlined,
@@ -148,6 +164,14 @@ const List<_ShellDestination> _salesDestinations = <_ShellDestination>[
     icon: Icons.assignment_return_outlined,
     selectedIcon: Icons.assignment_return,
     matchesPrefixes: <String>[AppRoutes.salesReturns],
+  ),
+  _ShellDestination(
+    label: 'Notifikasi',
+    route: AppRoutes.salesNotifications,
+    icon: Icons.notifications_outlined,
+    selectedIcon: Icons.notifications_rounded,
+    matchesPrefixes: <String>[AppRoutes.salesNotifications],
+    isNotifications: true,
   ),
 ];
 
@@ -289,6 +313,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   Future<void> _openMoreSheet(
     List<_ShellDestination> overflowDestinations,
     String currentLocation,
+    int unreadCount,
   ) async {
     await showModalBottomSheet<void>(
       context: context,
@@ -313,8 +338,10 @@ class _AppShellState extends ConsumerState<AppShell> {
               ...overflowDestinations.map((dest) {
                 final selected = dest.matches(currentLocation);
                 return ListTile(
-                  leading: Icon(
-                    selected ? dest.selectedIcon : dest.icon,
+                  leading: _destinationIcon(
+                    dest,
+                    selected: selected,
+                    unreadCount: unreadCount,
                     color: selected
                         ? colorScheme.primary
                         : colorScheme.onSurfaceVariant,
@@ -348,6 +375,9 @@ class _AppShellState extends ConsumerState<AppShell> {
     final user = authState is AuthAuthenticated ? authState.user : null;
     final isAdmin = user?.role == UserRole.administrator;
     final destinations = isAdmin ? _adminDestinations : _salesDestinations;
+    final unreadCount = ref.watch(
+      notificationsControllerProvider.select((state) => state.unreadCount),
+    );
 
     final activeIndex = destinations.indexWhere(
       (d) => d.matches(widget.location),
@@ -367,49 +397,70 @@ class _AppShellState extends ConsumerState<AppShell> {
 
           return Scaffold(
             bottomNavigationBar: showMobileBottomNav
-                ? _buildMobileBottomNav(destinations, activeIndex)
+                ? _buildMobileBottomNav(destinations, activeIndex, unreadCount)
                 : null,
-            body: Row(
+            body: Stack(
               children: [
-                if (sizeClass == ScreenSizeClass.expanded)
-                  _DesktopSidebar(
-                    destinations: destinations,
-                    activeIndex: activeIndex,
-                    user: user,
-                    onSelect: _navigateWithGuard,
-                  )
-                else if (sizeClass == ScreenSizeClass.medium)
-                  _MediumNavigationRail(
-                    destinations: destinations,
-                    activeIndex: activeIndex,
-                    onSelect: _navigateWithGuard,
-                  ),
-                Expanded(
-                  child: Column(
-                    children: [
-                      _ShellTopBar(
+                Row(
+                  children: [
+                    if (sizeClass == ScreenSizeClass.expanded)
+                      _DesktopSidebar(
+                        destinations: destinations,
+                        activeIndex: activeIndex,
                         user: user,
-                        isCompact: sizeClass == ScreenSizeClass.compact,
-                        isLoggingOut: _isLoggingOut,
-                        onLogout: _logout,
+                        unreadCount: unreadCount,
+                        onSelect: _navigateWithGuard,
+                      )
+                    else if (sizeClass == ScreenSizeClass.medium)
+                      _MediumNavigationRail(
+                        destinations: destinations,
+                        activeIndex: activeIndex,
+                        unreadCount: unreadCount,
+                        onSelect: _navigateWithGuard,
                       ),
-                      const _ShellStatusNoticeBar(),
-                      Expanded(
-                        child: Builder(
-                          builder: (bodyContext) {
-                            final media = MediaQuery.of(bodyContext);
-                            return MediaQuery(
-                              data: media
-                                  .removePadding(removeTop: true)
-                                  .removeViewInsets(removeBottom: true),
-                              child: widget.child,
-                            );
-                          },
-                        ),
+                    Expanded(
+                      child: Column(
+                        children: [
+                          _ShellTopBar(
+                            user: user,
+                            isCompact: sizeClass == ScreenSizeClass.compact,
+                            isLoggingOut: _isLoggingOut,
+                            onLogout: _logout,
+                            isNotificationsSelected:
+                                widget.location ==
+                                AppRoutes.notificationsFor(
+                                  isAdmin
+                                      ? UserRole.administrator
+                                      : UserRole.sales,
+                                ),
+                            onOpenNotifications: () => _navigateWithGuard(
+                              AppRoutes.notificationsFor(
+                                isAdmin
+                                    ? UserRole.administrator
+                                    : UserRole.sales,
+                              ),
+                            ),
+                          ),
+                          const _ShellStatusNoticeBar(),
+                          Expanded(
+                            child: Builder(
+                              builder: (bodyContext) {
+                                final media = MediaQuery.of(bodyContext);
+                                return MediaQuery(
+                                  data: media
+                                      .removePadding(removeTop: true)
+                                      .removeViewInsets(removeBottom: true),
+                                  child: widget.child,
+                                );
+                              },
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
+                const NotificationToastOverlay(),
               ],
             ),
           );
@@ -421,6 +472,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   Widget _buildMobileBottomNav(
     List<_ShellDestination> destinations,
     int activeIndex,
+    int unreadCount,
   ) {
     final colorScheme = Theme.of(context).colorScheme;
     const primaryCount = 4;
@@ -449,14 +501,22 @@ class _AppShellState extends ConsumerState<AppShell> {
           if (idx < primaryDestinations.length) {
             _navigateWithGuard(primaryDestinations[idx].route);
           } else {
-            _openMoreSheet(overflowDestinations, widget.location);
+            _openMoreSheet(overflowDestinations, widget.location, unreadCount);
           }
         },
         destinations: [
           ...primaryDestinations.map(
             (d) => NavigationDestination(
-              icon: Icon(d.icon),
-              selectedIcon: Icon(d.selectedIcon),
+              icon: _destinationIcon(
+                d,
+                selected: false,
+                unreadCount: unreadCount,
+              ),
+              selectedIcon: _destinationIcon(
+                d,
+                selected: true,
+                unreadCount: unreadCount,
+              ),
               label: d.label == 'Barang & Stok' ? 'Barang' : d.label,
             ),
           ),
@@ -472,18 +532,44 @@ class _AppShellState extends ConsumerState<AppShell> {
   }
 }
 
+/// Ikon destinasi shell; destinasi notifikasi mendapat badge belum dibaca.
+Widget _destinationIcon(
+  _ShellDestination destination, {
+  required bool selected,
+  required int unreadCount,
+  Color? color,
+  double size = 24,
+}) {
+  final icon = Icon(
+    selected ? destination.selectedIcon : destination.icon,
+    size: size,
+    color: color,
+  );
+  if (!destination.isNotifications || unreadCount <= 0) return icon;
+  return Badge(
+    label: Text(notificationBadgeLabel(unreadCount)),
+    backgroundColor: AppTheme.primaryOrange,
+    textColor: Colors.white,
+    child: icon,
+  );
+}
+
 class _ShellTopBar extends ConsumerWidget {
   const _ShellTopBar({
     required this.user,
     required this.isCompact,
     required this.isLoggingOut,
     required this.onLogout,
+    required this.isNotificationsSelected,
+    required this.onOpenNotifications,
   });
 
   final UserAccount? user;
   final bool isCompact;
   final bool isLoggingOut;
   final VoidCallback onLogout;
+  final bool isNotificationsSelected;
+  final VoidCallback onOpenNotifications;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -638,6 +724,11 @@ class _ShellTopBar extends ConsumerWidget {
                 ],
                 const SizedBox(width: 8),
               ],
+              NotificationBellButton(
+                isSelected: isNotificationsSelected,
+                onTap: onOpenNotifications,
+              ),
+              const SizedBox(width: 4),
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size(0, 36),
@@ -743,12 +834,14 @@ class _DesktopSidebar extends StatelessWidget {
     required this.destinations,
     required this.activeIndex,
     required this.user,
+    required this.unreadCount,
     required this.onSelect,
   });
 
   final List<_ShellDestination> destinations;
   final int activeIndex;
   final UserAccount? user;
+  final int unreadCount;
   final ValueChanged<String> onSelect;
 
   @override
@@ -865,8 +958,10 @@ class _DesktopSidebar extends StatelessWidget {
                                   borderRadius: BorderRadius.circular(99),
                                 ),
                               ),
-                              Icon(
-                                isSelected ? dest.selectedIcon : dest.icon,
+                              _destinationIcon(
+                                dest,
+                                selected: isSelected,
+                                unreadCount: unreadCount,
                                 size: 20,
                                 color: isSelected
                                     ? AppTheme.deepOrange
@@ -957,11 +1052,13 @@ class _MediumNavigationRail extends StatelessWidget {
   const _MediumNavigationRail({
     required this.destinations,
     required this.activeIndex,
+    required this.unreadCount,
     required this.onSelect,
   });
 
   final List<_ShellDestination> destinations;
   final int activeIndex;
+  final int unreadCount;
   final ValueChanged<String> onSelect;
 
   @override
@@ -1017,11 +1114,19 @@ class _MediumNavigationRail extends StatelessWidget {
                           (d) => NavigationRailDestination(
                             icon: Tooltip(
                               message: d.label,
-                              child: Icon(d.icon),
+                              child: _destinationIcon(
+                                d,
+                                selected: false,
+                                unreadCount: unreadCount,
+                              ),
                             ),
                             selectedIcon: Tooltip(
                               message: d.label,
-                              child: Icon(d.selectedIcon),
+                              child: _destinationIcon(
+                                d,
+                                selected: true,
+                                unreadCount: unreadCount,
+                              ),
                             ),
                             label: Semantics(
                               label: d.label,
