@@ -210,10 +210,16 @@ class ApiClient {
       notifyAuthFailure: notifyAuthFailure,
       receiveTimeout: receiveTimeout,
       responseType: ResponseType.bytes,
-      acceptHeader: 'application/octet-stream',
+      // Sertakan application/json agar respons error (401 sesi berakhir,
+      // 403, 500) tetap JSON yang bisa dipetakan; Accept murni
+      // octet-stream membuat backend memperlakukan request sebagai
+      // non-JSON dan gagal redirect login (500) saat sesi berakhir.
+      acceptHeader: 'application/octet-stream, application/json',
     );
-    if (data is Uint8List) return data;
-    if (data is List<int>) return Uint8List.fromList(data);
+    if (data is Uint8List && data.isNotEmpty) return data;
+    if (data is List<int> && data.isNotEmpty) {
+      return Uint8List.fromList(data);
+    }
     throw const InvalidResponseFormatFailure(
       message: 'Format berkas unduhan tidak sesuai.',
     );
