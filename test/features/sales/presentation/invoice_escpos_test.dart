@@ -308,6 +308,79 @@ void main() {
       },
     );
 
+    testWidgets(
+      'Chrome Web Serial: card, direct Cetak, PDF only as fallback button',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(420, 1600));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        const webPrinter = PrinterDevice(
+          name: 'Printer Bluetooth (Chrome)',
+          macAddress: 'web-serial:0',
+        );
+        final printerRepo = FakePrinterRepository(
+          usesChooser: true,
+          devices: const <PrinterDevice>[webPrinter],
+        )..connected = true;
+        final pdfDelegate = _FakePdfDelegate();
+        final container = ProviderContainer(
+          overrides: [
+            appConfigProvider.overrideWithValue(
+              AppConfig.fromRaw('http://localhost:8000/api/v1'),
+            ),
+            authRepositoryProvider.overrideWithValue(_FakeAuthRepo()),
+            salesRepositoryProvider.overrideWithValue(_FakeSalesRepo()),
+            invoicePrintDelegateProvider.overrideWithValue(pdfDelegate),
+            printerRepositoryProvider.overrideWithValue(printerRepo),
+            printerSettingsStoreProvider.overrideWithValue(
+              FakePrinterSettingsStore(saved: webPrinter),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        await container.read(authControllerProvider.notifier).restoreSession();
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(
+              home: InvoicePreviewPage(saleId: 12, useNativePdfPreview: false),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text('Printer terhubung: Printer Bluetooth (Chrome)'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Cetak via PDF'), findsOneWidget);
+        await tester.ensureVisible(find.text('Cetak Struk Saja'));
+        await tester.pumpAndSettle();
+        await tester.runAsync(() async {
+          await tester.tap(find.text('Cetak Struk Saja'));
+          await Future<void>.delayed(const Duration(seconds: 2));
+        });
+        await tester.pumpAndSettle();
+
+        expect(printerRepo.lastWrittenBytes, isNotNull);
+        expect(
+          String.fromCharCodes(printerRepo.lastWrittenBytes!),
+          contains('STRUK PELANGGAN'),
+        );
+        expect(pdfDelegate.layoutCalls, 0);
+
+        // PDF remains available on web as the explicit fallback.
+        await tester.ensureVisible(find.textContaining('Cetak via PDF'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.textContaining('Cetak via PDF'));
+        await tester.pumpAndSettle();
+        expect(pdfDelegate.layoutCalls, 1);
+
+        await container.read(authControllerProvider.notifier).logout();
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
     test('combined bytes contain both documents and cut commands', () async {
       final invoice = _invoice(2);
       final bytes = await buildInvoiceEscPosBytes(

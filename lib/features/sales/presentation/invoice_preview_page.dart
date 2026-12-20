@@ -114,11 +114,12 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
     final auth = ref.read(authControllerProvider);
     _activeUserId = auth is AuthAuthenticated ? auth.user.id : null;
     Future.microtask(_loadInvoice);
-    if (!kIsWeb) {
-      Future.microtask(
-        () => ref.read(printerControllerProvider.notifier).ensureLoaded(),
-      );
-    }
+    // Android native socket and Chrome Web Serial grant alike: sync
+    // printer status on entry so the status card is truthful. On
+    // unsupported browsers this resolves to the unsupported state.
+    Future.microtask(
+      () => ref.read(printerControllerProvider.notifier).ensureLoaded(),
+    );
   }
 
   @override
@@ -343,15 +344,21 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
       ? escPos58mmColumns
       : escPos80mmColumnsDirect;
 
+  /// Chrome desktop with Web Serial: direct Bluetooth printing, PDF
+  /// only as an explicit fallback. Other browsers keep PDF printing.
+  bool get _usesWebSerial =>
+      ref.read(printerControllerProvider.notifier).usesDeviceChooser;
+
   Future<void> _onPrintModePressed(SalesPrintDocumentMode mode) async {
-    if (kIsWeb) {
+    if (kIsWeb && !_usesWebSerial) {
       await _onPdfPrintPressed(mode);
       return;
     }
-    // Android prints directly to the Bluetooth printer only. Refresh
-    // the connection status first: the native socket can be connected
-    // even when Dart state has no selected device (hot restart, failed
-    // save), and that must not silently fall back to anything else.
+    // Android and Chrome print directly to the Bluetooth printer.
+    // Refresh the connection status first: the native socket / Chrome
+    // grant can be live even when Dart state has no selected device
+    // (hot restart, reload, failed save), and that must not silently
+    // fall back to anything else.
     if (_isActing) return;
     await ref.read(printerControllerProvider.notifier).ensureLoaded();
     if (!mounted) return;
@@ -359,10 +366,25 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
       await _onDirectPrintPressed(mode);
       return;
     }
-    final choice = await showNoPrinterDialog(context);
+    final choice = await showNoPrinterDialog(
+      context,
+      allowChooser: _usesWebSerial,
+      allowPdf: kIsWeb || _usesWebSerial,
+    );
     if (!mounted) return;
-    if (choice == NoPrinterChoice.openSettings) {
-      context.go(AppRoutes.adminPrinter);
+    switch (choice) {
+      case NoPrinterChoice.openSettings:
+        context.go(AppRoutes.adminPrinter);
+      case NoPrinterChoice.printPdf:
+        await _onPdfPrintPressed(mode);
+      case NoPrinterChoice.connectChooser:
+        await ref.read(printerControllerProvider.notifier).requestAndConnect();
+        if (!mounted) return;
+        if (ref.read(printerControllerProvider).isConnected) {
+          await _onDirectPrintPressed(mode);
+        }
+      case null:
+        break;
     }
   }
 
@@ -416,9 +438,12 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
       context,
       message: printer.message,
       canReconnect: printer.selectedDevice != null,
+      allowPdf: kIsWeb || _usesWebSerial,
     );
     if (!mounted || choice == null) return;
     switch (choice) {
+      case DirectPrintFailureChoice.printPdf:
+        await _onPdfPrintPressed(mode);
       case DirectPrintFailureChoice.openSettings:
         context.go(AppRoutes.adminPrinter);
       case DirectPrintFailureChoice.reconnect:
@@ -651,9 +676,8 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
                 const SizedBox(height: 4),
                 Text(
                   kIsWeb
-                      ? 'Keterbatasan cetak: Pemisahan halaman PDF tidak menjamin printer memotong kertas otomatis (auto-cutter bergantung driver & printer). '
-                            'Jika driver tidak mendukung halaman dengan tinggi berbeda dalam satu job gabungan, cetak terpisah melalui "Cetak Struk Saja" dan "Cetak Checklist Gudang Saja". '
-                            'Kemampuan satu checklist sangat panjang harus diuji pada printer fisik.'
+                      ? 'Di Chrome, tombol Cetak mengirim langsung ke printer Bluetooth yang terhubung; tombol Cetak via PDF adalah cadangan. '
+                            'Pemisahan halaman PDF tidak menjamin printer memotong kertas otomatis (auto-cutter bergantung driver & printer).'
                       : 'Tombol Cetak mengirim langsung ke printer Bluetooth yang terhubung. '
                             'Pastikan printer menyala, dalam mode struk, dan kertas terpasang sebelum mencetak.',
                   style: theme.textTheme.bodySmall?.copyWith(
@@ -776,10 +800,8 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
           ),
         ],
         const SizedBox(height: 12),
-        if (!kIsWeb) ...[
-          PrinterStatusCard(columns: _escPosColumns),
-          const SizedBox(height: 12),
-        ],
+        PrinterStatusCard(columns: _escPosColumns),
+        const SizedBox(height: 12),
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -790,7 +812,7 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
               enabled:
                   !_isActing &&
                   _isAuthorizedAdmin &&
-                  (!kIsWeb || _combinedOutput != null),
+                  (!kIsWeb || _usesWebSerial || _combinedOutput != null),
               onPressed: () =>
                   _onPrintModePressed(SalesPrintDocumentMode.combined),
             ),
@@ -801,7 +823,7 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
               enabled:
                   !_isActing &&
                   _isAuthorizedAdmin &&
-                  (!kIsWeb || _invoiceOutput != null),
+                  (!kIsWeb || _usesWebSerial || _invoiceOutput != null),
               onPressed: () =>
                   _onPrintModePressed(SalesPrintDocumentMode.invoiceOnly),
             ),
@@ -812,11 +834,25 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
               enabled:
                   !_isActing &&
                   _isAuthorizedAdmin &&
-                  (!kIsWeb || _checklistOutput != null),
+                  (!kIsWeb || _usesWebSerial || _checklistOutput != null),
               onPressed: () =>
                   _onPrintModePressed(SalesPrintDocumentMode.checklistOnly),
             ),
-            if (kIsWeb) ...[
+            if (kIsWeb || _usesWebSerial) ...[
+              const SizedBox(height: 10),
+              SizedBox(
+                height: 52,
+                child: OutlinedButton.icon(
+                  onPressed:
+                      _isActing || activePayload == null || !_isAuthorizedAdmin
+                      ? null
+                      : () => _onPdfPrintPressed(_previewMode),
+                  icon: const Icon(Icons.picture_as_pdf_outlined),
+                  label: Text(
+                    'Cetak via PDF (${_previewMode.shortLabel}, Cadangan)',
+                  ),
+                ),
+              ),
               const SizedBox(height: 10),
               SizedBox(
                 height: 52,

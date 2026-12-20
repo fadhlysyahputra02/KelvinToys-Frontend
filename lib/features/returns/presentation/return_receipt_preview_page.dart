@@ -62,11 +62,9 @@ class _ReturnReceiptPreviewPageState
     final auth = ref.read(authControllerProvider);
     _activeUserId = auth is AuthAuthenticated ? auth.user.id : null;
     Future.microtask(_loadReceipt);
-    if (!kIsWeb) {
-      Future.microtask(
-        () => ref.read(printerControllerProvider.notifier).ensureLoaded(),
-      );
-    }
+    Future.microtask(
+      () => ref.read(printerControllerProvider.notifier).ensureLoaded(),
+    );
   }
 
   @override
@@ -199,26 +197,43 @@ class _ReturnReceiptPreviewPageState
       ? escPos58mmColumns
       : escPos80mmColumnsDirect;
 
+  bool get _usesWebSerial =>
+      ref.read(printerControllerProvider.notifier).usesDeviceChooser;
+
   Future<void> _handlePrint() async {
     if (_receipt == null || _isActing) return;
-    if (kIsWeb) {
+    if (kIsWeb && !_usesWebSerial) {
       await _handlePdfPrint();
       return;
     }
-    // Android prints directly to the Bluetooth printer only. Refresh
-    // the connection status first: the native socket can be connected
-    // even when Dart state has no selected device (hot restart, failed
-    // save), and that must not silently fall back to anything else.
+    // Android and Chrome print directly to the Bluetooth printer.
+    // Refresh first: the native socket / Chrome grant can be live
+    // even when Dart state has no selected device.
     await ref.read(printerControllerProvider.notifier).ensureLoaded();
     if (!mounted) return;
     if (ref.read(printerControllerProvider).selectedDevice != null) {
       await _handleDirectPrint();
       return;
     }
-    final choice = await showNoPrinterDialog(context);
+    final choice = await showNoPrinterDialog(
+      context,
+      allowChooser: _usesWebSerial,
+      allowPdf: kIsWeb || _usesWebSerial,
+    );
     if (!mounted) return;
-    if (choice == NoPrinterChoice.openSettings) {
-      context.go(AppRoutes.adminPrinter);
+    switch (choice) {
+      case NoPrinterChoice.openSettings:
+        context.go(AppRoutes.adminPrinter);
+      case NoPrinterChoice.printPdf:
+        await _handlePdfPrint();
+      case NoPrinterChoice.connectChooser:
+        await ref.read(printerControllerProvider.notifier).requestAndConnect();
+        if (!mounted) return;
+        if (ref.read(printerControllerProvider).isConnected) {
+          await _handleDirectPrint();
+        }
+      case null:
+        break;
     }
   }
 
@@ -260,9 +275,12 @@ class _ReturnReceiptPreviewPageState
       context,
       message: printer.message,
       canReconnect: printer.selectedDevice != null,
+      allowPdf: kIsWeb || _usesWebSerial,
     );
     if (!mounted || choice == null) return;
     switch (choice) {
+      case DirectPrintFailureChoice.printPdf:
+        await _handlePdfPrint();
       case DirectPrintFailureChoice.openSettings:
         context.go(AppRoutes.adminPrinter);
       case DirectPrintFailureChoice.reconnect:
@@ -511,11 +529,26 @@ class _ReturnReceiptPreviewPageState
             ],
           ),
         ),
-        if (!kIsWeb)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: PrinterStatusCard(columns: _escPosColumns),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PrinterStatusCard(columns: _escPosColumns),
+              if (kIsWeb || _usesWebSerial) ...[
+                const SizedBox(height: 10),
+                SizedBox(
+                  height: 48,
+                  child: OutlinedButton.icon(
+                    onPressed: _isActing ? null : _handlePdfPrint,
+                    icon: const Icon(Icons.picture_as_pdf_outlined),
+                    label: const Text('Cetak via PDF (Cadangan)'),
+                  ),
+                ),
+              ],
+            ],
           ),
+        ),
         Expanded(
           child: !kIsWeb
               ? _buildAndroidDocumentSummary(theme, receipt)

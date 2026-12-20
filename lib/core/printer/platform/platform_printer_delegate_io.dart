@@ -168,6 +168,12 @@ class _IoPrinterDelegate implements PlatformPrinterDelegate {
   }
 
   @override
+  bool get usesDeviceChooser => false;
+
+  @override
+  Future<PrinterDevice?> requestDevice() async => null;
+
+  @override
   Future<PrinterConnectResult> connect(String macAddress) async {
     if (!isSupported) {
       return const PrinterConnectResult(

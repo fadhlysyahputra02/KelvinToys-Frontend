@@ -8,8 +8,9 @@ import '../domain/printer_connection_state.dart';
 import '../domain/printer_device.dart';
 import 'printer_controller.dart';
 
-/// Administrator page to connect the Android app to the Bluetooth thermal
-/// printer (PUTIAN POS POS80-01) and print a test receipt.
+/// Administrator page to connect to the Bluetooth thermal printer
+/// (PUTIAN POS POS80-01) and print a test receipt: natively on Android,
+/// through Chrome's Web Serial chooser on Chrome desktop.
 class PrinterSettingsPage extends ConsumerStatefulWidget {
   const PrinterSettingsPage({super.key});
 
@@ -105,7 +106,10 @@ class _PrinterSettingsPageState extends ConsumerState<PrinterSettingsPage> {
                 else ...[
                   _SelectedPrinterCard(state: state, controller: controller),
                   const SizedBox(height: 16),
-                  _PairedDevicesCard(state: state, controller: controller),
+                  if (controller.usesDeviceChooser)
+                    _WebSerialCard(state: state, controller: controller)
+                  else
+                    _PairedDevicesCard(state: state, controller: controller),
                 ],
               ],
             ],
@@ -156,7 +160,7 @@ class _UnsupportedCard extends StatelessWidget {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'Cetak Langsung Hanya di Android',
+                  'Cetak Bluetooth Langsung Butuh Chrome atau Android',
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
@@ -166,13 +170,78 @@ class _UnsupportedCard extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           Text(
-            'Koneksi langsung ke printer thermal Bluetooth hanya tersedia '
-            'di aplikasi Android. Di Web, cetak invoice dan bukti retur '
-            'tetap memakai dialog cetak browser seperti sekarang.\n\n'
-            'Untuk menghubungkan printer POS80-01, buka halaman ini dari '
-            'aplikasi Android di perangkat kasir.',
+            'Browser ini tidak mendukung koneksi langsung ke printer '
+            'thermal Bluetooth. Di komputer, buka Kelvin Toys memakai '
+            'Google Chrome, pairing printer POS80-01 di Pengaturan '
+            'Bluetooth komputer, lalu hubungkan dari halaman ini. '
+            'Di perangkat kasir, aplikasi Android juga bisa '
+            'menghubungkan printer yang sama.\n\n'
+            'Selama memakai browser ini, cetak invoice dan bukti retur '
+            'tetap bisa memakai PDF seperti sekarang.',
             style: theme.textTheme.bodyMedium?.copyWith(
               color: colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Chrome desktop: the printer is granted through Chrome's chooser
+/// after pairing in the OS Bluetooth settings. There is no paired
+/// list to show; Chrome remembers the grant across reloads.
+class _WebSerialCard extends StatelessWidget {
+  const _WebSerialCard({required this.state, required this.controller});
+
+  final PrinterSettingsState state;
+  final PrinterController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return _Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Hubungkan dari Chrome',
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '1. Nyalakan printer POS80-01 dalam mode struk.\n'
+            '2. Pairing printer di Pengaturan Bluetooth komputer ini '
+            '(di Mac: Pengaturan Sistem > Bluetooth).\n'
+            '3. Tekan tombol di bawah, lalu pilih printer pada jendela '
+            'yang dibuka Chrome.\n\n'
+            'Chrome mengingat izin ini, jadi setelah halaman dimuat '
+            'ulang printer tidak perlu dipilih lagi. Cetak via PDF '
+            'tetap tersedia sebagai cadangan.',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: state.isBusy ? null : controller.requestAndConnect,
+            icon: state.isConnecting
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.bluetooth_connected),
+            label: Text(
+              state.isConnecting
+                  ? 'Menghubungkan...'
+                  : 'Hubungkan Printer Bluetooth',
             ),
           ),
         ],
@@ -258,6 +327,8 @@ class _StatusCard extends StatelessWidget {
                 Text(
                   state.selectedDevice == null
                       ? 'Belum ada printer dipilih.'
+                      : state.selectedDevice!.isWebSerialPort
+                      ? state.selectedDevice!.displayName
                       : '${state.selectedDevice!.displayName} • '
                             '${state.selectedDevice!.macAddress}',
                   style: theme.textTheme.bodyMedium?.copyWith(
@@ -482,9 +553,14 @@ class _SelectedPrinterCard extends StatelessWidget {
           const SizedBox(height: 8),
           if (device == null)
             Text(
-              'Pilih printer dari daftar perangkat ter-pairing di bawah. '
-              'Pilihan disimpan di perangkat ini, jadi tidak perlu '
-              'memilih ulang setiap membuka aplikasi.',
+              controller.usesDeviceChooser
+                  ? 'Hubungkan printer lewat tombol Hubungkan Printer '
+                        'Bluetooth di bawah. Chrome mengingat izinnya, '
+                        'jadi tidak perlu memilih ulang setiap membuka '
+                        'halaman ini.'
+                  : 'Pilih printer dari daftar perangkat ter-pairing di bawah. '
+                        'Pilihan disimpan di perangkat ini, jadi tidak perlu '
+                        'memilih ulang setiap membuka aplikasi.',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: colorScheme.onSurfaceVariant,
               ),
@@ -504,12 +580,13 @@ class _SelectedPrinterCard extends StatelessWidget {
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      Text(
-                        device.macAddress,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
+                      if (!device.isWebSerialPort)
+                        Text(
+                          device.macAddress,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
                         ),
-                      ),
                     ],
                   ),
                 ),

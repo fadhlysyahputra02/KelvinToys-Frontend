@@ -10,6 +10,11 @@ class PrinterDevice {
 
   String get displayName => name.trim().isEmpty ? 'Printer Bluetooth' : name;
 
+  /// True for a Chrome Web Serial grant, whose [macAddress] is a
+  /// synthetic port id (Web Serial never exposes the real MAC or the
+  /// Bluetooth device name), so the UI must not show it as an address.
+  bool get isWebSerialPort => macAddress.startsWith('web-serial:');
+
   @override
   bool operator ==(Object other) =>
       other is PrinterDevice &&

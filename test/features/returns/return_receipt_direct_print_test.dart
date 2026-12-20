@@ -167,6 +167,52 @@ void main() {
     });
 
     testWidgets(
+      'Chrome Web Serial: direct Cetak, PDF fallback button present',
+      (tester) async {
+        const webPrinter = PrinterDevice(
+          name: 'Printer Bluetooth (Chrome)',
+          macAddress: 'web-serial:0',
+        );
+        final printerRepo = FakePrinterRepository(
+          usesChooser: true,
+          devices: const <PrinterDevice>[webPrinter],
+        )..connected = true;
+        final pdfDelegate = _FakePdfDelegate();
+        final container = await pumpPage(
+          tester,
+          printerRepo: printerRepo,
+          store: FakePrinterSettingsStore(saved: webPrinter),
+          pdfDelegate: pdfDelegate,
+        );
+
+        expect(
+          find.text('Printer terhubung: Printer Bluetooth (Chrome)'),
+          findsOneWidget,
+        );
+        expect(find.text('Cetak via PDF (Cadangan)'), findsOneWidget);
+
+        await tester.runAsync(() async {
+          await tester.tap(find.text('Cetak'));
+          await Future<void>.delayed(const Duration(seconds: 2));
+        });
+        await tester.pumpAndSettle();
+        expect(printerRepo.lastWrittenBytes, isNotNull);
+        expect(
+          String.fromCharCodes(printerRepo.lastWrittenBytes!),
+          contains('BUKTI RETUR'),
+        );
+        expect(pdfDelegate.layoutCalls, 0);
+
+        await tester.tap(find.text('Cetak via PDF (Cadangan)'));
+        await tester.pumpAndSettle();
+        expect(pdfDelegate.layoutCalls, 1);
+
+        await container.read(authControllerProvider.notifier).logout();
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
       'Android without printer shows card and settings dialog, never PDF',
       (tester) async {
         final printerRepo = FakePrinterRepository(

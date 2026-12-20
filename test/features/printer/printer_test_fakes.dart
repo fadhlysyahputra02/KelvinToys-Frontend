@@ -18,6 +18,9 @@ class FakePrinterRepository implements PrinterRepository {
     this.devices = const <PrinterDevice>[testPrinter],
     this.connectResult = const PrinterConnectResult.success(),
     this.writeResult = true,
+    this.usesChooser = false,
+    this.requestDeviceResult,
+    this.requestDeviceErrorCode,
   });
 
   bool supported;
@@ -28,6 +31,12 @@ class FakePrinterRepository implements PrinterRepository {
   List<PrinterDevice> devices;
   PrinterConnectResult connectResult;
   bool writeResult;
+
+  /// Simulates Chrome Web Serial: chooser-granted printer.
+  bool usesChooser;
+  PrinterDevice? requestDeviceResult;
+  String? requestDeviceErrorCode;
+  int requestDeviceCalls = 0;
   bool connected = false;
   String? connectedAddressValue;
   int connectCalls = 0;
@@ -79,6 +88,17 @@ class FakePrinterRepository implements PrinterRepository {
   }
 
   @override
+  bool get usesDeviceChooser => usesChooser;
+
+  @override
+  Future<PrinterDevice?> requestDevice() async {
+    requestDeviceCalls++;
+    final code = requestDeviceErrorCode;
+    if (code != null) throw PrinterBluetoothException(code);
+    return requestDeviceResult;
+  }
+
+  @override
   Future<PrinterConnectResult> connect(PrinterDevice device) async {
     connectCalls++;
     connected = connectResult.connected;
@@ -90,6 +110,7 @@ class FakePrinterRepository implements PrinterRepository {
   Future<bool> disconnect() async {
     disconnectCalls++;
     connected = false;
+    connectedAddressValue = null;
     return true;
   }
 
