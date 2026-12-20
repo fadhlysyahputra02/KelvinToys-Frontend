@@ -1,8 +1,5 @@
 import 'dart:developer' as developer;
-import 'dart:typed_data';
 
-import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -16,59 +13,13 @@ import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
 import '../data/product_import_repository.dart';
 import '../domain/product_import.dart';
+import 'product_import_file_delegate.dart';
 
-/// File yang dipilih admin untuk diimport.
-class PickedImportFile {
-  const PickedImportFile({required this.name, required this.bytes});
-
-  final String name;
-  final Uint8List bytes;
-
-  int get sizeBytes => bytes.length;
-}
-
-/// Abstraksi pemilih/penyimpan file agar alur halaman dapat dites tanpa
-/// plugin platform.
-abstract interface class ProductImportFileDelegate {
-  Future<PickedImportFile?> pickSpreadsheet();
-
-  /// Simpan template; mengembalikan true bila tersimpan/terunduh.
-  Future<bool> saveTemplate(Uint8List bytes);
-}
-
-class FilePickerImportDelegate implements ProductImportFileDelegate {
-  const FilePickerImportDelegate();
-
-  @override
-  Future<PickedImportFile?> pickSpreadsheet() async {
-    final result = await FilePicker.pickFiles(
-      dialogTitle: 'Pilih file Excel/CSV barang',
-      type: FileType.custom,
-      allowedExtensions: const <String>['xlsx', 'csv'],
-      withData: true,
-    );
-    if (result == null || result.files.isEmpty) return null;
-    final file = result.files.single;
-    final bytes = file.bytes;
-    if (bytes == null || bytes.isEmpty) return null;
-    return PickedImportFile(name: file.name, bytes: bytes);
-  }
-
-  @override
-  Future<bool> saveTemplate(Uint8List bytes) async {
-    final path = await FilePicker.saveFile(
-      dialogTitle: 'Simpan template import barang',
-      fileName: ApiProductImportRepository.templateFileName,
-      bytes: bytes,
-    );
-    // Di web, saveFile memicu unduhan browser tetapi mengembalikan null;
-    // itu tetap berhasil, bukan kegagalan.
-    return kIsWeb || path != null;
-  }
-}
+export 'product_import_file_delegate.dart'
+    show PickedImportFile, ProductImportFileDelegate;
 
 final productImportFileDelegateProvider = Provider<ProductImportFileDelegate>(
-  (ref) => const FilePickerImportDelegate(),
+  (ref) => createProductImportFileDelegate(),
 );
 
 enum _ImportPhase { idle, previewing, importing, done }
@@ -176,7 +127,13 @@ class _ProductImportPageState extends ConsumerState<ProductImportPage> {
         _resetSession();
         _file = picked;
       });
-    } catch (_) {
+    } catch (error, stackTrace) {
+      developer.log(
+        'Memilih file import gagal: $error',
+        name: 'ProductImportPage',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (!mounted) return;
       setState(
         () => _errorMessage = 'File gagal dipilih. Coba pilih file lagi.',
@@ -207,7 +164,13 @@ class _ProductImportPageState extends ConsumerState<ProductImportPage> {
         _phase = _ImportPhase.idle;
         _errorMessage = failure.message;
       });
-    } catch (_) {
+    } catch (error, stackTrace) {
+      developer.log(
+        'Pratinjau import gagal: $error',
+        name: 'ProductImportPage',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (!mounted) return;
       setState(() {
         _phase = _ImportPhase.idle;
@@ -280,7 +243,13 @@ class _ProductImportPageState extends ConsumerState<ProductImportPage> {
             '${failure.message} Anda dapat menekan Import Sekarang lagi; '
             'sesi yang sama tidak akan menggandakan data.';
       });
-    } catch (_) {
+    } catch (error, stackTrace) {
+      developer.log(
+        'Import barang gagal: $error',
+        name: 'ProductImportPage',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (!mounted) return;
       setState(() {
         _phase = _ImportPhase.idle;
