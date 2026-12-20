@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -39,26 +40,29 @@ class FilePickerImportDelegate implements ProductImportFileDelegate {
 
   @override
   Future<PickedImportFile?> pickSpreadsheet() async {
-    final file = await FilePicker.pickFile(
+    final result = await FilePicker.pickFiles(
       dialogTitle: 'Pilih file Excel/CSV barang',
       type: FileType.custom,
       allowedExtensions: const <String>['xlsx', 'csv'],
+      withData: true,
     );
-    if (file == null) return null;
-    final bytes = await file.readAsBytes();
+    if (result == null || result.files.isEmpty) return null;
+    final file = result.files.single;
+    final bytes = file.bytes;
+    if (bytes == null || bytes.isEmpty) return null;
     return PickedImportFile(name: file.name, bytes: bytes);
   }
 
   @override
   Future<bool> saveTemplate(Uint8List bytes) async {
-    final uri = await FilePicker.saveFile(
+    final path = await FilePicker.saveFile(
       dialogTitle: 'Simpan template import barang',
       fileName: ApiProductImportRepository.templateFileName,
       bytes: bytes,
-      mimeType:
-          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     );
-    return uri != null;
+    // Di web, saveFile memicu unduhan browser tetapi mengembalikan null;
+    // itu tetap berhasil, bukan kegagalan.
+    return kIsWeb || path != null;
   }
 }
 
