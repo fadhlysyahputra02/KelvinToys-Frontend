@@ -12,6 +12,7 @@ import 'package:kelvin_toys/core/network/platform/platform_auth_delegate.dart';
 import 'package:kelvin_toys/features/auth/data/auth_repository.dart';
 import 'package:kelvin_toys/features/auth/domain/user_account.dart';
 import 'package:kelvin_toys/features/sales_management/data/sales_management_repository.dart';
+import 'package:kelvin_toys/features/sales_management/domain/sales_delete_result.dart';
 import 'package:kelvin_toys/features/sales_management/domain/sales_page_result.dart';
 
 class _FakePlatformAuthDelegate implements PlatformAuthDelegate {
@@ -125,6 +126,10 @@ class _EmptySalesRepository implements SalesManagementRepository {
     required int id,
     required bool isActive,
   }) => throw UnimplementedError();
+
+  @override
+  Future<SalesDeleteResult> deleteSales({required int id}) =>
+      throw UnimplementedError();
 }
 
 const _adminUser = UserAccount(
@@ -222,7 +227,7 @@ void main() {
         completer.complete(_adminUser);
         await tester.pumpAndSettle();
 
-        expect(find.text('Kelvin Toys — Administrator'), findsOneWidget);
+        expect(find.text('Selamat datang kembali'), findsOneWidget);
         expect(find.text('Pengguna Sales'), findsOneWidget);
       },
     );
@@ -293,12 +298,12 @@ void main() {
 
         expect(find.text('Koneksi Gagal'), findsOneWidget);
         expect(find.text('Coba Lagi'), findsOneWidget);
-        expect(find.text('Kelvin Toys — Administrator'), findsNothing);
+        expect(find.text('Selamat datang kembali'), findsNothing);
 
         await tester.tap(find.text('Coba Lagi'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Kelvin Toys — Administrator'), findsOneWidget);
+        expect(find.text('Selamat datang kembali'), findsOneWidget);
       },
     );
 
@@ -342,7 +347,7 @@ void main() {
       await tester.pumpWidget(_buildApp(authRepository: repo));
       await tester.pumpAndSettle();
 
-      expect(find.text('Kelvin Toys — Administrator'), findsOneWidget);
+      expect(find.text('Selamat datang kembali'), findsOneWidget);
 
       await tester.tap(find.text('Keluar'));
       await tester.pumpAndSettle();

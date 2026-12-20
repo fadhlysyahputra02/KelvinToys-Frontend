@@ -13,6 +13,7 @@ import '../../../core/network/api_failure.dart';
 import '../../../core/realtime/reverb_client.dart';
 import '../../../core/recovery/recovery_repository.dart';
 import '../../../core/utils/decimal_price.dart';
+import '../../../core/utils/idr_input_formatter.dart';
 import '../../../core/utils/idempotency_key.dart';
 import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/responsive_center_container.dart';
@@ -314,8 +315,12 @@ class _UnifiedProductDetailPageState
       _itemCodeController.text = (f['item_code'] as String?) ?? '';
       _nameController.text = (f['name'] as String?) ?? '';
       _piecesPerBoxController.text = (f['pieces_per_box'] as String?) ?? '';
-      _pricePieceController.text = (f['selling_price_piece'] as String?) ?? '';
-      _priceBoxController.text = (f['selling_price_box'] as String?) ?? '';
+      _pricePieceController.text = formatMoneyDraftForInput(
+        (f['selling_price_piece'] as String?) ?? '',
+      );
+      _priceBoxController.text = formatMoneyDraftForInput(
+        (f['selling_price_box'] as String?) ?? '',
+      );
       if (f['is_active'] is bool) _isActive = f['is_active'] as bool;
       _hasUnsavedDraft = true;
       _ackSimilarName = false;
@@ -346,7 +351,9 @@ class _UnifiedProductDetailPageState
           : StockReceiptType.restock;
       _stockUnit = f['unit'] == 'box' ? StockInputUnit.box : StockInputUnit.pcs;
       _stockQtyController.text = (f['qty'] as String?) ?? '1';
-      _stockCostController.text = (f['cost'] as String?) ?? '';
+      _stockCostController.text = formatMoneyDraftForInput(
+        (f['cost'] as String?) ?? '',
+      );
       _setAsLatestCost = f['set_as_latest_cost'] == true;
       _stockNotesController.text = (f['notes'] as String?) ?? '';
       _stockError = null;
@@ -373,7 +380,9 @@ class _UnifiedProductDetailPageState
     final f = record.fields;
     setState(() {
       _showCostForm = true;
-      _newCostController.text = (f['latest_cost_piece'] as String?) ?? '';
+      _newCostController.text = formatMoneyDraftForInput(
+        (f['latest_cost_piece'] as String?) ?? '',
+      );
       _costReasonController.text = (f['reason'] as String?) ?? '';
       _costError = null;
     });
@@ -1813,6 +1822,7 @@ class _UnifiedProductDetailPageState
                 width: 240,
                 child: TextFormField(
                   controller: _pricePieceController,
+                  inputFormatters: const [IdrInputFormatter()],
                   enabled: !_isSavingEdit,
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
@@ -1834,6 +1844,7 @@ class _UnifiedProductDetailPageState
                 width: 240,
                 child: TextFormField(
                   controller: _priceBoxController,
+                  inputFormatters: const [IdrInputFormatter()],
                   enabled: !_isSavingEdit,
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
@@ -2124,6 +2135,7 @@ class _UnifiedProductDetailPageState
                 width: 240,
                 child: TextFormField(
                   controller: _stockCostController,
+                  inputFormatters: const [IdrInputFormatter()],
                   enabled: !_isSubmittingStock,
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
@@ -2244,6 +2256,7 @@ class _UnifiedProductDetailPageState
           ],
           TextFormField(
             controller: _newCostController,
+            inputFormatters: const [IdrInputFormatter()],
             enabled: !_isSavingCost,
             onChanged: (_) => _costCoordinator.scheduleAutosave(),
             keyboardType: const TextInputType.numberWithOptions(decimal: true),

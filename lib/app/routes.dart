@@ -12,6 +12,7 @@ class AppRoutes {
   static const String adminHome = '/admin/home';
   static const String adminProducts = '/admin/barang';
   static const String adminProductCreate = '/admin/barang/tambah';
+  static const String adminProductImport = '/admin/barang/import';
   static String adminProductDetail(int id) => '/admin/barang/$id';
   static String adminProductEdit(int id) => '/admin/barang/$id/ubah';
   static String adminProductCost(int id) => '/admin/barang/$id/modal';
@@ -47,6 +48,7 @@ class AppRoutes {
   static String adminReturnDetail(int id) => '/admin/retur/$id';
   static String adminReturnReceipt(int id) => '/admin/retur/$id/bukti';
 
+  static const String adminNotifications = '/admin/notifikasi';
   static const String adminReports = '/admin/laporan';
   static const String adminSalesUsers = '/admin/pengguna-sales';
   static const String adminPrinter = '/admin/printer';
@@ -68,6 +70,7 @@ class AppRoutes {
   static const String salesTransactions = '/sales/riwayat-penjualan';
   static String salesSaleDetail(int id) => '/sales/riwayat-penjualan/$id';
 
+  static const String salesNotifications = '/sales/notifikasi';
   static const String salesReturns = '/sales/retur';
   static String salesReturnDetail(int id) => '/sales/retur/$id';
 
@@ -113,6 +116,9 @@ class AppRoutes {
       ? adminSaleDetail(id)
       : salesSaleDetail(id);
 
+  static String notificationsFor(UserRole role) =>
+      role == UserRole.administrator ? adminNotifications : salesNotifications;
+
   static String returnsFor(UserRole role) =>
       role == UserRole.administrator ? adminReturns : salesReturns;
 
@@ -132,6 +138,8 @@ class AppRoutes {
         path == adminSalesUsers ||
         path == adminPrinter ||
         path == adminSettings ||
+        path == adminNotifications ||
+        path == salesNotifications ||
         path == salesHome ||
         path == salesProducts ||
         path == salesCustomers ||
@@ -148,6 +156,10 @@ class AppRoutes {
     if (path == '/admin') return adminHome;
     if (path == '/sales') return salesHome;
 
+    if (path == '/notifikasi' || path == '/notifications') {
+      if (role == null) return null;
+      return notificationsFor(role);
+    }
     if (path == '/admin/sales') return adminSalesUsers;
     if (path == '/admin/reports') return adminReports;
     if (path == '/admin/products/new') return adminProductCreate;
@@ -335,6 +347,7 @@ class AppRoutes {
         adminHome,
         adminProducts,
         adminProductCreate,
+        adminProductImport,
         adminInitialStock,
         adminRestock,
         adminReceipts,
@@ -349,6 +362,7 @@ class AppRoutes {
         adminSalesUsers,
         adminPrinter,
         adminSettings,
+        adminNotifications,
       };
       if (staticPaths.contains(path)) return true;
 
@@ -374,6 +388,7 @@ class AppRoutes {
       salesOrderCreate,
       salesTransactions,
       salesReturns,
+      salesNotifications,
     };
     if (salesStaticPaths.contains(path)) return true;
 

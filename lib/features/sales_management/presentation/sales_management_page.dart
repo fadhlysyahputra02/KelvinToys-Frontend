@@ -154,6 +154,56 @@ class _SalesManagementPageState extends ConsumerState<SalesManagementPage> {
     }
   }
 
+  Future<void> _confirmDeleteSales(UserAccount account) async {
+    if (ref.read(connectionStatusProvider).isApiOffline) {
+      _showErrorSnackBar(
+        'API tidak dapat dijangkau. Periksa koneksi terlebih dahulu sebelum menghapus akun.',
+      );
+      return;
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Hapus Akun Sales?'),
+        content: Text(
+          'Akun "${account.name}" (${account.username}) akan dihapus.\n\n'
+          'Bila akun belum memiliki riwayat transaksi/pesanan, akun '
+          'dihapus permanen. Bila sudah memiliki riwayat, akun tidak '
+          'dihapus permanen agar riwayat tetap utuh: akun dinonaktifkan '
+          'dan seluruh sesi aktifnya dicabut.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    try {
+      final result = await ref
+          .read(salesManagementControllerProvider.notifier)
+          .deleteSales(id: account.id);
+      if (!mounted || result == null) return;
+      AppSnackBar.showSuccess(result.message, context: context);
+    } on ApiFailure catch (failure) {
+      if (!mounted) return;
+      _showErrorSnackBar(failure.message);
+    }
+  }
+
   Future<void> _openResetPasswordDialog(UserAccount account) async {
     final message = await showDialog<String>(
       context: context,
@@ -188,7 +238,7 @@ class _SalesManagementPageState extends ConsumerState<SalesManagementPage> {
           : null,
       body: SafeArea(
         child: ResponsiveCenterContainer(
-          maxWidth: 1040,
+          maxWidth: 1440,
           onRefresh: () => controller.loadSales(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -216,14 +266,15 @@ class _SalesManagementPageState extends ConsumerState<SalesManagementPage> {
                   onClear: () => controller.loadSales(page: 1, searchQuery: ''),
                 ),
                 filters: [
-                  AppFilterChips<bool?>(
+                  AppFilterDropdown<bool?>(
+                    label: 'Status Pengguna',
                     options: const [
                       AppFilterOption<bool?>(value: null, label: 'Semua'),
                       AppFilterOption<bool?>(value: true, label: 'Aktif'),
                       AppFilterOption<bool?>(value: false, label: 'Nonaktif'),
                     ],
-                    selected: state.statusFilter,
-                    onSelected: (nextStatus) {
+                    value: state.statusFilter,
+                    onChanged: (nextStatus) {
                       controller.loadSales(
                         page: 1,
                         statusFilter: nextStatus,
@@ -297,6 +348,7 @@ class _SalesManagementPageState extends ConsumerState<SalesManagementPage> {
                       onEditName: () => _openEditNameDialog(account),
                       onToggleStatus: () => _confirmToggleStatus(account),
                       onResetPassword: () => _openResetPasswordDialog(account),
+                      onDelete: () => _confirmDeleteSales(account),
                     ),
                   ),
                 ),
@@ -332,6 +384,7 @@ class _SalesAccountCard extends StatelessWidget {
     required this.onEditName,
     required this.onToggleStatus,
     required this.onResetPassword,
+    required this.onDelete,
   });
 
   final UserAccount account;
@@ -339,6 +392,7 @@ class _SalesAccountCard extends StatelessWidget {
   final VoidCallback onEditName;
   final VoidCallback onToggleStatus;
   final VoidCallback onResetPassword;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -413,6 +467,15 @@ class _SalesAccountCard extends StatelessWidget {
                   onPressed: isBusy ? null : onResetPassword,
                   icon: const Icon(Icons.lock_reset, size: 18),
                   label: const Text('Reset Password'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: isBusy ? null : onDelete,
+                  icon: const Icon(Icons.delete_outline, size: 18),
+                  label: const Text('Hapus'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: colorScheme.error,
+                    side: BorderSide(color: colorScheme.error),
+                  ),
                 ),
               ],
             ),

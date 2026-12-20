@@ -202,7 +202,7 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
           : null,
       body: SafeArea(
         child: ResponsiveCenterContainer(
-          maxWidth: 1120,
+          maxWidth: 1440,
           onRefresh: () => controller.loadCustomers(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -235,14 +235,15 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
                 ),
                 filters: [
                   if (isAdmin)
-                    AppFilterChips<bool?>(
+                    AppFilterDropdown<bool?>(
+                      label: 'Status Pelanggan',
                       options: const [
                         AppFilterOption<bool?>(value: null, label: 'Semua'),
                         AppFilterOption<bool?>(value: true, label: 'Aktif'),
                         AppFilterOption<bool?>(value: false, label: 'Nonaktif'),
                       ],
-                      selected: state.statusFilter,
-                      onSelected: (nextStatus) {
+                      value: state.statusFilter,
+                      onChanged: (nextStatus) {
                         controller.loadCustomers(
                           page: 1,
                           statusFilter: nextStatus,

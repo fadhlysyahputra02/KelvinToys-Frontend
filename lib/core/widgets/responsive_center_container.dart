@@ -27,9 +27,9 @@ class ResponsiveCenterContainer extends StatelessWidget {
   Widget build(BuildContext context) {
     final screenWidth = MediaQuery.sizeOf(context).width;
     final horizontalPadding = screenWidth >= 1024
-        ? 24.0
+        ? 32.0
         : (screenWidth >= 600 ? 20.0 : 12.0);
-    final verticalPadding = screenWidth >= 600 ? 16.0 : 12.0;
+    final verticalPadding = screenWidth >= 1024 ? 24.0 : (screenWidth >= 600 ? 16.0 : 12.0);
     final bottomPadding = centerVertically
         ? verticalPadding
         : verticalPadding + 40;

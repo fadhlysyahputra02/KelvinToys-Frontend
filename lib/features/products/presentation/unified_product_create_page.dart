@@ -10,6 +10,7 @@ import '../../../core/navigation/navigation_guard.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/recovery/recovery_repository.dart';
 import '../../../core/utils/decimal_price.dart';
+import '../../../core/utils/idr_input_formatter.dart';
 import '../../../core/utils/idempotency_key.dart';
 import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/responsive_center_container.dart';
@@ -128,9 +129,15 @@ class _UnifiedProductCreatePageState
       _nameController.text = (f['name'] as String?) ?? '';
       _piecesPerBoxController.text = (f['pieces_per_box'] as String?) ?? '';
       _isActive = f['is_active'] != false;
-      _pricePieceController.text = (f['selling_price_piece'] as String?) ?? '';
-      _priceBoxController.text = (f['selling_price_box'] as String?) ?? '';
-      _latestCostController.text = (f['latest_cost_piece'] as String?) ?? '';
+      _pricePieceController.text = formatMoneyDraftForInput(
+        (f['selling_price_piece'] as String?) ?? '',
+      );
+      _priceBoxController.text = formatMoneyDraftForInput(
+        (f['selling_price_box'] as String?) ?? '',
+      );
+      _latestCostController.text = formatMoneyDraftForInput(
+        (f['latest_cost_piece'] as String?) ?? '',
+      );
       _includeInitialStock = f['include_initial_stock'] == true;
       _initialQtyController.text = (f['initial_qty'] as String?) ?? '1';
       _initialUnit = f['initial_unit'] == 'box'
@@ -768,6 +775,7 @@ class _UnifiedProductCreatePageState
                           ResponsiveFormPair(
                             first: TextFormField(
                               controller: _pricePieceController,
+                              inputFormatters: const [IdrInputFormatter()],
                               enabled: !_isSubmitting,
                               keyboardType:
                                   const TextInputType.numberWithOptions(
@@ -779,10 +787,10 @@ class _UnifiedProductCreatePageState
                               decoration: InputDecoration(
                                 labelText: 'Harga Jual per Pcs',
                                 prefixText: 'Rp ',
-                                hintText: 'Contoh: 45000',
+                                hintText: 'Contoh: 45.000',
                                 suffixIcon: const FieldHelpIcon(
                                   message:
-                                      'Format angka: contoh 45000 atau 45.000,50 (maksimal 2 desimal).',
+                                      'Titik ribuan terisi otomatis: ketik 45000 tampil 45.000. Desimal pakai koma, contoh 45.000,50.',
                                 ),
                                 border: const OutlineInputBorder(),
                                 errorText: _fieldErrors['selling_price_piece']
@@ -798,6 +806,7 @@ class _UnifiedProductCreatePageState
                             ),
                             second: TextFormField(
                               controller: _priceBoxController,
+                              inputFormatters: const [IdrInputFormatter()],
                               enabled: !_isSubmitting,
                               keyboardType:
                                   const TextInputType.numberWithOptions(
@@ -829,6 +838,7 @@ class _UnifiedProductCreatePageState
                           const SizedBox(height: 14),
                           TextFormField(
                             controller: _latestCostController,
+                            inputFormatters: const [IdrInputFormatter()],
                             enabled: !_isSubmitting,
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,

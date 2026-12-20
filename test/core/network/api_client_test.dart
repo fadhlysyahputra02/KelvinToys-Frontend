@@ -299,6 +299,55 @@ void main() {
     });
 
     test(
+      'getBytes accepts octet-stream and json and returns bytes',
+      () async {
+        String? acceptHeader;
+        final adapter = _FakeHttpClientAdapter((options) async {
+          acceptHeader = options.headers['Accept'] as String?;
+          return ResponseBody.fromBytes(
+            <int>[0x50, 0x4B, 0x03, 0x04],
+            200,
+            headers: <String, List<String>>{
+              Headers.contentTypeHeader: <String>[
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+              ],
+            },
+          );
+        });
+        final client = ApiClient(
+          config: AppConfig.fromRaw('http://localhost:8000/api/v1'),
+          platformDelegate: _TestPlatformDelegate(),
+          dio: Dio()..httpClientAdapter = adapter,
+        );
+
+        final bytes = await client.getBytes(
+          '/admin/products/import/template',
+        );
+
+        expect(bytes, <int>[0x50, 0x4B, 0x03, 0x04]);
+        // application/json harus ikut agar error 401/500 tetap JSON.
+        expect(acceptHeader, contains('application/octet-stream'));
+        expect(acceptHeader, contains('application/json'));
+      },
+    );
+
+    test('getBytes rejects empty download body', () async {
+      final adapter = _FakeHttpClientAdapter((options) async {
+        return ResponseBody.fromBytes(<int>[], 200);
+      });
+      final client = ApiClient(
+        config: AppConfig.fromRaw('http://localhost:8000/api/v1'),
+        platformDelegate: _TestPlatformDelegate(),
+        dio: Dio()..httpClientAdapter = adapter,
+      );
+
+      await expectLater(
+        () => client.getBytes('/admin/products/import/template'),
+        throwsA(isA<InvalidResponseFormatFailure>()),
+      );
+    });
+
+    test(
       'refreshes CSRF cookie once on 419 without looping mutation',
       () async {
         final paths = <String>[];

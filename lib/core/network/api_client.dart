@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:developer' as developer;
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -170,6 +171,60 @@ class ApiClient {
     );
   }
 
+  /// Uploads one file as multipart/form-data (import Excel/CSV).
+  ///
+  /// [receiveTimeout] dapat diperpanjang untuk proses server yang lama
+  /// seperti import ribuan baris; bawaan klien hanya 10 detik.
+  Future<dynamic> postMultipart(
+    String endpoint, {
+    required String fileField,
+    required String fileName,
+    required Uint8List fileBytes,
+    Map<String, String> fields = const <String, String>{},
+    Duration? receiveTimeout,
+    bool notifyAuthFailure = true,
+  }) {
+    final formData = FormData.fromMap(<String, dynamic>{
+      ...fields,
+      fileField: MultipartFile.fromBytes(fileBytes, filename: fileName),
+    });
+    return _request(
+      method: 'POST',
+      endpoint: endpoint,
+      data: formData,
+      notifyAuthFailure: notifyAuthFailure,
+      receiveTimeout: receiveTimeout,
+      isMultipart: true,
+    );
+  }
+
+  /// Downloads raw bytes (mis. template Excel) dari [endpoint].
+  Future<Uint8List> getBytes(
+    String endpoint, {
+    Duration? receiveTimeout,
+    bool notifyAuthFailure = true,
+  }) async {
+    final data = await _request(
+      method: 'GET',
+      endpoint: endpoint,
+      notifyAuthFailure: notifyAuthFailure,
+      receiveTimeout: receiveTimeout,
+      responseType: ResponseType.bytes,
+      // Sertakan application/json agar respons error (401 sesi berakhir,
+      // 403, 500) tetap JSON yang bisa dipetakan; Accept murni
+      // octet-stream membuat backend memperlakukan request sebagai
+      // non-JSON dan gagal redirect login (500) saat sesi berakhir.
+      acceptHeader: 'application/octet-stream, application/json',
+    );
+    if (data is Uint8List && data.isNotEmpty) return data;
+    if (data is List<int> && data.isNotEmpty) {
+      return Uint8List.fromList(data);
+    }
+    throw const InvalidResponseFormatFailure(
+      message: 'Format berkas unduhan tidak sesuai.',
+    );
+  }
+
   Future<dynamic> _request({
     required String method,
     required String endpoint,
@@ -177,6 +232,10 @@ class ApiClient {
     Object? data,
     required bool notifyAuthFailure,
     bool resolveAgainstOrigin = false,
+    Duration? receiveTimeout,
+    ResponseType? responseType,
+    String? acceptHeader,
+    bool isMultipart = false,
   }) async {
     _ensureValidConfig();
 
@@ -198,8 +257,9 @@ class ApiClient {
     final isMutating =
         method != 'GET' && method != 'HEAD' && method != 'OPTIONS';
     final headers = <String, Object?>{
-      'Accept': 'application/json',
-      if (isMutating) 'Content-Type': 'application/json',
+      'Accept': acceptHeader ?? 'application/json',
+      // Multipart: Dio mengisi Content-Type beserta boundary-nya sendiri.
+      if (isMutating && !isMultipart) 'Content-Type': 'application/json',
     };
 
     if (_platformDelegate.usesCookieSession) {
@@ -224,7 +284,13 @@ class ApiClient {
       final response = await _dio.requestUri<dynamic>(
         targetUri,
         data: data,
-        options: Options(method: method, headers: headers),
+        options: Options(
+          method: method,
+          headers: headers,
+          receiveTimeout: receiveTimeout,
+          sendTimeout: isMultipart ? const Duration(seconds: 60) : null,
+          responseType: responseType,
+        ),
       );
       _onNetworkOutcome?.call(
         const ApiNetworkOutcome(kind: ApiOutcomeKind.success),
@@ -733,6 +799,14 @@ class ApiClient {
           message:
               serverMessage ??
               'Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.',
+        );
+      case 'IMPORT_FILE_INVALID':
+      case 'IMPORT_IN_PROGRESS':
+        return ValidationFailure(
+          message:
+              serverMessage ??
+              'File import tidak dapat diproses. Periksa kembali file Anda.',
+          fieldErrors: const <String, List<String>>{},
         );
     }
 

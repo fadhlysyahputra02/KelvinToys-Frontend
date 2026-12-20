@@ -183,7 +183,7 @@ class _UnifiedProductsPageState extends ConsumerState<UnifiedProductsPage>
           : null,
       body: SafeArea(
         child: ResponsiveCenterContainer(
-          maxWidth: 1160,
+          maxWidth: 1440,
           onRefresh: () => controller.loadProducts(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -216,6 +216,20 @@ class _UnifiedProductsPageState extends ConsumerState<UnifiedProductsPage>
                         style: _softHeaderButtonStyle,
                       ),
                     ),
+                    Tooltip(
+                      message: 'Import Barang dari Excel',
+                      child: FilledButton.tonalIcon(
+                        onPressed: () async {
+                          await context.push(AppRoutes.adminProductImport);
+                          if (mounted) {
+                            controller.loadProducts(background: true);
+                          }
+                        },
+                        icon: const Icon(Icons.upload_file_outlined, size: 18),
+                        label: const Text('Import Excel'),
+                        style: _softHeaderButtonStyle,
+                      ),
+                    ),
                   ],
                   if (isAdmin && !isCompactViewport)
                     FilledButton.icon(
@@ -242,14 +256,15 @@ class _UnifiedProductsPageState extends ConsumerState<UnifiedProductsPage>
                 ),
                 filters: [
                   if (isAdmin)
-                    AppFilterChips<bool?>(
+                    AppFilterDropdown<bool?>(
+                      label: 'Status Barang',
                       options: const [
                         AppFilterOption<bool?>(value: null, label: 'Semua'),
                         AppFilterOption<bool?>(value: true, label: 'Aktif'),
                         AppFilterOption<bool?>(value: false, label: 'Nonaktif'),
                       ],
-                      selected: state.statusFilter,
-                      onSelected: (nextStatus) {
+                      value: state.statusFilter,
+                      onChanged: (nextStatus) {
                         controller.loadProducts(
                           page: 1,
                           statusFilter: nextStatus,

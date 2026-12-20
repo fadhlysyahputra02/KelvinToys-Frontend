@@ -4,6 +4,7 @@ import '../../../core/network/api_failure.dart';
 import '../../auth/domain/user_account.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../data/sales_management_repository.dart';
+import '../domain/sales_delete_result.dart';
 import '../domain/sales_page_result.dart';
 
 class SalesManagementState {
@@ -191,6 +192,30 @@ class SalesManagementController extends Notifier<SalesManagementState> {
     } finally {
       state = state.copyWith(isSubmitting: false);
     }
+  }
+
+  /// Hapus akun sales lalu muat ulang daftar sesuai filter saat ini.
+  ///
+  /// Akun terhapus permanen hilang dari daftar; akun berriwayat yang
+  /// dinonaktifkan backend hilang dari daftar aktif (filter Aktif) dan
+  /// tampil sebagai Nonaktif pada filter Semua/Nonaktif.
+  Future<SalesDeleteResult?> deleteSales({required int id}) async {
+    if (state.isSubmitting) return null;
+    state = state.copyWith(isSubmitting: true);
+    final SalesDeleteResult result;
+    try {
+      result = await ref
+          .read(salesManagementRepositoryProvider)
+          .deleteSales(id: id);
+    } finally {
+      state = state.copyWith(isSubmitting: false);
+    }
+    await loadSales();
+    // Halaman terakhir bisa kosong setelah penghapusan; mundur satu halaman.
+    if (state.items.isEmpty && state.currentPage > 1 && state.error == null) {
+      await loadSales(page: state.currentPage - 1);
+    }
+    return result;
   }
 }
 

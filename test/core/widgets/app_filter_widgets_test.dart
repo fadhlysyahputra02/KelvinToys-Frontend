@@ -48,24 +48,27 @@ void main() {
     });
   });
 
-  group('AppFilterChips', () {
-    testWidgets('tapping a pill selects that option', (tester) async {
+  group('AppFilterDropdown', () {
+    testWidgets('memilih opsi dari menu dropdown mengubah nilai', (
+      tester,
+    ) async {
       bool? selected;
-      var tapCount = 0;
+      var changeCount = 0;
 
       await tester.pumpWidget(
         _wrap(
           StatefulBuilder(
             builder: (context, setState) {
-              return AppFilterChips<bool?>(
+              return AppFilterDropdown<bool?>(
+                label: 'Status Barang',
                 options: const [
                   AppFilterOption<bool?>(value: null, label: 'Semua'),
                   AppFilterOption<bool?>(value: true, label: 'Aktif'),
                   AppFilterOption<bool?>(value: false, label: 'Nonaktif'),
                 ],
-                selected: selected,
-                onSelected: (value) {
-                  tapCount++;
+                value: selected,
+                onChanged: (value) {
+                  changeCount++;
                   setState(() => selected = value);
                 },
               );
@@ -74,13 +77,55 @@ void main() {
         ),
       );
 
-      await tester.tap(find.text('Nonaktif'));
+      expect(find.text('Status Barang'), findsOneWidget);
+      expect(find.text('Semua'), findsOneWidget);
+      // Pilihan lain belum tampil sebelum menu dibuka (bukan chips geser).
+      expect(find.text('Nonaktif'), findsNothing);
+
+      await tester.tap(find.byType(DropdownButtonFormField<bool?>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Nonaktif').last);
       await tester.pumpAndSettle();
 
       expect(selected, isFalse);
-      expect(tapCount, 1);
-      // No checkmark icon is rendered for the selected pill.
-      expect(find.byIcon(Icons.check), findsNothing);
+      expect(changeCount, 1);
+      expect(find.text('Nonaktif'), findsOneWidget);
+    });
+
+    testWidgets('label pilihan panjang tidak overflow di lebar sempit', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrap(
+          SizedBox(
+            width: 320,
+            child: AppFilterDropdown<String?>(
+              label: 'Status Pengembalian Uang',
+              options: const [
+                AppFilterOption<String?>(value: null, label: 'Semua Status'),
+                AppFilterOption<String?>(
+                  value: 'pending',
+                  label: 'Menunggu Pengembalian Uang',
+                ),
+                AppFilterOption<String?>(
+                  value: 'not_required',
+                  label: 'Tidak Perlu Pengembalian Uang',
+                ),
+              ],
+              value: 'pending',
+              onChanged: (_) {},
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Menunggu Pengembalian Uang'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byType(DropdownButtonFormField<String?>));
+      await tester.pumpAndSettle();
+      expect(find.text('Tidak Perlu Pengembalian Uang'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 
@@ -133,6 +178,54 @@ void main() {
 
       expect(backTaps, 1);
     });
+
+    testWidgets('wide layout keeps all actions on one row at right edge', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1400, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _wrap(
+          PageHeader(
+            title: 'Barang & Stok',
+            subtitle: 'Stok, harga, dan status barang dalam satu daftar.',
+            onBack: () {},
+            actions: [
+              FilledButton.tonal(
+                onPressed: () {},
+                child: const Text('Penerimaan'),
+              ),
+              FilledButton.tonal(
+                onPressed: () {},
+                child: const Text('Pergerakan'),
+              ),
+              FilledButton.tonal(
+                onPressed: () {},
+                child: const Text('Import Excel'),
+              ),
+              FilledButton(
+                onPressed: () {},
+                child: const Text('Tambah Barang'),
+              ),
+            ],
+          ),
+        ),
+      );
+      final tops = [
+        for (final label in [
+          'Penerimaan',
+          'Pergerakan',
+          'Import Excel',
+          'Tambah Barang',
+        ])
+          tester.getTopLeft(find.text(label)).dy,
+      ];
+      expect(tops.toSet(), hasLength(1));
+      // Primary action ends at the content right edge (16px page padding).
+      expect(tester.getBottomRight(find.text('Tambah Barang')).dx,
+          greaterThan(1300));
+    });
   });
 
   group('AppFilterBar', () {
@@ -152,13 +245,14 @@ void main() {
                 hintText: 'Cari...',
               ),
               filters: [
-                AppFilterChips<bool?>(
+                AppFilterDropdown<bool?>(
+                  label: 'Status',
                   options: const [
                     AppFilterOption<bool?>(value: null, label: 'Semua'),
                     AppFilterOption<bool?>(value: true, label: 'Aktif'),
                   ],
-                  selected: null,
-                  onSelected: (_) {},
+                  value: null,
+                  onChanged: (_) {},
                 ),
               ],
             ),
