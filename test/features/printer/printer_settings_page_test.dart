@@ -126,30 +126,31 @@ void main() {
       expect(testPrintButton.onPressed, isNotNull);
     });
 
-    testWidgets('test print button is disabled while disconnected', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        _buildTestApp(
-          repository: FakePrinterRepository(),
-          store: FakePrinterSettingsStore(saved: testPrinter),
-        ),
-      );
-      await tester.pumpAndSettle();
+    testWidgets(
+      'test print stays enabled while disconnected to reopen printer',
+      (tester) async {
+        await tester.pumpWidget(
+          _buildTestApp(
+            repository: FakePrinterRepository(),
+            store: FakePrinterSettingsStore(saved: testPrinter),
+          ),
+        );
+        await tester.pumpAndSettle();
 
-      expect(find.text('Hubungkan'), findsOneWidget);
-      final testPrintButton = tester.widget<FilledButton>(
-        find.ancestor(
-          of: find.text('Test Print'),
-          matching: find.bySubtype<FilledButton>(),
-        ),
-      );
-      expect(testPrintButton.onPressed, isNull);
-      expect(
-        find.textContaining('Hubungkan printer terlebih dahulu'),
-        findsOneWidget,
-      );
-    });
+        expect(find.text('Hubungkan'), findsOneWidget);
+        final testPrintButton = tester.widget<FilledButton>(
+          find.ancestor(
+            of: find.text('Test Print'),
+            matching: find.bySubtype<FilledButton>(),
+          ),
+        );
+        expect(testPrintButton.onPressed, isNotNull);
+        expect(
+          find.textContaining('langsung Test Print untuk'),
+          findsOneWidget,
+        );
+      },
+    );
 
     testWidgets(
       'unknown radio status still offers connect, not bluetooth off',

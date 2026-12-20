@@ -38,6 +38,11 @@ abstract interface class PlatformPrinterDelegate {
 
   Future<PrinterConnectResult> connect(String macAddress);
 
+  /// Forgets a previously granted printer so the next chooser pick is
+  /// a genuinely fresh grant (Chrome Web Serial `port.forget()`).
+  /// No-op on Android, where pairing lives in OS settings.
+  Future<void> forgetDevice(String macAddress);
+
   Future<bool> disconnect();
 
   Future<bool> get isConnected;

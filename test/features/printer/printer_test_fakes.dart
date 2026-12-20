@@ -41,6 +41,12 @@ class FakePrinterRepository implements PrinterRepository {
   String? connectedAddressValue;
   int connectCalls = 0;
   int disconnectCalls = 0;
+  int forgetCalls = 0;
+  String? lastForgottenAddress;
+
+  /// Call order log, e.g. to prove Ganti Printer forgets a stale
+  /// grant before opening Chrome's chooser.
+  final List<String> callLog = <String>[];
   int openSettingsCalls = 0;
   List<int>? lastWrittenBytes;
 
@@ -93,6 +99,7 @@ class FakePrinterRepository implements PrinterRepository {
   @override
   Future<PrinterDevice?> requestDevice() async {
     requestDeviceCalls++;
+    callLog.add('requestDevice');
     final code = requestDeviceErrorCode;
     if (code != null) throw PrinterBluetoothException(code);
     return requestDeviceResult;
@@ -104,6 +111,16 @@ class FakePrinterRepository implements PrinterRepository {
     connected = connectResult.connected;
     connectedAddressValue = connected ? device.macAddress : null;
     return connectResult;
+  }
+
+  @override
+  Future<void> forgetDevice(PrinterDevice device) async {
+    forgetCalls++;
+    lastForgottenAddress = device.macAddress;
+    callLog.add('forgetDevice');
+    devices = devices
+        .where((known) => known.macAddress != device.macAddress)
+        .toList();
   }
 
   @override

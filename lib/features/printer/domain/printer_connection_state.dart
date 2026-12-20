@@ -70,13 +70,26 @@ class PrinterBluetoothStatus {
 /// A Bluetooth operation failed with a short diagnostic [code], for example
 /// `izin_ditolak` or `bluetooth_tidak_tersedia`.
 class PrinterBluetoothException implements Exception {
-  const PrinterBluetoothException(this.code, {this.operation});
+  const PrinterBluetoothException(
+    this.code, {
+    this.operation,
+    this.domErrorName,
+    this.domErrorMessage,
+  });
 
   final String code;
 
-  /// Android operation that was refused, when known (for example
-  /// `bonded_devices`), so diagnostics blame the right permission.
+  /// Operation that was refused, when known (for example Android
+  /// `bonded_devices` or Web Serial `requestPort`), so diagnostics
+  /// blame the right step.
   final String? operation;
+
+  /// Raw Chrome DOMException name on Web Serial, for example
+  /// `NetworkError`. Null on Android.
+  final String? domErrorName;
+
+  /// Raw Chrome DOMException message, sanitised for display.
+  final String? domErrorMessage;
 
   @override
   String toString() => 'PrinterBluetoothException($code)';
@@ -103,13 +116,17 @@ class PrinterConnectResult {
     this.method,
     this.bonded = true,
     this.operation,
+    this.domErrorName,
+    this.domErrorMessage,
   });
 
   const PrinterConnectResult.success({this.attempts = 1, this.method})
     : connected = true,
       failureCode = null,
       bonded = true,
-      operation = null;
+      operation = null,
+      domErrorName = null,
+      domErrorMessage = null;
 
   final bool connected;
 
@@ -126,9 +143,28 @@ class PrinterConnectResult {
   /// Whether Android still considers the printer paired (bonded).
   final bool bonded;
 
-  /// Android operation that failed, when known (for example
-  /// `socket_connect`), shown in the technical detail.
+  /// Operation that failed, when known (for example Android
+  /// `socket_connect` or Web Serial `open`), shown in the technical
+  /// detail.
   final String? operation;
+
+  /// Raw Chrome DOMException name on Web Serial, for example
+  /// `NetworkError` when the OS refused to open the RFCOMM port.
+  /// Null on Android.
+  final String? domErrorName;
+
+  /// Raw Chrome DOMException message, sanitised for display.
+  final String? domErrorMessage;
+
+  /// Technical-detail fragment naming the raw browser error, for
+  /// example `, error Chrome: NetworkError: Failed to open serial
+  /// port`. Empty when there is none (Android).
+  String get domErrorDetail {
+    final name = domErrorName;
+    if (name == null) return '';
+    final message = domErrorMessage;
+    return ', error Chrome: $name${message == null ? '' : ': $message'}';
+  }
 
   /// Indonesian explanation of [failureCode] for the settings page.
   String get failureDescription => switch (failureCode) {
@@ -144,7 +180,13 @@ class PrinterConnectResult {
     'socket_tidak_terhubung' => 'socket terbuka tetapi tidak terhubung',
     'port_sibuk' =>
       'port printer sedang dipakai tab/aplikasi lain di komputer ini',
+    'port_gagal_dibuka' =>
+      'Chrome gagal membuka koneksi Bluetooth ke printer '
+          '(printer mungkin masih terhubung ke HP, pairing di '
+          'komputer belum tuntas, atau port dipakai tab/aplikasi lain)',
     'port_terputus' => 'koneksi ke printer terputus',
+    'opsi_port_tidak_valid' => 'Chrome menolak opsi pembukaan port printer',
+    'operasi_dibatalkan' => 'operasi printer dibatalkan Chrome',
     'port_tidak_ditemukan' =>
       'printer yang pernah diizinkan tidak ditemukan lagi di Chrome',
     'pilihan_dibatalkan' => 'pemilihan printer dibatalkan',
