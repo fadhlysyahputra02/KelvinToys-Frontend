@@ -178,7 +178,7 @@ void main() {
     testWidgets('download template, pick file, preview, import, report', (
       tester,
     ) async {
-      tester.view.physicalSize = const Size(1400, 2200);
+      tester.view.physicalSize = const Size(1400, 4000);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
 
@@ -202,7 +202,10 @@ void main() {
       expect(find.textContaining('barang.xlsx'), findsWidgets);
 
       // Import belum bisa sebelum pratinjau.
-      final importButton = find.widgetWithText(FilledButton, 'Import Sekarang');
+      final importButton = find.ancestor(
+        of: find.text('Import Sekarang'),
+        matching: find.bySubtype<FilledButton>(),
+      );
       expect(tester.widget<FilledButton>(importButton).onPressed, isNull);
 
       // Pratinjau.
