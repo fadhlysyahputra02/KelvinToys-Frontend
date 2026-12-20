@@ -12,6 +12,7 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var localDraftDatabase: LocalDraftDatabase? = null
+    private var printerBluetooth: PrinterBluetooth? = null
     private var pendingPermissionResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -24,7 +25,15 @@ class MainActivity : FlutterActivity() {
             LocalDraftDatabase.CHANNEL_NAME,
         ).setMethodCallHandler(db)
 
-        // The print_bluetooth_thermal package only checks the Android 12+
+        val printer = printerBluetooth ?: PrinterBluetooth(applicationContext).also {
+            printerBluetooth = it
+        }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            PrinterBluetooth.CHANNEL_NAME,
+        ).setMethodCallHandler(printer)
+
+        // Android 12+ BLUETOOTH_CONNECT permission requests happen here;
         // BLUETOOTH_CONNECT permission; requesting it (and opening the app
         // settings screen after a permanent denial) happens here.
         MethodChannel(
@@ -99,6 +108,8 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         localDraftDatabase?.shutdown()
         localDraftDatabase = null
+        printerBluetooth?.shutdown()
+        printerBluetooth = null
         super.onDestroy()
     }
 

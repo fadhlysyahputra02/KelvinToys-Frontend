@@ -132,7 +132,14 @@ void main() {
     });
 
     test('failed connection keeps the saved selection for retry', () async {
-      final repository = FakePrinterRepository(connectResult: false);
+      final repository = FakePrinterRepository(
+        connectResult: const PrinterConnectResult(
+          connected: false,
+          failureCode: 'socket_ditolak',
+          attempts: 3,
+          method: 'insecure',
+        ),
+      );
       final store = FakePrinterSettingsStore();
       final container = buildContainer(repository: repository, store: store);
       final controller = container.read(printerControllerProvider.notifier);
@@ -145,6 +152,9 @@ void main() {
       expect(state.selectedDevice, testPrinter);
       expect(store.saved, testPrinter);
       expect(state.message, contains('mode struk'));
+      expect(state.message, contains('socket Bluetooth ditolak printer'));
+      expect(state.message, contains('kode: socket_ditolak'));
+      expect(state.message, contains('3 percobaan'));
     });
 
     test('disconnect keeps selection, change printer clears it', () async {

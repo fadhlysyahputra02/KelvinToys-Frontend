@@ -21,7 +21,7 @@ abstract interface class PrinterRepository {
 
   Future<List<PrinterDevice>> pairedDevices();
 
-  Future<bool> connect(PrinterDevice device);
+  Future<PrinterConnectResult> connect(PrinterDevice device);
 
   Future<bool> disconnect();
 
@@ -56,7 +56,7 @@ class PlatformPrinterRepository implements PrinterRepository {
   Future<List<PrinterDevice>> pairedDevices() => _delegate.pairedDevices();
 
   @override
-  Future<bool> connect(PrinterDevice device) =>
+  Future<PrinterConnectResult> connect(PrinterDevice device) =>
       _delegate.connect(device.macAddress);
 
   @override

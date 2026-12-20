@@ -64,10 +64,14 @@ kiri-kanan, dan contoh total. Tujuannya memverifikasi sekaligus:
 
 ## Catatan teknis
 
-- Transport: package `print_bluetooth_thermal` (daftar perangkat
-  ter-pairing, hubungkan, kirim byte). Package ini hanya *mengecek* izin
-  `BLUETOOTH_CONNECT` Android 12+, jadi permintaan izin dan membuka
-  pengaturan aplikasi dilakukan lewat MethodChannel native
+- Transport: MethodChannel native `kelvin_toys/printer_bluetooth`
+  (`PrinterBluetooth.kt`). Menghubungkan membatalkan discovery, mencoba
+  socket RFCOMM aman (UUID SPP `00001101-0000-1000-8000-00805F9B34FB`),
+  lalu fallback socket insecure dengan satu kali percobaan ulang berjeda;
+  tiap percobaan ber-timeout 10 detik dan socket gagal selalu ditutup.
+  Kegagalan menampilkan kode diagnostik (mis. `socket_ditolak`, `timeout`)
+  di halaman Pengaturan Printer. Permintaan izin `BLUETOOTH_CONNECT`
+  Android 12+ dan membuka pengaturan aplikasi lewat MethodChannel
   `kelvin_toys/printer_permission` di `MainActivity`.
 - Konten: package `esc_pos_utils_plus` (`Generator` + `PaperSize.mm80`)
   membangun byte ESC/POS struk uji. Teks struk uji sengaja ASCII saja

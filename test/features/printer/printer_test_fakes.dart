@@ -15,7 +15,7 @@ class FakePrinterRepository implements PrinterRepository {
     this.permissionResult = PrinterPermissionResult.granted,
     this.bluetoothEnabled = true,
     this.devices = const <PrinterDevice>[testPrinter],
-    this.connectResult = true,
+    this.connectResult = const PrinterConnectResult.success(),
     this.writeResult = true,
   });
 
@@ -24,7 +24,7 @@ class FakePrinterRepository implements PrinterRepository {
   PrinterPermissionResult permissionResult;
   bool bluetoothEnabled;
   List<PrinterDevice> devices;
-  bool connectResult;
+  PrinterConnectResult connectResult;
   bool writeResult;
   bool connected = false;
   int connectCalls = 0;
@@ -58,9 +58,9 @@ class FakePrinterRepository implements PrinterRepository {
   Future<List<PrinterDevice>> pairedDevices() async => devices;
 
   @override
-  Future<bool> connect(PrinterDevice device) async {
+  Future<PrinterConnectResult> connect(PrinterDevice device) async {
     connectCalls++;
-    connected = connectResult;
+    connected = connectResult.connected;
     return connectResult;
   }
 
