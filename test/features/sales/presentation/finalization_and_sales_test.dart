@@ -406,7 +406,10 @@ void main() {
                   'cash_tendered': '50000.00',
                   'cash_applied': '40000.00',
                   'change_amount': '10000.00',
+                  'paid_at': '2026-12-14T15:50:00+07:00',
                 },
+                'finalized_at': '2026-12-14T15:50:00+07:00',
+                'created_at': '2026-12-14T15:50:00+07:00',
                 'items': const <dynamic>[],
               },
             ],
@@ -420,6 +423,8 @@ void main() {
         });
         expect(page.items.single.costTotal, isNull);
         expect(page.items.single.grossProfit, isNull);
+        expect(page.items.single.finalizedAt, isNotNull);
+        expect(page.items.single.saleDate, page.items.single.finalizedAt);
       },
     );
   });
@@ -695,12 +700,27 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Kelvin Toys — Sales'), findsOneWidget);
 
-        // Sales opens Penjualan Saya -> SaleDetailPage without cost/HPP
+        // Sales opens Penjualan Saya -> SaleDetailPage without cost/HPP.
+        // Riwayat menampilkan tanggal penjualan, nomor invoice pendamping.
         await tester.ensureVisible(find.text('Penjualan Saya'));
         await tester.tap(find.text('Penjualan Saya'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('SL-20261214155000-XY12AB'));
+        expect(find.text('14 Desember 2026, 15.50'), findsOneWidget);
+        expect(
+          find.textContaining('No. Invoice: SL-20261214155000-XY12AB'),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('14 Desember 2026, 15.50'));
         await tester.pumpAndSettle();
+        expect(find.text('14 Desember 2026, 15.50'), findsWidgets);
+        expect(
+          find.text('No. Invoice: SL-20261214155000-XY12AB'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Tanggal Penjualan: 14 Desember 2026, 15.50'),
+          findsOneWidget,
+        );
         expect(find.text('Total HPP'), findsNothing);
         expect(find.textContaining('HPP Baris'), findsNothing);
       },

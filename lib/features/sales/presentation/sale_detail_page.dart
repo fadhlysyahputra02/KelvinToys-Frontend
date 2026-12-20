@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/routes.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/utils/decimal_price.dart';
+import '../../../core/utils/indonesian_date.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
 import '../../../core/widgets/status_badge.dart';
@@ -147,7 +148,9 @@ class _SaleDetailPageState extends ConsumerState<SaleDetailPage> {
                   children: [
                     Expanded(
                       child: Text(
-                        s.saleNumber,
+                        s.saleDate != null
+                            ? formatIndonesianDateTime(s.saleDate!)
+                            : s.saleNumber,
                         style: theme.textTheme.headlineSmall?.copyWith(
                           fontWeight: FontWeight.bold,
                         ),
@@ -162,6 +165,7 @@ class _SaleDetailPageState extends ConsumerState<SaleDetailPage> {
                   ],
                 ),
                 const SizedBox(height: 8),
+                if (s.saleDate != null) Text('No. Invoice: ${s.saleNumber}'),
                 Text(
                   'Pelanggan: ${s.displayCustomerName}'
                   '${s.customerType == OrderCustomerType.master
@@ -174,8 +178,11 @@ class _SaleDetailPageState extends ConsumerState<SaleDetailPage> {
                   Text('Sales Pemilik: ${s.salesOwner!.name}'),
                 if (s.finalizedBy != null)
                   Text('Diproses Admin: ${s.finalizedBy!.name}'),
-                if (p.paidAt != null)
-                  Text('Waktu Selesai: ${p.paidAt!.toLocal()}'),
+                if (s.saleDate != null)
+                  Text(
+                    'Tanggal Penjualan: '
+                    '${formatIndonesianDateTime(s.saleDate!)}',
+                  ),
                 if (s.notes != null) Text('Catatan: ${s.notes}'),
               ],
             ),

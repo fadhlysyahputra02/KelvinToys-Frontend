@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/routes.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/utils/decimal_price.dart';
+import '../../../core/utils/indonesian_date.dart';
 import '../../../core/widgets/app_filter_widgets.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
@@ -195,7 +196,11 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    sale.saleNumber,
+                                    sale.saleDate != null
+                                        ? formatIndonesianDateTime(
+                                            sale.saleDate!,
+                                          )
+                                        : sale.saleNumber,
                                     style: theme.textTheme.titleMedium
                                         ?.copyWith(
                                           fontWeight: FontWeight.bold,
@@ -204,6 +209,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
+                                    '${sale.saleDate != null ? 'No. Invoice: ${sale.saleNumber} • ' : ''}'
                                     'Pelanggan: ${sale.displayCustomerName}'
                                     '${sale.salesOwner != null ? ' • Sales: ${sale.salesOwner!.name}' : ''}'
                                     ' • Metode: ${sale.payment.paymentMethod.displayLabel}',
