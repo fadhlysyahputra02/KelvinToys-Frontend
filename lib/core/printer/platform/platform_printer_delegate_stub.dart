@@ -11,7 +11,7 @@ class _UnsupportedPrinterDelegate implements PlatformPrinterDelegate {
   bool get isSupported => false;
 
   @override
-  Future<bool> hasBluetoothPermission() async => false;
+  Future<bool?> hasBluetoothPermission() async => false;
 
   @override
   Future<PrinterPermissionResult> requestBluetoothPermission() async =>
@@ -21,7 +21,11 @@ class _UnsupportedPrinterDelegate implements PlatformPrinterDelegate {
   Future<void> openAppSettings() async {}
 
   @override
-  Future<bool> isBluetoothEnabled() async => false;
+  Future<PrinterBluetoothStatus> bluetoothStatus() async =>
+      const PrinterBluetoothStatus(
+        radio: BluetoothRadioStatus.unavailable,
+        detailCode: 'bluetooth_tidak_tersedia',
+      );
 
   @override
   Future<List<PrinterDevice>> pairedDevices() async => const <PrinterDevice>[];

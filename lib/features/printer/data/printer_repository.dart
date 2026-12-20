@@ -11,13 +11,13 @@ import '../domain/printer_device.dart';
 abstract interface class PrinterRepository {
   bool get isSupported;
 
-  Future<bool> hasBluetoothPermission();
+  Future<bool?> hasBluetoothPermission();
 
   Future<PrinterPermissionResult> requestBluetoothPermission();
 
   Future<void> openAppSettings();
 
-  Future<bool> isBluetoothEnabled();
+  Future<PrinterBluetoothStatus> bluetoothStatus();
 
   Future<List<PrinterDevice>> pairedDevices();
 
@@ -40,7 +40,7 @@ class PlatformPrinterRepository implements PrinterRepository {
   bool get isSupported => _delegate.isSupported;
 
   @override
-  Future<bool> hasBluetoothPermission() => _delegate.hasBluetoothPermission();
+  Future<bool?> hasBluetoothPermission() => _delegate.hasBluetoothPermission();
 
   @override
   Future<PrinterPermissionResult> requestBluetoothPermission() =>
@@ -50,7 +50,8 @@ class PlatformPrinterRepository implements PrinterRepository {
   Future<void> openAppSettings() => _delegate.openAppSettings();
 
   @override
-  Future<bool> isBluetoothEnabled() => _delegate.isBluetoothEnabled();
+  Future<PrinterBluetoothStatus> bluetoothStatus() =>
+      _delegate.bluetoothStatus();
 
   @override
   Future<List<PrinterDevice>> pairedDevices() => _delegate.pairedDevices();

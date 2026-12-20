@@ -13,7 +13,8 @@ class FakePrinterRepository implements PrinterRepository {
     this.supported = true,
     this.permissionGranted = true,
     this.permissionResult = PrinterPermissionResult.granted,
-    this.bluetoothEnabled = true,
+    this.radioStatus = BluetoothRadioStatus.enabled,
+    this.pairedErrorCode,
     this.devices = const <PrinterDevice>[testPrinter],
     this.connectResult = const PrinterConnectResult.success(),
     this.writeResult = true,
@@ -22,7 +23,8 @@ class FakePrinterRepository implements PrinterRepository {
   bool supported;
   bool permissionGranted;
   PrinterPermissionResult permissionResult;
-  bool bluetoothEnabled;
+  BluetoothRadioStatus radioStatus;
+  String? pairedErrorCode;
   List<PrinterDevice> devices;
   PrinterConnectResult connectResult;
   bool writeResult;
@@ -36,7 +38,7 @@ class FakePrinterRepository implements PrinterRepository {
   bool get isSupported => supported;
 
   @override
-  Future<bool> hasBluetoothPermission() async => permissionGranted;
+  Future<bool?> hasBluetoothPermission() async => permissionGranted;
 
   @override
   Future<PrinterPermissionResult> requestBluetoothPermission() async {
@@ -52,10 +54,28 @@ class FakePrinterRepository implements PrinterRepository {
   }
 
   @override
-  Future<bool> isBluetoothEnabled() async => bluetoothEnabled;
+  Future<PrinterBluetoothStatus> bluetoothStatus() async =>
+      PrinterBluetoothStatus(
+        radio: radioStatus,
+        rawState: radioStatus == BluetoothRadioStatus.unknown
+            ? 'STATE_TURNING_ON'
+            : null,
+        adapterSource: 'manager',
+        detailCode: switch (radioStatus) {
+          BluetoothRadioStatus.unknown => 'status_tidak_diketahui',
+          BluetoothRadioStatus.permissionDenied => 'izin_ditolak',
+          BluetoothRadioStatus.unavailable => 'bluetooth_tidak_tersedia',
+          BluetoothRadioStatus.disabled => 'bluetooth_mati',
+          BluetoothRadioStatus.enabled => null,
+        },
+      );
 
   @override
-  Future<List<PrinterDevice>> pairedDevices() async => devices;
+  Future<List<PrinterDevice>> pairedDevices() async {
+    final code = pairedErrorCode;
+    if (code != null) throw PrinterBluetoothException(code);
+    return devices;
+  }
 
   @override
   Future<PrinterConnectResult> connect(PrinterDevice device) async {

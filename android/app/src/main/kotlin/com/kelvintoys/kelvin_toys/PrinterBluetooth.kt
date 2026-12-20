@@ -1,11 +1,14 @@
 package com.kelvintoys.kelvin_toys
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import io.flutter.plugin.common.MethodCall
@@ -49,24 +52,32 @@ class PrinterBluetooth(private val context: Context) : MethodChannel.MethodCallH
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
-            "bluetoothEnabled" -> result.success(adapter()?.isEnabled == true)
-            "pairedDevices" -> runAsync(result) { pairedDevices() }
+            "bluetoothStatus" -> result.success(bluetoothStatus())
+            "pairedDevices" -> runAsync(
+                result,
+                onError = { code -> mapOf("code" to code, "devices" to emptyList<Any>()) },
+            ) { pairedDevices() }
             "connect" -> {
                 val address = call.argument<String>("address")
                 if (address.isNullOrBlank()) {
                     result.success(failure("alamat_tidak_valid", 0, null))
                 } else {
-                    runAsync(result) { connect(address) }
+                    runAsync(
+                        result,
+                        onError = { code -> failure(code, 0, null) },
+                    ) { connect(address) }
                 }
             }
-            "disconnect" -> runAsync(result) { disconnectInternal(); true }
+            "disconnect" -> runAsync(result, onError = { false }) {
+                disconnectInternal(); true
+            }
             "isConnected" -> result.success(isSocketConnected())
             "writeBytes" -> {
                 val bytes = call.argument<ByteArray>("bytes")
                 if (bytes == null) {
                     result.success(false)
                 } else {
-                    runAsync(result) { writeBytes(bytes) }
+                    runAsync(result, onError = { false }) { writeBytes(bytes) }
                 }
             }
             else -> result.notImplemented()
@@ -78,42 +89,166 @@ class PrinterBluetooth(private val context: Context) : MethodChannel.MethodCallH
         executor.shutdown()
     }
 
-    private fun <T> runAsync(result: MethodChannel.Result, block: () -> T) {
+    private fun <T> runAsync(
+        result: MethodChannel.Result,
+        onError: (String) -> T,
+        block: () -> T,
+    ) {
         executor.execute {
             val value = try {
                 block()
             } catch (e: SecurityException) {
-                @Suppress("UNCHECKED_CAST")
-                failure("izin_ditolak", 0, null) as T
+                onError("izin_ditolak")
             } catch (e: Exception) {
-                @Suppress("UNCHECKED_CAST")
-                failure("kesalahan_tidak_dikenal", 0, null) as T
+                onError("kesalahan_tidak_dikenal")
             }
             mainHandler.post { result.success(value) }
         }
     }
 
-    private fun adapter(): BluetoothAdapter? {
-        val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
-        return manager?.adapter ?: @Suppress("DEPRECATION") BluetoothAdapter.getDefaultAdapter()
+    private fun hasConnectPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        return context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    /**
+     * Adapter lookup through BluetoothManager first, with the deprecated
+     * static lookup as fallback, remembering which path produced it. Either
+     * path may throw or return null on some devices; that is reported as an
+     * unknown state with its source, never as proof Bluetooth is off.
+     */
+    private fun adapterWithSource(): Pair<BluetoothAdapter?, String> {
+        try {
+            val manager =
+                context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            manager?.adapter?.let { return it to "manager" }
+        } catch (_: Exception) {
+            // Fall through to the legacy lookup below.
+        }
+        val legacy = try {
+            @Suppress("DEPRECATION")
+            BluetoothAdapter.getDefaultAdapter()
+        } catch (_: Exception) {
+            null
+        }
+        return if (legacy != null) legacy to "legacy" else null to "none"
+    }
+
+    private fun adapter(): BluetoothAdapter? = adapterWithSource().first
+
+    private fun stateName(state: Int): String = when (state) {
+        BluetoothAdapter.STATE_OFF -> "STATE_OFF"
+        BluetoothAdapter.STATE_TURNING_ON -> "STATE_TURNING_ON"
+        BluetoothAdapter.STATE_ON -> "STATE_ON"
+        BluetoothAdapter.STATE_TURNING_OFF -> "STATE_TURNING_OFF"
+        14 -> "STATE_BLE_TURNING_ON" // hidden API value
+        15 -> "STATE_BLE_ON" // hidden API
+        16 -> "STATE_BLE_TURNING_OFF" // hidden API value
+        else -> "STATE_$state"
+    }
+
+    /**
+     * Status map: `status` is one of `menyala`, `mati`, `tidak_diketahui`,
+     * `izin_ditolak`, `tidak_tersedia`; `state` is the raw adapter state
+     * name and `source` which lookup found the adapter, so the UI can show
+     * exactly what Android reported. Only STATE_OFF counts as off:
+     * transitional states (turning on/off, BLE-only transitions) and a null
+     * adapter are unknown and must not block a connect attempt. Permission
+     * is checked before touching adapter APIs that need BLUETOOTH_CONNECT
+     * on Android 12+. The old boolean check collapsed every one of these
+     * into "Bluetooth Mati" while Bluetooth was on and paired.
+     */
+    private fun bluetoothStatus(): Map<String, Any?> {
+        if (!hasConnectPermission()) {
+            return mapOf(
+                "status" to "izin_ditolak",
+                "code" to "izin_ditolak",
+                "state" to null,
+                "source" to null,
+            )
+        }
+        val (adapter, source) = adapterWithSource()
+        if (adapter == null) {
+            return mapOf(
+                "status" to "tidak_diketahui",
+                "code" to "adapter_null",
+                "state" to null,
+                "source" to source,
+            )
+        }
+        return try {
+            val state = adapter.state
+            val status = when (state) {
+                BluetoothAdapter.STATE_ON, 15 -> "menyala" // 15 = STATE_BLE_ON (hidden)
+                BluetoothAdapter.STATE_OFF -> "mati"
+                else -> "tidak_diketahui"
+            }
+            mapOf(
+                "status" to status,
+                "code" to when (status) {
+                    "menyala" -> null
+                    "mati" -> "bluetooth_mati"
+                    else -> "status_tidak_diketahui"
+                },
+                "state" to stateName(state),
+                "source" to source,
+            )
+        } catch (_: SecurityException) {
+            mapOf(
+                "status" to "izin_ditolak",
+                "code" to "izin_ditolak",
+                "state" to null,
+                "source" to source,
+            )
+        } catch (_: Exception) {
+            mapOf(
+                "status" to "tidak_diketahui",
+                "code" to "status_tidak_diketahui",
+                "state" to null,
+                "source" to source,
+            )
+        }
     }
 
     @SuppressLint("MissingPermission")
-    private fun pairedDevices(): List<Map<String, String>> {
-        val adapter = adapter() ?: return emptyList()
-        if (!adapter.isEnabled) return emptyList()
-        return adapter.bondedDevices.orEmpty().map { device ->
+    private fun pairedDevices(): Map<String, Any?> {
+        if (!hasConnectPermission()) {
+            return mapOf("code" to "izin_ditolak", "devices" to emptyList<Any>())
+        }
+        val adapter = adapter()
+            ?: return mapOf(
+                "code" to "bluetooth_tidak_tersedia",
+                "devices" to emptyList<Any>(),
+            )
+        return try {
+            // No isEnabled gate: bonded devices are readable regardless,
+            // and a wrong "off" reading must not hide the paired printer.
+            val devices = adapter.bondedDevices.orEmpty().map { device ->
+                mapOf(
+                    "name" to (device.name ?: "Perangkat Bluetooth"),
+                    "address" to device.address,
+                )
+            }
+            mapOf("code" to "ok", "devices" to devices)
+        } catch (_: SecurityException) {
+            mapOf("code" to "izin_ditolak", "devices" to emptyList<Any>())
+        } catch (_: Exception) {
             mapOf(
-                "name" to (device.name ?: "Perangkat Bluetooth"),
-                "address" to device.address,
+                "code" to "kesalahan_tidak_dikenal",
+                "devices" to emptyList<Any>(),
             )
         }
     }
 
     @SuppressLint("MissingPermission")
     private fun connect(address: String): Map<String, Any?> {
+        if (!hasConnectPermission()) return failure("izin_ditolak", 0, null)
         val adapter = adapter() ?: return failure("bluetooth_tidak_tersedia", 0, null)
-        if (!adapter.isEnabled) return failure("bluetooth_mati", 0, null)
+        // Deliberately no isEnabled gate here: the Dart side only calls
+        // connect when the radio is on or its state is unknown, and the
+        // socket attempts below report the real diagnostic code. Gating on
+        // isEnabled is what blocked connecting while Bluetooth was on.
 
         // Already connected to this printer: keep the existing socket.
         if (isSocketConnected() && connectedAddress == address) {
@@ -125,11 +260,17 @@ class PrinterBluetooth(private val context: Context) : MethodChannel.MethodCallH
 
         val device = try {
             adapter.getRemoteDevice(address)
+        } catch (e: SecurityException) {
+            return failure("izin_ditolak", 0, null)
         } catch (e: IllegalArgumentException) {
             return failure("alamat_tidak_valid", 0, null)
         }
 
-        val bonded = device.bondState == BluetoothDevice.BOND_BONDED
+        val bonded = try {
+            device.bondState == BluetoothDevice.BOND_BONDED
+        } catch (_: SecurityException) {
+            return failure("izin_ditolak", 0, null)
+        }
         val plan = listOf(
             Attempt(secure = true, delayBeforeMs = 0),
             Attempt(secure = false, delayBeforeMs = 700),
