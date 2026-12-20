@@ -7,13 +7,15 @@ import 'package:printing/printing.dart';
 import '../../../app/routes.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/decimal_price.dart';
 import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
 import '../../auth/domain/user_account.dart';
 import '../../auth/presentation/auth_controller.dart';
-import '../../printer/domain/printer_connection_state.dart';
+import '../../inventory/domain/stock_receipt.dart';
 import '../../printer/presentation/printer_controller.dart';
+import '../../printer/presentation/printer_status_card.dart';
 import '../data/sales_repository.dart';
 import '../domain/invoice.dart';
 import '../domain/warehouse_checklist.dart';
@@ -341,14 +343,26 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
       ? escPos58mmColumns
       : escPos80mmColumnsDirect;
 
-  bool get _directPrintAvailable =>
-      !kIsWeb && ref.read(printerControllerProvider).selectedDevice != null;
-
   Future<void> _onPrintModePressed(SalesPrintDocumentMode mode) async {
-    if (_directPrintAvailable) {
-      await _onDirectPrintPressed(mode);
-    } else {
+    if (kIsWeb) {
       await _onPdfPrintPressed(mode);
+      return;
+    }
+    // Android prints directly to the Bluetooth printer only. Refresh
+    // the connection status first: the native socket can be connected
+    // even when Dart state has no selected device (hot restart, failed
+    // save), and that must not silently fall back to anything else.
+    if (_isActing) return;
+    await ref.read(printerControllerProvider.notifier).ensureLoaded();
+    if (!mounted) return;
+    if (ref.read(printerControllerProvider).selectedDevice != null) {
+      await _onDirectPrintPressed(mode);
+      return;
+    }
+    final choice = await showNoPrinterDialog(context);
+    if (!mounted) return;
+    if (choice == NoPrinterChoice.openSettings) {
+      context.go(AppRoutes.adminPrinter);
     }
   }
 
@@ -397,31 +411,29 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
   }
 
   Future<void> _showDirectPrintFailure(SalesPrintDocumentMode mode) async {
-    final message = ref.read(printerControllerProvider).message;
-    final usePdf = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Cetak Langsung Gagal'),
-        content: Text(
-          message ??
-              'Printer tidak dapat dihubungi. Pastikan printer menyala, '
-                  'dalam mode struk, dan berada dalam jangkauan.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Tutup'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Cetak via PDF'),
-          ),
-        ],
-      ),
+    final printer = ref.read(printerControllerProvider);
+    final choice = await showDirectPrintFailureDialog(
+      context,
+      message: printer.message,
+      canReconnect: printer.selectedDevice != null,
     );
-    if (usePdf == true && mounted) {
-      setState(() => _isActing = false);
-      await _onPdfPrintPressed(mode);
+    if (!mounted || choice == null) return;
+    switch (choice) {
+      case DirectPrintFailureChoice.openSettings:
+        context.go(AppRoutes.adminPrinter);
+      case DirectPrintFailureChoice.reconnect:
+        // Reconnect only; the user presses Cetak again so a partially
+        // printed receipt is never duplicated automatically.
+        await ref.read(printerControllerProvider.notifier).connectSelected();
+        if (!mounted) return;
+        final after = ref.read(printerControllerProvider);
+        if (after.isConnected) {
+          AppSnackBar.showInfo(
+            'Terhubung ke ${after.selectedDevice?.displayName ?? 'printer'}. '
+            'Tekan Cetak lagi untuk mencetak.',
+            context: context,
+          );
+        }
     }
   }
 
@@ -629,15 +641,21 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Disarankan 80 mm agar kode, isi dus, dan kotak centang bolpoin lebih lega; tetap mendukung 58 mm dan Ukuran Khusus. '
-                  'Struk pelanggan maksimal 15 item per halaman, sedangkan checklist gudang merender seluruh item dalam satu halaman memanjang dengan lebar kertas yang sama.',
+                  kIsWeb
+                      ? 'Disarankan 80 mm agar kode, isi dus, dan kotak centang bolpoin lebih lega; tetap mendukung 58 mm dan Ukuran Khusus. '
+                            'Struk pelanggan maksimal 15 item per halaman, sedangkan checklist gudang merender seluruh item dalam satu halaman memanjang dengan lebar kertas yang sama.'
+                      : 'Disarankan 80 mm agar kode, isi dus, dan kotak centang bolpoin lebih lega; tetap mendukung 58 mm dan Ukuran Khusus. '
+                            'Struk pelanggan maksimal 15 item per halaman cetak, dan checklist gudang dicetak seluruhnya setelah struk.',
                   style: TextStyle(color: colorScheme.onSecondaryContainer),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Keterbatasan cetak: Pemisahan halaman PDF tidak menjamin printer memotong kertas otomatis (auto-cutter bergantung driver & printer). '
-                  'Jika driver tidak mendukung halaman dengan tinggi berbeda dalam satu job gabungan, cetak terpisah melalui "Cetak Struk Saja" dan "Cetak Checklist Gudang Saja". '
-                  'Kemampuan satu checklist sangat panjang harus diuji pada printer fisik.',
+                  kIsWeb
+                      ? 'Keterbatasan cetak: Pemisahan halaman PDF tidak menjamin printer memotong kertas otomatis (auto-cutter bergantung driver & printer). '
+                            'Jika driver tidak mendukung halaman dengan tinggi berbeda dalam satu job gabungan, cetak terpisah melalui "Cetak Struk Saja" dan "Cetak Checklist Gudang Saja". '
+                            'Kemampuan satu checklist sangat panjang harus diuji pada printer fisik.'
+                      : 'Tombol Cetak mengirim langsung ke printer Bluetooth yang terhubung. '
+                            'Pastikan printer menyala, dalam mode struk, dan kertas terpasang sebelum mencetak.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colorScheme.onSecondaryContainer,
                   ),
@@ -759,7 +777,7 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
         ],
         const SizedBox(height: 12),
         if (!kIsWeb) ...[
-          _buildPrinterStatusCard(theme, colorScheme),
+          PrinterStatusCard(columns: _escPosColumns),
           const SizedBox(height: 12),
         ],
         Column(
@@ -772,7 +790,7 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
               enabled:
                   !_isActing &&
                   _isAuthorizedAdmin &&
-                  (_directPrintAvailable || _combinedOutput != null),
+                  (!kIsWeb || _combinedOutput != null),
               onPressed: () =>
                   _onPrintModePressed(SalesPrintDocumentMode.combined),
             ),
@@ -783,7 +801,7 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
               enabled:
                   !_isActing &&
                   _isAuthorizedAdmin &&
-                  (_directPrintAvailable || _invoiceOutput != null),
+                  (!kIsWeb || _invoiceOutput != null),
               onPressed: () =>
                   _onPrintModePressed(SalesPrintDocumentMode.invoiceOnly),
             ),
@@ -794,36 +812,24 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
               enabled:
                   !_isActing &&
                   _isAuthorizedAdmin &&
-                  (_directPrintAvailable || _checklistOutput != null),
+                  (!kIsWeb || _checklistOutput != null),
               onPressed: () =>
                   _onPrintModePressed(SalesPrintDocumentMode.checklistOnly),
             ),
-            if (_directPrintAvailable) ...[
+            if (kIsWeb) ...[
               const SizedBox(height: 10),
-              _printButton(
-                icon: Icons.picture_as_pdf_outlined,
-                label: 'Cetak via PDF (Cadangan)',
-                enabled:
-                    !_isActing && _isAuthorizedAdmin && activePayload != null,
-                onPressed: () => _onPdfPrintPressed(_previewMode),
-              ),
-            ],
-            const SizedBox(height: 10),
-            SizedBox(
-              height: 52,
-              child: FilledButton.tonalIcon(
-                onPressed:
-                    _isActing || activePayload == null || !_isAuthorizedAdmin
-                    ? null
-                    : _onDownloadOrSharePressed,
-                icon: Icon(kIsWeb ? Icons.download : Icons.share_outlined),
-                label: Text(
-                  kIsWeb
-                      ? 'Unduh PDF (${_previewMode.shortLabel})'
-                      : 'Simpan / Bagikan PDF',
+              SizedBox(
+                height: 52,
+                child: FilledButton.tonalIcon(
+                  onPressed:
+                      _isActing || activePayload == null || !_isAuthorizedAdmin
+                      ? null
+                      : _onDownloadOrSharePressed,
+                  icon: const Icon(Icons.download),
+                  label: Text('Unduh PDF (${_previewMode.shortLabel})'),
                 ),
               ),
-            ),
+            ],
           ],
         ),
         const SizedBox(height: 12),
@@ -881,7 +887,9 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
                   ],
                 ),
                 const SizedBox(height: 12),
-                if (activePayload == null)
+                if (!kIsWeb)
+                  _buildAndroidDocumentSummary(theme, inv, chk)
+                else if (activePayload == null)
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
@@ -923,6 +931,72 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
       ],
     );
   }
+
+  /// Android document preview: a plain summary of what will be printed
+  /// directly to the Bluetooth printer. Android has no PDF print flow,
+  /// so the preview is deliberately not a PDF page.
+  Widget _buildAndroidDocumentSummary(
+    ThemeData theme,
+    InvoiceData inv,
+    WarehouseChecklistData chk,
+  ) {
+    final showInvoice = _previewMode != SalesPrintDocumentMode.checklistOnly;
+    final showChecklist = _previewMode != SalesPrintDocumentMode.invoiceOnly;
+    Widget sectionTitle(String text) => Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 4),
+      child: Text(
+        text,
+        style: theme.textTheme.titleSmall?.copyWith(
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+    );
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppTheme.subtleSurface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.subtleBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Pratinjau isi cetakan printer ($_escPosColumns kolom)',
+            style: theme.textTheme.bodySmall?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          if (showInvoice) ...[
+            sectionTitle('Struk Pelanggan'),
+            Text('${inv.store.name} • Pelanggan: ${inv.customerName}'),
+            for (final item in inv.items)
+              Text(
+                '${item.lineNumber}. ${item.name} — ${item.quantity} '
+                '${item.unit == StockInputUnit.box ? 'dus (${item.totalPieces} pcs)' : 'pcs'}'
+                ' • ${DecimalPrice.formatIdr(item.netLineAmount)}',
+              ),
+            Text(
+              'TOTAL: ${DecimalPrice.formatIdr(inv.totals.netTotal)}',
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ],
+          if (showChecklist) ...[
+            sectionTitle('Checklist Gudang'),
+            for (final item in chk.items)
+              Text(
+                '[ ] ${item.lineNumber}. ${item.name} — ${item.quantity} '
+                '${item.unit == StockInputUnit.box ? 'dus (${item.totalPieces} pcs)' : 'pcs'}',
+              ),
+            Text(
+              'Total barang: ${chk.totalPieces} pcs '
+              '(${chk.itemLineCount} baris)',
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 }
 
 extension _InvoicePreviewPrintUi on _InvoicePreviewPageState {
@@ -951,112 +1025,6 @@ extension _InvoicePreviewPrintUi on _InvoicePreviewPageState {
       child: primary
           ? FilledButton(onPressed: enabled ? onPressed : null, child: child)
           : OutlinedButton(onPressed: enabled ? onPressed : null, child: child),
-    );
-  }
-
-  Widget _buildPrinterStatusCard(ThemeData theme, ColorScheme colorScheme) {
-    final printer = ref.watch(printerControllerProvider);
-    final device = printer.selectedDevice;
-    final connected = printer.isConnected && device != null;
-    final (title, subtitle, icon) = switch (printer.status) {
-      PrinterConnectionStatus.connected when device != null => (
-        'Printer terhubung: ${device.displayName}',
-        'Tombol Cetak mencetak langsung ke printer ini '
-            '($_escPosColumns kolom).',
-        Icons.bluetooth_connected,
-      ),
-      PrinterConnectionStatus.connecting when device != null => (
-        'Menghubungkan ke ${device.displayName}...',
-        'Tunggu sampai status terhubung, lalu tekan Cetak.',
-        Icons.bluetooth_searching,
-      ),
-      PrinterConnectionStatus.permissionDenied => (
-        'Izin Bluetooth belum diberikan',
-        'Berikan izin "Perangkat di sekitar" agar bisa cetak langsung, '
-            'atau gunakan Cetak via PDF.',
-        Icons.bluetooth_disabled,
-      ),
-      PrinterConnectionStatus.bluetoothOff => (
-        'Bluetooth belum menyala',
-        'Nyalakan Bluetooth untuk cetak langsung, atau gunakan '
-            'Cetak via PDF.',
-        Icons.bluetooth_disabled,
-      ),
-      _ when device != null => (
-        'Printer tersimpan: ${device.displayName}',
-        'Belum terhubung. Tekan Hubungkan, atau langsung tekan Cetak '
-            'untuk menghubungkan otomatis.',
-        Icons.print_outlined,
-      ),
-      _ => (
-        'Belum ada printer dipilih',
-        'Pilih printer di Pengaturan Printer untuk cetak langsung. '
-            'Sementara ini tombol Cetak membuka PDF.',
-        Icons.print_disabled_outlined,
-      ),
-    };
-    return Card(
-      color: connected
-          ? colorScheme.primaryContainer
-          : colorScheme.surfaceContainerHighest,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(icon),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(subtitle, style: theme.textTheme.bodySmall),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            if (!connected) ...[
-              const SizedBox(height: 12),
-              SizedBox(
-                height: 48,
-                child:
-                    device != null &&
-                        printer.status !=
-                            PrinterConnectionStatus.permissionDenied
-                    ? FilledButton.icon(
-                        onPressed: printer.isBusy
-                            ? null
-                            : () => ref
-                                  .read(printerControllerProvider.notifier)
-                                  .connectSelected(),
-                        icon: const Icon(Icons.bluetooth_connected),
-                        label: Text(
-                          printer.isConnecting
-                              ? 'Menghubungkan...'
-                              : 'Hubungkan Printer',
-                        ),
-                      )
-                    : OutlinedButton.icon(
-                        onPressed: () => context.go(AppRoutes.adminPrinter),
-                        icon: const Icon(Icons.settings_outlined),
-                        label: const Text('Buka Pengaturan Printer'),
-                      ),
-              ),
-            ],
-          ],
-        ),
-      ),
     );
   }
 }

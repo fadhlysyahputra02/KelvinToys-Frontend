@@ -76,6 +76,12 @@ class PrinterBluetooth(private val context: Context) : MethodChannel.MethodCallH
                 disconnectInternal(); true
             }
             "isConnected" -> result.success(isSocketConnected())
+            // Lets Dart recover which printer the native socket is bound
+            // to after a hot restart or a lost saved selection, instead
+            // of guessing from a boolean.
+            "connectedAddress" -> result.success(
+                if (isSocketConnected()) connectedAddress else null,
+            )
             "writeBytes" -> {
                 val bytes = call.argument<ByteArray>("bytes")
                 if (bytes == null) {

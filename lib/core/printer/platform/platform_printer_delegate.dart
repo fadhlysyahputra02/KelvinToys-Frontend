@@ -30,6 +30,12 @@ abstract interface class PlatformPrinterDelegate {
 
   Future<bool> get isConnected;
 
+  /// MAC address of the printer the native socket is currently bound
+  /// to, or null when no socket is connected. This is the source of
+  /// truth after a hot restart, when Dart state resets but the
+  /// native socket stays connected.
+  Future<String?> get connectedAddress;
+
   Future<bool> writeBytes(List<int> bytes);
 }
 

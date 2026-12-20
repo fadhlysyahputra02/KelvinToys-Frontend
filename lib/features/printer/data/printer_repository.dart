@@ -27,6 +27,9 @@ abstract interface class PrinterRepository {
 
   Future<bool> get isConnected;
 
+  /// MAC address the native socket is connected to, or null.
+  Future<String?> get connectedAddress;
+
   Future<bool> writeBytes(List<int> bytes);
 }
 
@@ -65,6 +68,9 @@ class PlatformPrinterRepository implements PrinterRepository {
 
   @override
   Future<bool> get isConnected => _delegate.isConnected;
+
+  @override
+  Future<String?> get connectedAddress => _delegate.connectedAddress;
 
   @override
   Future<bool> writeBytes(List<int> bytes) => _delegate.writeBytes(bytes);

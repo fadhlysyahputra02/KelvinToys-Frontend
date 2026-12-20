@@ -317,6 +317,73 @@ void main() {
       expect(repository.connectCalls, 1);
     });
 
+    test('load recovers connected printer from native socket without saved '
+        'selection', () async {
+      final repository = FakePrinterRepository()..connected = true;
+      final store = FakePrinterSettingsStore();
+      final container = buildContainer(repository: repository, store: store);
+      final controller = container.read(printerControllerProvider.notifier);
+
+      await controller.load();
+      final state = container.read(printerControllerProvider);
+
+      expect(state.status, PrinterConnectionStatus.connected);
+      expect(state.selectedDevice, testPrinter);
+      // Recovered selection is saved for next time.
+      expect(store.saved, testPrinter);
+    });
+
+    test(
+      'ensureLoaded refreshes connection even when already loaded',
+      () async {
+        final repository = FakePrinterRepository();
+        final store = FakePrinterSettingsStore();
+        final container = buildContainer(repository: repository, store: store);
+        final controller = container.read(printerControllerProvider.notifier);
+
+        await controller.load();
+        var state = container.read(printerControllerProvider);
+        expect(state.hasLoaded, isTrue);
+        expect(state.selectedDevice, isNull);
+
+        // Socket connects behind Dart state's back (settings test print
+        // or hot restart); ensureLoaded must not stop at hasLoaded.
+        repository.connected = true;
+        await controller.ensureLoaded();
+        state = container.read(printerControllerProvider);
+        expect(state.status, PrinterConnectionStatus.connected);
+        expect(state.selectedDevice, testPrinter);
+
+        // And a dropped socket downgrades a stale connected status.
+        repository.connected = false;
+        await controller.ensureLoaded();
+        state = container.read(printerControllerProvider);
+        expect(state.status, PrinterConnectionStatus.disconnected);
+        expect(state.selectedDevice, testPrinter);
+      },
+    );
+
+    test('printBytes recovers selection from connected socket', () async {
+      final repository = FakePrinterRepository()..connected = true;
+      final container = buildContainer(
+        repository: repository,
+        store: FakePrinterSettingsStore(),
+      );
+      final controller = container.read(printerControllerProvider.notifier);
+
+      final sent = await controller.printBytes(const <int>[
+        0x1B,
+        0x40,
+      ], label: 'Struk');
+
+      expect(sent, isTrue);
+      expect(repository.lastWrittenBytes, isNotNull);
+      expect(
+        container.read(printerControllerProvider).selectedDevice,
+        testPrinter,
+      );
+    });
+
     test('test print does nothing while disconnected', () async {
       final repository = FakePrinterRepository();
       final container = buildContainer(

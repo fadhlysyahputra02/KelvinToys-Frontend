@@ -10,6 +10,7 @@ import 'package:kelvin_toys/features/auth/presentation/auth_controller.dart';
 import 'package:kelvin_toys/features/printer/data/printer_repository.dart';
 import 'package:kelvin_toys/features/printer/data/printer_settings_store.dart';
 import 'package:kelvin_toys/features/printer/domain/printer_device.dart';
+import 'package:kelvin_toys/features/printer/presentation/printer_controller.dart';
 import 'package:kelvin_toys/features/sales/data/sales_repository.dart';
 import 'package:kelvin_toys/features/sales/presentation/invoice_preview_page.dart';
 
@@ -154,9 +155,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Printer terhubung: RPP02N'), findsOneWidget);
-        await tester.ensureVisible(
-          find.text('Cetak Struk + Checklist Gudang'),
-        );
+        await tester.ensureVisible(find.text('Cetak Struk + Checklist Gudang'));
         await tester.pumpAndSettle();
         await tester.runAsync(() async {
           await tester.tap(find.text('Cetak Struk + Checklist Gudang'));
@@ -170,7 +169,140 @@ void main() {
           contains('STRUK PELANGGAN'),
         );
         expect(pdfDelegate.layoutCalls, 0);
-        expect(find.text('Cetak via PDF (Cadangan)'), findsOneWidget);
+        expect(pdfDelegate.shareCalls, 0);
+        // Android print page has no PDF button/option/text at all.
+        expect(find.textContaining('PDF'), findsNothing);
+        await container.read(authControllerProvider.notifier).logout();
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets('stale state with native socket connected recovers printer and '
+        'Cetak prints directly', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(420, 1400));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      const rpp02n = PrinterDevice(
+        name: 'RPP02N',
+        macAddress: 'AA:BB:CC:DD:EE:FF',
+      );
+      final printerRepo = FakePrinterRepository(
+        devices: const <PrinterDevice>[rpp02n],
+      );
+      final pdfDelegate = _FakePdfDelegate();
+      final container = ProviderContainer(
+        overrides: [
+          appConfigProvider.overrideWithValue(
+            AppConfig.fromRaw('http://localhost:8000/api/v1'),
+          ),
+          authRepositoryProvider.overrideWithValue(_FakeAuthRepo()),
+          salesRepositoryProvider.overrideWithValue(_FakeSalesRepo()),
+          invoicePrintDelegateProvider.overrideWithValue(pdfDelegate),
+          printerRepositoryProvider.overrideWithValue(printerRepo),
+          printerSettingsStoreProvider.overrideWithValue(
+            FakePrinterSettingsStore(),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(authControllerProvider.notifier).restoreSession();
+      // Stale state: loaded earlier with nothing selected/saved, then
+      // the native socket connected (e.g. test print in settings, or
+      // a hot restart reset Dart state while the socket stayed up).
+      final printerController = container.read(
+        printerControllerProvider.notifier,
+      );
+      await printerController.load();
+      expect(container.read(printerControllerProvider).selectedDevice, isNull);
+      expect(container.read(printerControllerProvider).hasLoaded, isTrue);
+      printerRepo.connected = true;
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            home: InvoicePreviewPage(saleId: 12, useNativePdfPreview: false),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Printer terhubung: RPP02N'), findsOneWidget);
+      expect(find.textContaining('PDF'), findsNothing);
+      await tester.ensureVisible(find.text('Cetak Struk + Checklist Gudang'));
+      await tester.pumpAndSettle();
+      await tester.runAsync(() async {
+        await tester.tap(find.text('Cetak Struk + Checklist Gudang'));
+        await Future<void>.delayed(const Duration(seconds: 2));
+      });
+      await tester.pumpAndSettle();
+
+      expect(printerRepo.lastWrittenBytes, isNotNull);
+      expect(
+        String.fromCharCodes(printerRepo.lastWrittenBytes!),
+        contains('STRUK PELANGGAN'),
+      );
+      expect(pdfDelegate.layoutCalls, 0);
+      expect(pdfDelegate.shareCalls, 0);
+      await container.read(authControllerProvider.notifier).logout();
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets(
+      'Android without printer shows card and settings dialog, never PDF',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(420, 1400));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final printerRepo = FakePrinterRepository(
+          devices: const <PrinterDevice>[],
+        );
+        final pdfDelegate = _FakePdfDelegate();
+        final container = ProviderContainer(
+          overrides: [
+            appConfigProvider.overrideWithValue(
+              AppConfig.fromRaw('http://localhost:8000/api/v1'),
+            ),
+            authRepositoryProvider.overrideWithValue(_FakeAuthRepo()),
+            salesRepositoryProvider.overrideWithValue(_FakeSalesRepo()),
+            invoicePrintDelegateProvider.overrideWithValue(pdfDelegate),
+            printerRepositoryProvider.overrideWithValue(printerRepo),
+            printerSettingsStoreProvider.overrideWithValue(
+              FakePrinterSettingsStore(),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        await container.read(authControllerProvider.notifier).restoreSession();
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(
+              home: InvoicePreviewPage(saleId: 12, useNativePdfPreview: false),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Printer card is always visible on Android, even with no
+        // printer selected, and there is no PDF text/button anywhere.
+        expect(find.text('Belum ada printer dipilih'), findsOneWidget);
+        expect(find.text('Buka Pengaturan Printer'), findsOneWidget);
+        expect(find.textContaining('PDF'), findsNothing);
+
+        await tester.ensureVisible(find.text('Cetak Struk Saja'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Cetak Struk Saja'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Printer Belum Terhubung'), findsOneWidget);
+        expect(find.text('Buka Pengaturan Printer'), findsWidgets);
+        expect(find.textContaining('PDF'), findsNothing);
+        expect(pdfDelegate.layoutCalls, 0);
+        expect(pdfDelegate.shareCalls, 0);
+        expect(printerRepo.lastWrittenBytes, isNull);
+
+        await tester.tap(find.text('Tutup'));
+        await tester.pumpAndSettle();
         await container.read(authControllerProvider.notifier).logout();
         await tester.pumpWidget(const SizedBox.shrink());
       },
@@ -238,6 +370,7 @@ class _FakeSalesRepo implements SalesRepository {
 
 class _FakePdfDelegate implements InvoicePrintDelegate {
   int layoutCalls = 0;
+  int shareCalls = 0;
 
   @override
   Future<bool> layoutPdf({
@@ -252,5 +385,8 @@ class _FakePdfDelegate implements InvoicePrintDelegate {
   Future<bool> sharePdf({
     required Uint8List bytes,
     required String filename,
-  }) async => true;
+  }) async {
+    shareCalls++;
+    return true;
+  }
 }

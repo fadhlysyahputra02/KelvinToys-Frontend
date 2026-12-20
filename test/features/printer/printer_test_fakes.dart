@@ -29,6 +29,7 @@ class FakePrinterRepository implements PrinterRepository {
   PrinterConnectResult connectResult;
   bool writeResult;
   bool connected = false;
+  String? connectedAddressValue;
   int connectCalls = 0;
   int disconnectCalls = 0;
   int openSettingsCalls = 0;
@@ -81,6 +82,7 @@ class FakePrinterRepository implements PrinterRepository {
   Future<PrinterConnectResult> connect(PrinterDevice device) async {
     connectCalls++;
     connected = connectResult.connected;
+    connectedAddressValue = connected ? device.macAddress : null;
     return connectResult;
   }
 
@@ -93,6 +95,13 @@ class FakePrinterRepository implements PrinterRepository {
 
   @override
   Future<bool> get isConnected async => connected;
+
+  @override
+  Future<String?> get connectedAddress async {
+    if (!connected) return null;
+    return connectedAddressValue ??
+        (devices.isNotEmpty ? devices.first.macAddress : null);
+  }
 
   @override
   Future<bool> writeBytes(List<int> bytes) async {

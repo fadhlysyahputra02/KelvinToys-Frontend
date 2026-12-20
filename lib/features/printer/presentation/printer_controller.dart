@@ -204,13 +204,32 @@ class PrinterController extends Notifier<PrinterSettingsState> {
       }
 
       final devices = await _repository.pairedDevices();
-      final connected = savedDevice != null && await _repository.isConnected;
+      // The native socket is the source of truth: it can be connected
+      // even when no selection was saved (saving failed silently) or
+      // Dart state was reset by a hot restart. Reconcile from the
+      // connected MAC address, not only from the saved selection.
+      final connectedAddress = await _readConnectedAddress();
+      var selectedDevice = savedDevice;
+      var connected = false;
+      if (connectedAddress != null) {
+        connected = true;
+        selectedDevice =
+            _deviceForAddress(
+              connectedAddress,
+              savedDevice: savedDevice,
+              pairedDevices: devices,
+            ) ??
+            PrinterDevice(name: '', macAddress: connectedAddress);
+        if (selectedDevice != savedDevice) {
+          await _saveSelectionBestEffort(selectedDevice);
+        }
+      }
       state = state.copyWith(
         status: connected
             ? PrinterConnectionStatus.connected
             : PrinterConnectionStatus.disconnected,
         pairedDevices: devices,
-        selectedDevice: savedDevice,
+        selectedDevice: selectedDevice,
         isLoadingDevices: false,
         hasLoaded: true,
         message: radio == BluetoothRadioStatus.unknown
@@ -322,6 +341,10 @@ class PrinterController extends Notifier<PrinterSettingsState> {
       }
       final result = await _repository.connect(device);
       if (result.connected) {
+        // Save again on success: the pre-connect save in
+        // selectAndConnect may have failed silently, which used to
+        // leave a connected printer with no saved selection.
+        await _saveSelectionBestEffort(device);
         state = state.copyWith(
           status: PrinterConnectionStatus.connected,
           message: 'Terhubung ke ${device.displayName}.',
@@ -393,19 +416,123 @@ class PrinterController extends Notifier<PrinterSettingsState> {
     await refreshDevices();
   }
 
-  /// Loads saved selection/status once, for pages that only need to show
-  /// printer status (e.g. the invoice print page).
+  /// Loads the saved selection if needed, then always re-syncs with the
+  /// native socket. Pages that show printer status (invoice, return
+  /// receipt) call this on entry: [PrinterSettingsState.hasLoaded] alone
+  /// must never stop the sync, because the socket can connect (or drop)
+  /// while this state is stale, e.g. after a hot restart.
   Future<void> ensureLoaded() async {
-    if (state.hasLoaded || state.isBusy) return;
-    await load();
+    if (state.isBusy) return;
+    if (!state.hasLoaded) {
+      await load();
+    }
+    await refreshConnectionStatus();
+  }
+
+  /// Aligns state with the native Bluetooth socket.
+  ///
+  /// If the socket is connected, the selected device is restored from
+  /// its MAC address (matched against the saved/paired devices so the
+  /// printer name survives) and the selection is saved best-effort. If
+  /// the socket is gone but state still claims connected, the status
+  /// drops to disconnected. Skipped while busy so it never races a
+  /// connect/print already in flight.
+  Future<void> refreshConnectionStatus() async {
+    if (!_repository.isSupported || state.isBusy) return;
+    final connectedAddress = await _readConnectedAddress();
+    if (state.isBusy) return;
+    if (connectedAddress == null) {
+      if (state.isConnected) {
+        state = state.copyWith(status: PrinterConnectionStatus.disconnected);
+      }
+      return;
+    }
+    var pairedDevices = state.pairedDevices;
+    var device = _deviceForAddress(
+      connectedAddress,
+      savedDevice: state.selectedDevice,
+      pairedDevices: pairedDevices,
+    );
+    if (device == null) {
+      // No name known yet (fresh state after hot restart): look the MAC
+      // up in the paired list, best-effort.
+      try {
+        pairedDevices = await _repository.pairedDevices();
+        device = _deviceForAddress(
+          connectedAddress,
+          savedDevice: state.selectedDevice,
+          pairedDevices: pairedDevices,
+        );
+      } catch (_) {
+        // Keep the MAC-only device below; printing still works.
+      }
+    }
+    device ??= PrinterDevice(name: '', macAddress: connectedAddress);
+    await _saveSelectionBestEffort(device);
+    if (state.isBusy) return;
+    state = state.copyWith(
+      status: PrinterConnectionStatus.connected,
+      pairedDevices: pairedDevices,
+      selectedDevice: device,
+      hasLoaded: true,
+      clearMessage: true,
+    );
+  }
+
+  Future<String?> _readConnectedAddress() async {
+    try {
+      final address = await _repository.connectedAddress;
+      return (address == null || address.trim().isEmpty) ? null : address;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  PrinterDevice? _deviceForAddress(
+    String macAddress, {
+    required PrinterDevice? savedDevice,
+    required List<PrinterDevice> pairedDevices,
+  }) {
+    bool matches(PrinterDevice? device) =>
+        device != null &&
+        device.macAddress.toUpperCase() == macAddress.toUpperCase();
+    if (matches(savedDevice)) return savedDevice;
+    for (final device in pairedDevices) {
+      if (matches(device)) return device;
+    }
+    return null;
+  }
+
+  Future<void> _saveSelectionBestEffort(PrinterDevice device) async {
+    try {
+      await _store.saveSelectedPrinter(device);
+    } catch (_) {
+      // The live socket state above still lets printing proceed; the
+      // selection is re-saved on the next successful connect/refresh.
+    }
   }
 
   /// Sends already-built ESC/POS [bytes] to the connected printer.
   /// Returns true only when the transport accepted the bytes. Never
   /// retries automatically, so a receipt is never printed twice silently.
   Future<bool> printBytes(List<int> bytes, {required String label}) async {
+    if (state.isPrinting) return false;
+    if (state.selectedDevice == null) {
+      // The native socket may be connected even though Dart state has
+      // no selection (hot restart, failed save). Recover it first.
+      await refreshConnectionStatus();
+    }
     final device = state.selectedDevice;
-    if (device == null || state.isPrinting) return false;
+    if (device == null) {
+      state = state.copyWith(
+        message:
+            'Printer belum dipilih atau belum terhubung. Pilih dan '
+            'hubungkan printer di Pengaturan Printer, lalu coba lagi.\n'
+            'Detail teknis: tidak ada printer terpilih/terhubung '
+            '(kode: printer_belum_dipilih).',
+      );
+      return false;
+    }
     if (!state.isConnected) {
       await connectSelected();
       if (!state.isConnected) return false;
@@ -422,7 +549,9 @@ class PrinterController extends Notifier<PrinterSettingsState> {
             ? '$label terkirim ke ${device.displayName}. '
                   'Periksa hasil cetak fisiknya.'
             : '$label gagal dicetak. Periksa kertas dan koneksi '
-                  'printer, hubungkan ulang, lalu coba lagi.',
+                  'printer, hubungkan ulang, lalu coba lagi.\n'
+                  'Detail teknis: printer menolak data cetak '
+                  '(kode: tulis_gagal).',
       );
       return sent;
     } catch (_) {
@@ -431,7 +560,9 @@ class PrinterController extends Notifier<PrinterSettingsState> {
         status: PrinterConnectionStatus.disconnected,
         message:
             '$label gagal dicetak. Periksa kertas dan koneksi '
-            'printer, hubungkan ulang, lalu coba lagi.',
+            'printer, hubungkan ulang, lalu coba lagi.\n'
+            'Detail teknis: penyebab tidak diketahui '
+            '(kode: kesalahan_tidak_dikenal).',
       );
       return false;
     }

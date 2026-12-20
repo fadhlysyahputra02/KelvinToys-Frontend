@@ -15,6 +15,9 @@ import 'package:kelvin_toys/features/inventory/domain/stock_receipt.dart';
 import 'package:kelvin_toys/features/orders/data/orders_repository.dart';
 import 'package:kelvin_toys/features/orders/domain/order.dart';
 import 'package:kelvin_toys/features/orders/presentation/orders_controller.dart';
+import 'package:kelvin_toys/features/printer/data/printer_repository.dart';
+import 'package:kelvin_toys/features/printer/data/printer_settings_store.dart';
+import 'package:kelvin_toys/features/printer/domain/printer_device.dart';
 import 'package:kelvin_toys/features/sales/data/sales_repository.dart';
 import 'package:kelvin_toys/features/sales/domain/invoice.dart';
 import 'package:kelvin_toys/features/sales/domain/sale.dart';
@@ -24,6 +27,8 @@ import 'package:kelvin_toys/features/sales/presentation/invoice_preview_page.dar
 import 'package:kelvin_toys/features/sales/presentation/sales_print_bundle_renderer.dart';
 import 'package:kelvin_toys/features/sales/presentation/warehouse_checklist_pdf_renderer.dart';
 import 'package:kelvin_toys/features/sales_management/domain/sales_page_result.dart';
+
+import '../../printer/printer_test_fakes.dart';
 
 class _FakeAuthRepo implements AuthRepository {
   _FakeAuthRepo(this.user);
@@ -636,7 +641,7 @@ void main() {
 
   group('Tahap 6A Role Access & Preview Actions', () {
     testWidgets(
-      'Admin previews 20 items (2 invoice + 1 checklist = 3 pages), prints combined/separate, handles cancel/error, and downloads PDF',
+      'Admin previews 20 items (2 invoice + 1 checklist = 3 pages) and Android prints combined/separate directly to the connected printer, never PDF',
       (tester) async {
         await tester.binding.setSurfaceSize(const Size(1000, 1400));
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -679,6 +684,7 @@ void main() {
         expect(find.text('Invoice'), findsOneWidget);
 
         // Open InvoicePreviewPage directly with useNativePdfPreview: false for headless test
+        final printerRepo = FakePrinterRepository()..connected = true;
         final previewContainer = ProviderContainer(
           overrides: [
             appConfigProvider.overrideWithValue(
@@ -687,6 +693,15 @@ void main() {
             authRepositoryProvider.overrideWithValue(_FakeAuthRepo(_adminUser)),
             salesRepositoryProvider.overrideWithValue(salesRepo),
             invoicePrintDelegateProvider.overrideWithValue(printDelegate),
+            printerRepositoryProvider.overrideWithValue(printerRepo),
+            printerSettingsStoreProvider.overrideWithValue(
+              FakePrinterSettingsStore(
+                saved: const PrinterDevice(
+                  name: 'RPP02N',
+                  macAddress: 'AA:BB:CC:DD:EE:FF',
+                ),
+              ),
+            ),
           ],
         );
         await previewContainer
@@ -719,62 +734,63 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.textContaining('58 mm (58 mm)'), findsOneWidget);
 
-        // Print Combined in ONE print dialog (user cancels -> transaction safe)
-        await tester.tap(find.text('Cetak Struk + Checklist Gudang'));
-        await tester.pumpAndSettle();
-        expect(printDelegate.layoutCalls, 1);
-        expect(
-          printDelegate.lastFilename,
-          'invoice-checklist-SL-20261215101530-AB12CD.pdf',
-        );
-        expect(
-          find.text(
-            'Dialog cetak Gabungan selesai diproses. Pastikan hasil cetak fisik di printer.',
-          ),
-          findsNothing,
-        );
-        expect(
-          find.text('Dialog cetak Gabungan ditutup atau dibatalkan.'),
-          findsOneWidget,
-        );
+        // Android: printer card always visible, no PDF text/button.
+        expect(find.text('Printer terhubung: RPP02N'), findsOneWidget);
+        expect(find.textContaining('PDF'), findsNothing);
+        expect(find.byIcon(Icons.share_outlined), findsNothing);
 
-        // Print Checklist Only -> does not call finalize, uses checklist filename
-        printDelegate.nextLayoutResult = true;
-        await tester.tap(find.text('Cetak Checklist Gudang Saja'));
-        await tester.pumpAndSettle();
-        expect(printDelegate.layoutCalls, 2);
-        expect(
-          printDelegate.lastFilename,
-          'checklist-SL-20261215101530-AB12CD.pdf',
-        );
+        Future<void> tapPrint(String label) async {
+          await tester.ensureVisible(find.text(label));
+          await tester.pumpAndSettle();
+          await tester.runAsync(() async {
+            await tester.tap(find.text(label));
+            await Future<void>.delayed(const Duration(seconds: 2));
+          });
+          await tester.pumpAndSettle();
+        }
+
+        // Print Combined directly to the Bluetooth printer.
+        await tapPrint('Cetak Struk + Checklist Gudang');
+        expect(printerRepo.lastWrittenBytes, isNotNull);
+        var printed = String.fromCharCodes(printerRepo.lastWrittenBytes!);
+        expect(printed, contains('STRUK PELANGGAN'));
+        expect(printed, contains('CHECKLIST BARANG'));
+        expect(printDelegate.layoutCalls, 0);
+        expect(printDelegate.shareCalls, 0);
+
+        // Print Checklist Only directly; does not call finalize.
+        await tapPrint('Cetak Checklist Gudang Saja');
+        printed = String.fromCharCodes(printerRepo.lastWrittenBytes!);
+        expect(printed, contains('CHECKLIST BARANG'));
+        expect(printed, isNot(contains('STRUK PELANGGAN')));
+        expect(printDelegate.layoutCalls, 0);
         expect(salesRepo.finalizeCalls, 0);
 
-        // Print Struk Only -> uses invoice filename & handles OS error gracefully
-        printDelegate.throwOnLayout = true;
-        await tester.tap(find.text('Cetak Struk Saja'));
-        await tester.pumpAndSettle();
-        expect(printDelegate.layoutCalls, 3);
-        expect(
-          printDelegate.lastFilename,
-          'invoice-SL-20261215101530-AB12CD.pdf',
-        );
-        expect(
-          find.textContaining('Transaksi penjualan tetap aman.'),
-          findsOneWidget,
-        );
+        // Print Struk Only directly.
+        await tapPrint('Cetak Struk Saja');
+        printed = String.fromCharCodes(printerRepo.lastWrittenBytes!);
+        expect(printed, contains('STRUK PELANGGAN'));
+        expect(printed, isNot(contains('CHECKLIST BARANG')));
+        expect(printDelegate.layoutCalls, 0);
+        expect(printDelegate.shareCalls, 0);
 
-        // Switch preview to Checklist Gudang and Download/Share PDF
-        await tester.tap(find.text('Checklist Gudang'));
+        // Switch preview to Checklist Gudang; still no PDF action.
+        await tester.ensureVisible(find.text('Checklist Gudang').first);
+        await tester.tap(find.text('Checklist Gudang').first);
         await tester.pumpAndSettle();
         expect(find.textContaining('20 item (1 halaman)'), findsOneWidget);
-        await tester.tap(find.byIcon(Icons.share_outlined));
-        await tester.pumpAndSettle();
-        expect(printDelegate.shareCalls, 1);
+        expect(find.textContaining('PDF'), findsNothing);
+        expect(salesRepo.recordedActions.length, 3);
         expect(
-          printDelegate.lastFilename,
-          'checklist-SL-20261215101530-AB12CD.pdf',
+          salesRepo.recordedActions,
+          everyElement('print_requested:bluetooth'),
         );
-        expect(salesRepo.recordedActions.length, 4);
+        // The success snackbar timer runs in real time (print flow
+        // completed inside runAsync); let it expire before unmounting.
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(seconds: 5)),
+        );
+        await tester.pumpAndSettle();
 
         await tester.pumpWidget(const SizedBox.shrink());
         previewContainer.dispose();
@@ -829,7 +845,8 @@ void main() {
           findsOneWidget,
         );
 
-        // Invoice alone remains printable while checklist limit blocks combined
+        // Android prints directly, so the checklist page-height limit
+        // does not block any print button.
         final strukBtn = tester.widget<ButtonStyleButton>(
           find.ancestor(
             of: find.text('Cetak Struk Saja'),
@@ -843,7 +860,8 @@ void main() {
             matching: find.bySubtype<ButtonStyleButton>(),
           ),
         );
-        expect(combinedBtn.onPressed, isNull);
+        expect(combinedBtn.onPressed, isNotNull);
+        expect(find.textContaining('PDF'), findsNothing);
 
         // User explicitly approves splitting checklist pages
         await tester.tap(find.text('Pisahkan Halaman Checklist (Setuju)'));

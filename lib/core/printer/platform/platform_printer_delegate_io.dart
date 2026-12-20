@@ -228,6 +228,19 @@ class _IoPrinterDelegate implements PlatformPrinterDelegate {
   }
 
   @override
+  Future<String?> get connectedAddress async {
+    if (!isSupported) return null;
+    try {
+      final address = await _bluetoothChannel.invokeMethod<String>(
+        'connectedAddress',
+      );
+      return (address == null || address.trim().isEmpty) ? null : address;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
   Future<bool> writeBytes(List<int> bytes) async {
     if (!isSupported) return false;
     try {
