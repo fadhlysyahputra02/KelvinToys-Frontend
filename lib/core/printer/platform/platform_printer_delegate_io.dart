@@ -142,7 +142,12 @@ class _IoPrinterDelegate implements PlatformPrinterDelegate {
     final List<Object?> rawDevices;
     if (result is Map) {
       final code = result['code'] as String? ?? 'kesalahan_tidak_dikenal';
-      if (code != 'ok') throw PrinterBluetoothException(code);
+      if (code != 'ok') {
+        throw PrinterBluetoothException(
+          code,
+          operation: result['operation'] as String?,
+        );
+      }
       rawDevices = (result['devices'] as List<Object?>?) ?? const [];
     } else if (result is List) {
       // Older native builds returned the bare list.
@@ -187,6 +192,7 @@ class _IoPrinterDelegate implements PlatformPrinterDelegate {
         attempts: result['attempts'] as int? ?? 0,
         method: result['method'] as String?,
         bonded: result['bonded'] as bool? ?? true,
+        operation: result['operation'] as String?,
       );
     } on PlatformException {
       return const PrinterConnectResult(

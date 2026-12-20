@@ -342,6 +342,7 @@ class PrinterController extends Notifier<PrinterSettingsState> {
               'Detail teknis: ${result.failureDescription} '
               '(kode: ${result.failureCode ?? 'tidak_diketahui'}, '
               '${result.attempts} percobaan'
+              '${result.operation == null ? '' : ', operasi: ${result.operation}'}'
               '${result.bonded ? '' : ', printer tidak ter-pairing di Android'}'
               ').',
         );

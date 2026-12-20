@@ -70,9 +70,13 @@ class PrinterBluetoothStatus {
 /// A Bluetooth operation failed with a short diagnostic [code], for example
 /// `izin_ditolak` or `bluetooth_tidak_tersedia`.
 class PrinterBluetoothException implements Exception {
-  const PrinterBluetoothException(this.code);
+  const PrinterBluetoothException(this.code, {this.operation});
 
   final String code;
+
+  /// Android operation that was refused, when known (for example
+  /// `bonded_devices`), so diagnostics blame the right permission.
+  final String? operation;
 
   @override
   String toString() => 'PrinterBluetoothException($code)';
@@ -98,12 +102,14 @@ class PrinterConnectResult {
     this.attempts = 0,
     this.method,
     this.bonded = true,
+    this.operation,
   });
 
   const PrinterConnectResult.success({this.attempts = 1, this.method})
     : connected = true,
       failureCode = null,
-      bonded = true;
+      bonded = true,
+      operation = null;
 
   final bool connected;
 
@@ -119,6 +125,10 @@ class PrinterConnectResult {
 
   /// Whether Android still considers the printer paired (bonded).
   final bool bonded;
+
+  /// Android operation that failed, when known (for example
+  /// `socket_connect`), shown in the technical detail.
+  final String? operation;
 
   /// Indonesian explanation of [failureCode] for the settings page.
   String get failureDescription => switch (failureCode) {
