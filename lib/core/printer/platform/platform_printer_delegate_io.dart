@@ -34,17 +34,19 @@ class _IoPrinterDelegate implements PlatformPrinterDelegate {
   bool get isSupported => Platform.isAndroid;
 
   @override
-  Future<bool> hasBluetoothPermission() async {
+  Future<bool?> hasBluetoothPermission() async {
     if (!isSupported) return false;
     try {
-      final granted = await _permissionChannel.invokeMethod<bool>(
+      // Null means "could not be determined". The caller must not present
+      // that as a denied permission; the Bluetooth status check below asks
+      // Android again and reports permissionDenied only when it is sure.
+      return await _permissionChannel.invokeMethod<bool>(
         'hasBluetoothConnectPermission',
       );
-      return granted ?? false;
     } on PlatformException {
-      return false;
+      return null;
     } on MissingPluginException {
-      return false;
+      return null;
     }
   }
 
@@ -80,24 +82,75 @@ class _IoPrinterDelegate implements PlatformPrinterDelegate {
   }
 
   @override
-  Future<bool> isBluetoothEnabled() async {
-    if (!isSupported) return false;
+  Future<PrinterBluetoothStatus> bluetoothStatus() async {
+    if (!isSupported) {
+      return const PrinterBluetoothStatus(
+        radio: BluetoothRadioStatus.unavailable,
+        detailCode: 'bluetooth_tidak_tersedia',
+      );
+    }
     try {
-      return await _bluetoothChannel.invokeMethod<bool>('bluetoothEnabled') ??
-          false;
+      final result = await _bluetoothChannel.invokeMethod<Object?>(
+        'bluetoothStatus',
+      );
+      if (result is Map) {
+        return PrinterBluetoothStatus(
+          radio: switch (result['status']) {
+            'menyala' => BluetoothRadioStatus.enabled,
+            'mati' => BluetoothRadioStatus.disabled,
+            'izin_ditolak' => BluetoothRadioStatus.permissionDenied,
+            'tidak_tersedia' => BluetoothRadioStatus.unavailable,
+            _ => BluetoothRadioStatus.unknown,
+          },
+          rawState: result['state'] as String?,
+          adapterSource: result['source'] as String?,
+          detailCode: result['code'] as String?,
+        );
+      }
+      return PrinterBluetoothStatus(
+        radio: switch (result) {
+          'menyala' || true => BluetoothRadioStatus.enabled,
+          'mati' || false => BluetoothRadioStatus.disabled,
+          'izin_ditolak' => BluetoothRadioStatus.permissionDenied,
+          'tidak_tersedia' => BluetoothRadioStatus.unavailable,
+          _ => BluetoothRadioStatus.unknown,
+        },
+        detailCode: 'status_tidak_diketahui',
+      );
     } catch (_) {
-      return false;
+      // A channel failure says nothing about the radio itself. Reporting
+      // "off" here is exactly the bug that blocked connecting while
+      // Bluetooth was on and paired with the printer.
+      return const PrinterBluetoothStatus(
+        radio: BluetoothRadioStatus.unknown,
+        detailCode: 'channel_gagal',
+      );
     }
   }
 
   @override
   Future<List<PrinterDevice>> pairedDevices() async {
     if (!isSupported) return const <PrinterDevice>[];
-    final devices = await _bluetoothChannel.invokeListMethod<Object?>(
-      'pairedDevices',
-    );
-    if (devices == null) return const <PrinterDevice>[];
-    return devices
+    final Object? result;
+    try {
+      result = await _bluetoothChannel.invokeMethod<Object?>('pairedDevices');
+    } on PlatformException {
+      throw const PrinterBluetoothException('kesalahan_tidak_dikenal');
+    } on MissingPluginException {
+      throw const PrinterBluetoothException('kesalahan_tidak_dikenal');
+    }
+    final List<Object?> rawDevices;
+    if (result is Map) {
+      final code = result['code'] as String? ?? 'kesalahan_tidak_dikenal';
+      if (code != 'ok') throw PrinterBluetoothException(code);
+      rawDevices = (result['devices'] as List<Object?>?) ?? const [];
+    } else if (result is List) {
+      // Older native builds returned the bare list.
+      rawDevices = result.cast<Object?>();
+    } else {
+      throw const PrinterBluetoothException('kesalahan_tidak_dikenal');
+    }
+    return rawDevices
         .whereType<Map<Object?, Object?>>()
         .map(
           (device) => PrinterDevice(

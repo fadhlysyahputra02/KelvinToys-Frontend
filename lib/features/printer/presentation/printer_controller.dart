@@ -92,7 +92,10 @@ class PrinterController extends Notifier<PrinterSettingsState> {
     }
 
     final hasPermission = await _repository.hasBluetoothPermission();
-    if (!hasPermission) {
+    // Only a definite "no" blocks here. An undetermined answer falls
+    // through to the status check, which distinguishes a real permission
+    // denial from an unknown radio state.
+    if (hasPermission == false) {
       state = state.copyWith(
         status: PrinterConnectionStatus.permissionDenied,
         selectedDevice: saved,
@@ -140,7 +143,7 @@ class PrinterController extends Notifier<PrinterSettingsState> {
 
   Future<void> refreshDevices() async {
     if (!_repository.isSupported || state.isBusy) return;
-    if (!await _repository.hasBluetoothPermission()) {
+    if (await _repository.hasBluetoothPermission() == false) {
       state = state.copyWith(
         status: PrinterConnectionStatus.permissionDenied,
         clearMessage: true,
@@ -153,18 +156,51 @@ class PrinterController extends Notifier<PrinterSettingsState> {
   Future<void> _loadDevices({PrinterDevice? savedDevice}) async {
     state = state.copyWith(isLoadingDevices: true, clearMessage: true);
     try {
-      final bluetoothOn = await _repository.isBluetoothEnabled();
-      if (!bluetoothOn) {
-        state = state.copyWith(
-          status: PrinterConnectionStatus.bluetoothOff,
-          selectedDevice: savedDevice,
-          isLoadingDevices: false,
-          hasLoaded: true,
-          message:
-              'Bluetooth belum menyala. Nyalakan Bluetooth, lalu '
-              'tekan Muat Ulang.',
-        );
-        return;
+      final radioStatus = await _repository.bluetoothStatus();
+      final radio = radioStatus.radio;
+      switch (radio) {
+        case BluetoothRadioStatus.disabled:
+          state = state.copyWith(
+            status: PrinterConnectionStatus.bluetoothOff,
+            selectedDevice: savedDevice,
+            isLoadingDevices: false,
+            hasLoaded: true,
+            message:
+                'Bluetooth belum menyala. Nyalakan Bluetooth, lalu '
+                'tekan Muat Ulang.',
+          );
+          return;
+        case BluetoothRadioStatus.permissionDenied:
+          state = state.copyWith(
+            status: PrinterConnectionStatus.permissionDenied,
+            selectedDevice: savedDevice,
+            isLoadingDevices: false,
+            hasLoaded: true,
+            message:
+                'Izin Bluetooth ditolak Android. Berikan izin '
+                '"Perangkat di sekitar" untuk Kelvin Toys, lalu coba lagi.\n'
+                'Detail teknis: izin Bluetooth ditolak Android '
+                '(${radioStatus.technicalDetail}).',
+          );
+          return;
+        case BluetoothRadioStatus.unavailable:
+          state = state.copyWith(
+            status: PrinterConnectionStatus.bluetoothUnavailable,
+            selectedDevice: savedDevice,
+            isLoadingDevices: false,
+            hasLoaded: true,
+            message:
+                'Bluetooth tidak tersedia di perangkat ini, jadi printer '
+                'tidak dapat dihubungkan dari aplikasi Android ini.\n'
+                'Detail teknis: Bluetooth tidak tersedia di perangkat ini '
+                '(${radioStatus.technicalDetail}).',
+          );
+          return;
+        case BluetoothRadioStatus.enabled:
+        case BluetoothRadioStatus.unknown:
+          // Unknown is not "off": keep going and let listing/connecting
+          // produce the trustworthy diagnostic.
+          break;
       }
 
       final devices = await _repository.pairedDevices();
@@ -177,7 +213,32 @@ class PrinterController extends Notifier<PrinterSettingsState> {
         selectedDevice: savedDevice,
         isLoadingDevices: false,
         hasLoaded: true,
-        clearMessage: true,
+        message: radio == BluetoothRadioStatus.unknown
+            ? 'Status Bluetooth tidak dapat dipastikan dari Android, '
+                  'tetapi daftar printer berhasil dimuat. Tekan Hubungkan '
+                  'untuk mencoba koneksi.\n'
+                  'Detail teknis: status Bluetooth tidak diketahui '
+                  '(${radioStatus.technicalDetail}).'
+            : null,
+        clearMessage: radio != BluetoothRadioStatus.unknown,
+      );
+    } on PrinterBluetoothException catch (e) {
+      state = state.copyWith(
+        status: switch (e.code) {
+          'izin_ditolak' => PrinterConnectionStatus.permissionDenied,
+          'bluetooth_mati' => PrinterConnectionStatus.bluetoothOff,
+          'bluetooth_tidak_tersedia' =>
+            PrinterConnectionStatus.bluetoothUnavailable,
+          _ => PrinterConnectionStatus.failed,
+        },
+        selectedDevice: savedDevice,
+        isLoadingDevices: false,
+        hasLoaded: true,
+        message:
+            'Daftar printer ter-pairing gagal dimuat. '
+            'Coba muat ulang daftar perangkat.\n'
+            'Detail teknis: ${PrinterConnectResult(connected: false, failureCode: e.code).failureDescription} '
+            '(kode: ${e.code}).',
       );
     } catch (_) {
       state = state.copyWith(
@@ -186,8 +247,10 @@ class PrinterController extends Notifier<PrinterSettingsState> {
         isLoadingDevices: false,
         hasLoaded: true,
         message:
-            'Daftar printer terhubung gagal dimuat. '
-            'Coba muat ulang daftar perangkat.',
+            'Daftar printer ter-pairing gagal dimuat. '
+            'Coba muat ulang daftar perangkat.\n'
+            'Detail teknis: penyebab tidak diketahui '
+            '(kode: kesalahan_tidak_dikenal).',
       );
     }
   }
@@ -220,14 +283,42 @@ class PrinterController extends Notifier<PrinterSettingsState> {
       clearMessage: true,
     );
     try {
-      if (!await _repository.isBluetoothEnabled()) {
-        state = state.copyWith(
-          status: PrinterConnectionStatus.bluetoothOff,
-          message:
-              'Bluetooth belum menyala. Nyalakan Bluetooth, lalu '
-              'coba hubungkan lagi.',
-        );
-        return;
+      final radioStatus = await _repository.bluetoothStatus();
+      final radio = radioStatus.radio;
+      switch (radio) {
+        case BluetoothRadioStatus.disabled:
+          state = state.copyWith(
+            status: PrinterConnectionStatus.bluetoothOff,
+            message:
+                'Bluetooth belum menyala. Nyalakan Bluetooth, lalu '
+                'coba hubungkan lagi.',
+          );
+          return;
+        case BluetoothRadioStatus.permissionDenied:
+          state = state.copyWith(
+            status: PrinterConnectionStatus.permissionDenied,
+            message:
+                'Izin Bluetooth ditolak Android. Berikan izin '
+                '"Perangkat di sekitar" untuk Kelvin Toys, lalu coba lagi.\n'
+                'Detail teknis: izin Bluetooth ditolak Android '
+                '(${radioStatus.technicalDetail}).',
+          );
+          return;
+        case BluetoothRadioStatus.unavailable:
+          state = state.copyWith(
+            status: PrinterConnectionStatus.bluetoothUnavailable,
+            message:
+                'Bluetooth tidak tersedia di perangkat ini, jadi printer '
+                'tidak dapat dihubungkan dari aplikasi Android ini.\n'
+                'Detail teknis: Bluetooth tidak tersedia di perangkat ini '
+                '(${radioStatus.technicalDetail}).',
+          );
+          return;
+        case BluetoothRadioStatus.enabled:
+        case BluetoothRadioStatus.unknown:
+          // An unknown radio state must not block connecting; the connect
+          // result below carries the real diagnostic code.
+          break;
       }
       final result = await _repository.connect(device);
       if (result.connected) {
@@ -237,7 +328,13 @@ class PrinterController extends Notifier<PrinterSettingsState> {
         );
       } else {
         state = state.copyWith(
-          status: PrinterConnectionStatus.failed,
+          status: switch (result.failureCode) {
+            'izin_ditolak' => PrinterConnectionStatus.permissionDenied,
+            'bluetooth_mati' => PrinterConnectionStatus.bluetoothOff,
+            'bluetooth_tidak_tersedia' =>
+              PrinterConnectionStatus.bluetoothUnavailable,
+            _ => PrinterConnectionStatus.failed,
+          },
           message:
               'Gagal terhubung ke ${device.displayName}. Pastikan printer '
               'menyala, berada dalam jangkauan, dan dalam mode struk, '
@@ -254,7 +351,9 @@ class PrinterController extends Notifier<PrinterSettingsState> {
         status: PrinterConnectionStatus.failed,
         message:
             'Gagal terhubung ke ${device.displayName}. Pastikan printer '
-            'menyala dan berada dalam jangkauan, lalu coba lagi.',
+            'menyala dan berada dalam jangkauan, lalu coba lagi.\n'
+            'Detail teknis: penyebab tidak diketahui '
+            '(kode: kesalahan_tidak_dikenal).',
       );
     }
   }

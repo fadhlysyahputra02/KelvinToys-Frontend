@@ -104,7 +104,9 @@ void main() {
 
     test('bluetooth off is reported with guidance', () async {
       final container = buildContainer(
-        repository: FakePrinterRepository(bluetoothEnabled: false),
+        repository: FakePrinterRepository(
+          radioStatus: BluetoothRadioStatus.disabled,
+        ),
         store: FakePrinterSettingsStore(),
       );
 
@@ -113,6 +115,101 @@ void main() {
 
       expect(state.status, PrinterConnectionStatus.bluetoothOff);
       expect(state.message, contains('Bluetooth belum menyala'));
+    });
+
+    test('unknown radio status still lists devices and connects', () async {
+      final repository = FakePrinterRepository(
+        radioStatus: BluetoothRadioStatus.unknown,
+      );
+      final container = buildContainer(
+        repository: repository,
+        store: FakePrinterSettingsStore(saved: testPrinter),
+      );
+      final controller = container.read(printerControllerProvider.notifier);
+
+      await controller.load();
+      var state = container.read(printerControllerProvider);
+      expect(state.status, PrinterConnectionStatus.disconnected);
+      expect(state.pairedDevices, contains(testPrinter));
+      expect(state.message, contains('status_tidak_diketahui'));
+
+      await controller.connectSelected();
+      state = container.read(printerControllerProvider);
+      expect(state.status, PrinterConnectionStatus.connected);
+      expect(repository.connectCalls, 1);
+    });
+
+    test('permission denied radio status shows permission state', () async {
+      final container = buildContainer(
+        repository: FakePrinterRepository(
+          radioStatus: BluetoothRadioStatus.permissionDenied,
+        ),
+        store: FakePrinterSettingsStore(saved: testPrinter),
+      );
+
+      await container.read(printerControllerProvider.notifier).load();
+      final state = container.read(printerControllerProvider);
+
+      expect(state.status, PrinterConnectionStatus.permissionDenied);
+      expect(state.message, contains('kode: izin_ditolak'));
+    });
+
+    test(
+      'paired list permission error is not reported as bluetooth off',
+      () async {
+        final container = buildContainer(
+          repository: FakePrinterRepository(pairedErrorCode: 'izin_ditolak'),
+          store: FakePrinterSettingsStore(saved: testPrinter),
+        );
+
+        await container.read(printerControllerProvider.notifier).load();
+        final state = container.read(printerControllerProvider);
+
+        expect(state.status, PrinterConnectionStatus.permissionDenied);
+        expect(state.selectedDevice, testPrinter);
+      },
+    );
+
+    test('connect permission failure shows permission state', () async {
+      final repository = FakePrinterRepository(
+        radioStatus: BluetoothRadioStatus.unknown,
+        connectResult: const PrinterConnectResult(
+          connected: false,
+          failureCode: 'izin_ditolak',
+          attempts: 1,
+        ),
+      );
+      final container = buildContainer(
+        repository: repository,
+        store: FakePrinterSettingsStore(saved: testPrinter),
+      );
+      final controller = container.read(printerControllerProvider.notifier);
+
+      await controller.load();
+      await controller.connectSelected();
+      final state = container.read(printerControllerProvider);
+
+      expect(repository.connectCalls, 1);
+      expect(state.status, PrinterConnectionStatus.permissionDenied);
+      expect(state.message, contains('kode: izin_ditolak'));
+    });
+
+    test('truly disabled bluetooth blocks connect attempt', () async {
+      final repository = FakePrinterRepository(
+        radioStatus: BluetoothRadioStatus.disabled,
+      );
+      final container = buildContainer(
+        repository: repository,
+        store: FakePrinterSettingsStore(saved: testPrinter),
+      );
+      final controller = container.read(printerControllerProvider.notifier);
+
+      await controller.load();
+      await controller.connectSelected();
+      final state = container.read(printerControllerProvider);
+
+      expect(state.status, PrinterConnectionStatus.bluetoothOff);
+      expect(repository.connectCalls, 0);
     });
 
     test('selecting a printer saves it and connects', () async {

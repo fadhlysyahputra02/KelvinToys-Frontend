@@ -20,6 +20,62 @@ enum PrinterConnectionStatus {
 
   /// The last connection or print attempt failed.
   failed,
+
+  /// This device has no Bluetooth adapter available to the app.
+  bluetoothUnavailable,
+}
+
+/// What Android could actually tell us about the Bluetooth radio.
+///
+/// [unknown] is deliberately separate from [disabled]: a channel error, a
+/// null adapter from one lookup path, or any other exception must never be
+/// presented to the user as "Bluetooth is off", and must not block a connect
+/// attempt whose own diagnostic result is more trustworthy.
+enum BluetoothRadioStatus {
+  enabled,
+  disabled,
+  unknown,
+  permissionDenied,
+  unavailable,
+}
+
+/// Radio status plus the raw Android adapter state, so the settings page
+/// can show exactly what Android reported (for example `STATE_TURNING_ON`
+/// or a null adapter) instead of guessing.
+class PrinterBluetoothStatus {
+  const PrinterBluetoothStatus({
+    required this.radio,
+    this.rawState,
+    this.adapterSource,
+    this.detailCode,
+  });
+
+  final BluetoothRadioStatus radio;
+
+  /// Raw `BluetoothAdapter.state` name from Android, when available.
+  final String? rawState;
+
+  /// Which lookup produced the adapter: `manager`, `legacy`, or `none`.
+  final String? adapterSource;
+
+  /// Short diagnostic code when [radio] is not [BluetoothRadioStatus.enabled].
+  final String? detailCode;
+
+  String get technicalDetail =>
+      'kode: ${detailCode ?? 'status_tidak_diketahui'}'
+      '${rawState == null ? '' : ', state adapter: $rawState'}'
+      '${adapterSource == null ? '' : ', sumber adapter: $adapterSource'}';
+}
+
+/// A Bluetooth operation failed with a short diagnostic [code], for example
+/// `izin_ditolak` or `bluetooth_tidak_tersedia`.
+class PrinterBluetoothException implements Exception {
+  const PrinterBluetoothException(this.code);
+
+  final String code;
+
+  @override
+  String toString() => 'PrinterBluetoothException($code)';
 }
 
 /// Result of asking Android for the Bluetooth connect permission.

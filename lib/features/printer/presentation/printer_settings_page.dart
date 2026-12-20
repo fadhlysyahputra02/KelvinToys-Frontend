@@ -99,6 +99,9 @@ class _PrinterSettingsPageState extends ConsumerState<PrinterSettingsPage> {
                   _PermissionCard(state: state, controller: controller)
                 else if (state.status == PrinterConnectionStatus.bluetoothOff)
                   _BluetoothOffCard(controller: controller)
+                else if (state.status ==
+                    PrinterConnectionStatus.bluetoothUnavailable)
+                  _BluetoothUnavailableCard(controller: controller)
                 else ...[
                   _SelectedPrinterCard(state: state, controller: controller),
                   const SizedBox(height: 16),
@@ -218,6 +221,12 @@ class _StatusCard extends StatelessWidget {
         AppTheme.orangeSoftPill,
         AppTheme.deepOrange,
       ),
+      PrinterConnectionStatus.bluetoothUnavailable => (
+        'Bluetooth Tidak Tersedia',
+        Icons.bluetooth_disabled,
+        colorScheme.errorContainer,
+        colorScheme.onErrorContainer,
+      ),
       PrinterConnectionStatus.disconnected => (
         'Terputus',
         Icons.bluetooth,
@@ -283,7 +292,8 @@ class _MessageBanner extends StatelessWidget {
     final isError =
         state.status == PrinterConnectionStatus.failed ||
         state.status == PrinterConnectionStatus.permissionDenied ||
-        state.status == PrinterConnectionStatus.bluetoothOff;
+        state.status == PrinterConnectionStatus.bluetoothOff ||
+        state.status == PrinterConnectionStatus.bluetoothUnavailable;
     return Container(
       decoration: BoxDecoration(
         color: isError
@@ -356,14 +366,12 @@ class _PermissionCard extends StatelessWidget {
             icon: const Icon(Icons.bluetooth),
             label: const Text('Minta Izin Bluetooth'),
           ),
-          if (state.permissionPermanentlyDenied) ...[
-            const SizedBox(height: 10),
-            OutlinedButton.icon(
-              onPressed: controller.openAppSettings,
-              icon: const Icon(Icons.settings_outlined),
-              label: const Text('Buka Pengaturan Aplikasi'),
-            ),
-          ],
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: controller.openAppSettings,
+            icon: const Icon(Icons.settings_outlined),
+            label: const Text('Buka Pengaturan Aplikasi'),
+          ),
         ],
       ),
     );
@@ -393,6 +401,46 @@ class _BluetoothOffCard extends StatelessWidget {
           Text(
             'Nyalakan Bluetooth di perangkat ini, pastikan printer '
             'POS80-01 menyala, lalu muat ulang daftar perangkat.',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: controller.refreshDevices,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Muat Ulang'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BluetoothUnavailableCard extends StatelessWidget {
+  const _BluetoothUnavailableCard({required this.controller});
+
+  final PrinterController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return _Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Bluetooth Tidak Tersedia',
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Android tidak menyediakan adapter Bluetooth untuk aplikasi '
+            'ini. Periksa apakah perangkat kasir memiliki Bluetooth, '
+            'lalu muat ulang.',
             style: theme.textTheme.bodyMedium?.copyWith(
               color: colorScheme.onSurfaceVariant,
             ),

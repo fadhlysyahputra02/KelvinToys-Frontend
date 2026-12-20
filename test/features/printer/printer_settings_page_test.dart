@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kelvin_toys/core/theme/app_theme.dart';
 import 'package:kelvin_toys/features/printer/data/printer_repository.dart';
 import 'package:kelvin_toys/features/printer/data/printer_settings_store.dart';
+import 'package:kelvin_toys/features/printer/domain/printer_connection_state.dart';
 import 'package:kelvin_toys/features/printer/domain/printer_device.dart';
 import 'package:kelvin_toys/features/printer/presentation/printer_settings_page.dart';
 
@@ -110,6 +111,25 @@ void main() {
       );
     });
 
+    testWidgets(
+      'unknown radio status still offers connect, not bluetooth off',
+      (tester) async {
+        await tester.pumpWidget(
+          _buildTestApp(
+            repository: FakePrinterRepository(
+              radioStatus: BluetoothRadioStatus.unknown,
+            ),
+            store: FakePrinterSettingsStore(saved: testPrinter),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Bluetooth Mati'), findsNothing);
+        expect(find.text('Hubungkan'), findsOneWidget);
+        expect(find.textContaining('STATE_TURNING_ON'), findsOneWidget);
+      },
+    );
+
     testWidgets('permission explanation and request button are shown', (
       tester,
     ) async {
@@ -124,6 +144,7 @@ void main() {
       expect(find.text('Izin Bluetooth Diperlukan'), findsOneWidget);
       expect(find.text('Minta Izin Bluetooth'), findsOneWidget);
       expect(find.textContaining('tidak dipakai untuk'), findsOneWidget);
+      expect(find.text('Buka Pengaturan Aplikasi'), findsOneWidget);
     });
   });
 }

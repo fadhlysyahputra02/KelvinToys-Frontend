@@ -13,13 +13,13 @@ import 'platform_printer_delegate_stub.dart'
 abstract interface class PlatformPrinterDelegate {
   bool get isSupported;
 
-  Future<bool> hasBluetoothPermission();
+  Future<bool?> hasBluetoothPermission();
 
   Future<PrinterPermissionResult> requestBluetoothPermission();
 
   Future<void> openAppSettings();
 
-  Future<bool> isBluetoothEnabled();
+  Future<PrinterBluetoothStatus> bluetoothStatus();
 
   /// Devices already paired in Android Bluetooth settings. No discovery.
   Future<List<PrinterDevice>> pairedDevices();
