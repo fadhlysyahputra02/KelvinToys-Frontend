@@ -269,7 +269,7 @@ class _ProductImportPageState extends ConsumerState<ProductImportPage> {
     return Scaffold(
       body: SafeArea(
         child: ResponsiveCenterContainer(
-          maxWidth: 1160,
+          maxWidth: 1440,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

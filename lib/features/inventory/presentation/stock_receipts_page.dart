@@ -39,7 +39,7 @@ class _StockReceiptsPageState extends ConsumerState<StockReceiptsPage> {
     return Scaffold(
       body: SafeArea(
         child: ResponsiveCenterContainer(
-          maxWidth: 960,
+          maxWidth: 1440,
           onRefresh: () => controller.loadReceipts(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

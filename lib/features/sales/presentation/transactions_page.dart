@@ -112,7 +112,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     return Scaffold(
       body: SafeArea(
         child: ResponsiveCenterContainer(
-          maxWidth: 1080,
+          maxWidth: 1440,
           onRefresh: () => _load(page: _page),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

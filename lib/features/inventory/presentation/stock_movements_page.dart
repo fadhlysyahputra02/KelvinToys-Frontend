@@ -39,7 +39,7 @@ class _StockMovementsPageState extends ConsumerState<StockMovementsPage> {
     return Scaffold(
       body: SafeArea(
         child: ResponsiveCenterContainer(
-          maxWidth: 960,
+          maxWidth: 1440,
           onRefresh: () => controller.loadMovements(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

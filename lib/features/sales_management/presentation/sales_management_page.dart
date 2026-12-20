@@ -238,7 +238,7 @@ class _SalesManagementPageState extends ConsumerState<SalesManagementPage> {
           : null,
       body: SafeArea(
         child: ResponsiveCenterContainer(
-          maxWidth: 1040,
+          maxWidth: 1440,
           onRefresh: () => controller.loadSales(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

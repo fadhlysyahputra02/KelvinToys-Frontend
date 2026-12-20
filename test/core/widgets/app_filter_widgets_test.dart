@@ -178,6 +178,54 @@ void main() {
 
       expect(backTaps, 1);
     });
+
+    testWidgets('wide layout keeps all actions on one row at right edge', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1400, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _wrap(
+          PageHeader(
+            title: 'Barang & Stok',
+            subtitle: 'Stok, harga, dan status barang dalam satu daftar.',
+            onBack: () {},
+            actions: [
+              FilledButton.tonal(
+                onPressed: () {},
+                child: const Text('Penerimaan'),
+              ),
+              FilledButton.tonal(
+                onPressed: () {},
+                child: const Text('Pergerakan'),
+              ),
+              FilledButton.tonal(
+                onPressed: () {},
+                child: const Text('Import Excel'),
+              ),
+              FilledButton(
+                onPressed: () {},
+                child: const Text('Tambah Barang'),
+              ),
+            ],
+          ),
+        ),
+      );
+      final tops = [
+        for (final label in [
+          'Penerimaan',
+          'Pergerakan',
+          'Import Excel',
+          'Tambah Barang',
+        ])
+          tester.getTopLeft(find.text(label)).dy,
+      ];
+      expect(tops.toSet(), hasLength(1));
+      // Primary action ends at the content right edge (16px page padding).
+      expect(tester.getBottomRight(find.text('Tambah Barang')).dx,
+          greaterThan(1300));
+    });
   });
 
   group('AppFilterBar', () {

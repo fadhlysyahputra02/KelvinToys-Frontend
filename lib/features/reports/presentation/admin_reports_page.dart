@@ -452,7 +452,7 @@ class _AdminReportsPageState extends ConsumerState<AdminReportsPage> {
     return Scaffold(
       body: SafeArea(
         child: ResponsiveCenterContainer(
-          maxWidth: 1160,
+          maxWidth: 1440,
           onRefresh: () => _applyAndFetch(isSameFilterRefresh: true),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

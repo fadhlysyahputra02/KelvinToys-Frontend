@@ -202,7 +202,7 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
           : null,
       body: SafeArea(
         child: ResponsiveCenterContainer(
-          maxWidth: 1120,
+          maxWidth: 1440,
           onRefresh: () => controller.loadCustomers(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

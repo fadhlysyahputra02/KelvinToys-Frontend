@@ -199,7 +199,7 @@ class _ReturnsListPageState extends ConsumerState<ReturnsListPage> {
     return Scaffold(
       body: SafeArea(
         child: ResponsiveCenterContainer(
-          maxWidth: 1080,
+          maxWidth: 1440,
           onRefresh: () => _load(page: _currentPage, keepExisting: true),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -50,7 +50,7 @@ class PageHeader extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 12),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final isCompact = constraints.maxWidth < 600;
+          final isCompact = constraints.maxWidth < 720;
           final titleBlock = Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
@@ -109,7 +109,7 @@ class PageHeader extends StatelessWidget {
             return titleBlock;
           }
 
-          if (isCompact) {
+          if (constraints.maxWidth < 1024) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -125,19 +125,22 @@ class PageHeader extends StatelessWidget {
             );
           }
 
+          // Wide (web/desktop): back + title/subtitle on the left, every
+          // action on one row at the right edge, vertically centered with
+          // the title block. The actions keep their intrinsic width so
+          // secondary and primary buttons stay on a single line instead of
+          // wrapping into a floating second row.
           return Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(child: titleBlock),
-              const SizedBox(width: 12),
-              Flexible(
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  alignment: WrapAlignment.end,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: actions,
-                ),
+              const SizedBox(width: 16),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: actions,
               ),
             ],
           );
