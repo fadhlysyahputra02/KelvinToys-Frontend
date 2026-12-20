@@ -86,7 +86,7 @@ class SalesHomePage extends ConsumerWidget {
     return Scaffold(
       body: SafeArea(
         child: ResponsiveCenterContainer(
-          maxWidth: 1120,
+          maxWidth: 1440,
           onRefresh: () async {
             await ref.read(connectionStatusProvider.notifier).probeHealth();
             if (user != null) {
