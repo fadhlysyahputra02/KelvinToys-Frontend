@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:typed_data';
 
@@ -406,28 +407,48 @@ class ApiClient {
 
   ApiFailure _mapBadResponse(Response<dynamic>? response) {
     final statusCode = response?.statusCode;
-    final body = response?.data;
+    final body = _asStringKeyedMap(response?.data);
 
     String? errorCode;
     String? serverMessage;
     Map<String, dynamic>? details;
 
-    if (body is Map<String, dynamic>) {
-      final errorObj = body['error'];
-      if (errorObj is Map<String, dynamic>) {
-        final rawCode = errorObj['code'];
-        final rawMessage = errorObj['message'];
-        final rawDetails = errorObj['details'];
-        if (rawCode is String && rawCode.trim().isNotEmpty) {
-          errorCode = rawCode.trim();
-        }
-        if (rawMessage is String && rawMessage.trim().isNotEmpty) {
-          serverMessage = rawMessage.trim();
-        }
-        if (rawDetails is Map<String, dynamic>) {
-          details = rawDetails;
-        }
+    if (body != null) {
+      // Kontrak backend: {success: false, error: {code, message, details}}.
+      // Bentuk datar {code, message} juga diterima sebagai cadangan agar
+      // pesan berkode khusus tidak hilang jadi "gangguan server" hanya
+      // karena envelope-nya berbeda.
+      final errorObj = _asStringKeyedMap(body['error']) ?? body;
+      final rawCode = errorObj['code'];
+      final rawMessage = errorObj['message'];
+      final rawDetails = errorObj['details'];
+      if (rawCode is String && rawCode.trim().isNotEmpty) {
+        errorCode = rawCode.trim();
       }
+      if (rawMessage is String && rawMessage.trim().isNotEmpty) {
+        serverMessage = rawMessage.trim();
+      }
+      details = _asStringKeyedMap(rawDetails);
+    }
+
+    // Kode login khusus bersifat definitif: pesannya harus tampil apa
+    // adanya di semua jalur login (web cookie maupun Android bearer),
+    // apa pun status HTTP-nya, dan tidak boleh tertelan pemetaan
+    // gangguan server di bawah.
+    if (errorCode == 'SALES_ALREADY_LOGGED_IN') {
+      return SalesAlreadyLoggedInFailure(
+        message:
+            serverMessage ??
+            'Akun sales ini sedang login di perangkat lain. Logout dulu '
+                'dari perangkat tersebut, lalu coba lagi.',
+      );
+    }
+    if (errorCode == 'INVALID_CREDENTIALS') {
+      return InvalidCredentialsFailure(
+        message:
+            serverMessage ??
+            'Username atau password salah, atau akun nonaktif.',
+      );
     }
 
     if (statusCode != null && statusCode >= 500) {
@@ -439,12 +460,8 @@ class ApiClient {
     }
 
     switch (errorCode) {
-      case 'INVALID_CREDENTIALS':
-        return InvalidCredentialsFailure(
-          message:
-              serverMessage ??
-              'Username atau password salah, atau akun nonaktif.',
-        );
+      // 'SALES_ALREADY_LOGGED_IN' dan 'INVALID_CREDENTIALS' ditangani
+      // sebelum pemetaan 5xx di atas.
       case 'SESSION_REPLACED':
         return SessionReplacedFailure(
           message:
@@ -859,6 +876,28 @@ class ApiClient {
           serverMessage ??
           'Layanan sedang mengalami gangguan. Silakan coba kembali beberapa saat lagi.',
     );
+  }
+
+  /// Normalizes an error body to a string-keyed map. Dio normally decodes
+  /// JSON into `Map<String, dynamic>`, but a non-JSON content type (proxy,
+  /// misconfigured server) leaves the body as a raw JSON [String]; decoding
+  /// it here keeps coded error messages from being lost.
+  Map<String, dynamic>? _asStringKeyedMap(Object? value) {
+    var candidate = value;
+    if (candidate is String) {
+      try {
+        candidate = jsonDecode(candidate);
+      } catch (_) {
+        return null;
+      }
+    }
+    if (candidate is Map<String, dynamic>) return candidate;
+    if (candidate is Map) {
+      return candidate.map(
+        (key, entryValue) => MapEntry(key.toString(), entryValue),
+      );
+    }
+    return null;
   }
 
   Map<String, List<String>> _parseValidationDetails(

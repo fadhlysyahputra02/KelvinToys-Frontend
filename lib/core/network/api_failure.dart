@@ -47,6 +47,18 @@ final class InvalidCredentialsFailure extends ApiFailure {
   });
 }
 
+/// Sales account already has an active session on another device, so this
+/// login is rejected (`409 SALES_ALREADY_LOGGED_IN`). The backend message is
+/// shown as-is; this is not a server outage and must not be mapped to one.
+final class SalesAlreadyLoggedInFailure extends ApiFailure {
+  const SalesAlreadyLoggedInFailure({
+    super.message =
+        'Akun sales ini sedang login di perangkat lain. Logout dulu dari '
+        'perangkat tersebut, lalu coba lagi.',
+    super.title = 'Login Gagal',
+  });
+}
+
 /// Session or token is missing, expired, or revoked (`UNAUTHENTICATED`).
 final class UnauthenticatedFailure extends ApiFailure {
   const UnauthenticatedFailure({
