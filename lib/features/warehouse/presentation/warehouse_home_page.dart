@@ -1,0 +1,254 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../app/routes.dart';
+import '../../../core/network/api_failure.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_filter_widgets.dart';
+import '../../../core/widgets/responsive_center_container.dart';
+import '../../auth/presentation/auth_controller.dart';
+import '../data/warehouse_repository.dart';
+import '../domain/warehouse_models.dart';
+import 'warehouse_checklists_page.dart';
+
+/// Beranda gudang: ringkasan checklist menunggu + jalan pintas ke
+/// checklist dan barang/qty.
+class WarehouseHomePage extends ConsumerStatefulWidget {
+  const WarehouseHomePage({super.key});
+
+  @override
+  ConsumerState<WarehouseHomePage> createState() => _WarehouseHomePageState();
+}
+
+class _WarehouseHomePageState extends ConsumerState<WarehouseHomePage> {
+  bool _isLoading = true;
+  ApiFailure? _error;
+  List<WarehouseChecklistSummary> _pending =
+      const <WarehouseChecklistSummary>[];
+  int _pendingTotal = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(_load);
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+    try {
+      final result = await ref
+          .read(warehouseRepositoryProvider)
+          .fetchChecklists(status: 'pending', perPage: 5);
+      if (!mounted) return;
+      setState(() {
+        _pending = result.items;
+        _pendingTotal = result.pagination.total;
+        _isLoading = false;
+      });
+    } on ApiFailure catch (failure) {
+      if (!mounted) return;
+      setState(() {
+        _error = failure;
+        _isLoading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final authState = ref.watch(authControllerProvider);
+    final user = authState is AuthAuthenticated ? authState.user : null;
+
+    return ResponsiveCenterContainer(
+      maxWidth: 1440,
+      onRefresh: _load,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Halo, ${user?.name ?? 'Gudang'}',
+            style: theme.textTheme.headlineSmall?.copyWith(
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Cek barang pesanan yang sudah terkonfirmasi/final dan sesuaikan '
+            'qty fisik barang di gudang.',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: AppTheme.mutedText,
+            ),
+          ),
+          const SizedBox(height: 16),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final wide = constraints.maxWidth >= 720;
+              final cards = <Widget>[
+                _MenuCard(
+                  icon: Icons.fact_check_outlined,
+                  title: 'Checklist Pengambilan',
+                  subtitle: _isLoading
+                      ? 'Memuat...'
+                      : '$_pendingTotal pesanan menunggu dicek',
+                  onTap: () => context.go(AppRoutes.warehouseChecklists),
+                ),
+                _MenuCard(
+                  icon: Icons.inventory_2_outlined,
+                  title: 'Barang & Qty',
+                  subtitle: 'Lihat stok dan edit qty fisik saja',
+                  onTap: () => context.go(AppRoutes.warehouseProducts),
+                ),
+                _MenuCard(
+                  icon: Icons.notifications_outlined,
+                  title: 'Notifikasi',
+                  subtitle: 'Pesanan siap dicek dan kabar lainnya',
+                  onTap: () => context.go(AppRoutes.warehouseNotifications),
+                ),
+              ];
+              if (!wide) {
+                return Column(
+                  children: [
+                    for (var i = 0; i < cards.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 12),
+                      cards[i],
+                    ],
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var i = 0; i < cards.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 12),
+                    Expanded(child: cards[i]),
+                  ],
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 24),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Checklist menunggu',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: () => context.go(AppRoutes.warehouseChecklists),
+                child: const Text('Lihat semua'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (_isLoading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 32),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (_error != null)
+            Card(
+              color: theme.colorScheme.errorContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    Expanded(child: Text(_error!.message)),
+                    TextButton(
+                      onPressed: _load,
+                      child: const Text('Coba lagi'),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else if (_pending.isEmpty)
+            const AppEmptyState(
+              icon: Icons.task_alt_outlined,
+              title: 'Semua checklist beres',
+              message:
+                  'Tidak ada pesanan terkonfirmasi/final yang menunggu '
+                  'pengecekan gudang.',
+            )
+          else
+            for (final item in _pending) ...[
+              WarehouseChecklistCard(
+                summary: item,
+                onTap: () async {
+                  await context.push(
+                    AppRoutes.warehouseChecklistDetail(item.orderId),
+                  );
+                  if (mounted) await _load();
+                },
+              ),
+              const SizedBox(height: 12),
+            ],
+        ],
+      ),
+    );
+  }
+}
+
+class _MenuCard extends StatelessWidget {
+  const _MenuCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: const BoxDecoration(
+                  color: AppTheme.orangeSoftTint,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, color: AppTheme.deepOrange, size: 24),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                title,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: AppTheme.mutedText,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

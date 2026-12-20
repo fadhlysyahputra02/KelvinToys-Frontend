@@ -106,6 +106,20 @@ const List<_ShellDestination> _adminDestinations = <_ShellDestination>[
     matchesPrefixes: <String>[AppRoutes.adminSalesUsers],
   ),
   _ShellDestination(
+    label: 'Pengguna Gudang',
+    route: AppRoutes.adminWarehouseUsers,
+    icon: Icons.warehouse_outlined,
+    selectedIcon: Icons.warehouse,
+    matchesPrefixes: <String>[AppRoutes.adminWarehouseUsers],
+  ),
+  _ShellDestination(
+    label: 'Checklist Gudang',
+    route: AppRoutes.adminWarehouseChecklists,
+    icon: Icons.fact_check_outlined,
+    selectedIcon: Icons.fact_check,
+    matchesPrefixes: <String>[AppRoutes.adminWarehouseChecklists],
+  ),
+  _ShellDestination(
     label: 'Notifikasi',
     route: AppRoutes.adminNotifications,
     icon: Icons.notifications_outlined,
@@ -178,6 +192,38 @@ const List<_ShellDestination> _salesDestinations = <_ShellDestination>[
     icon: Icons.notifications_outlined,
     selectedIcon: Icons.notifications_rounded,
     matchesPrefixes: <String>[AppRoutes.salesNotifications],
+    isNotifications: true,
+  ),
+];
+
+const List<_ShellDestination> _warehouseDestinations = <_ShellDestination>[
+  _ShellDestination(
+    label: 'Beranda',
+    route: AppRoutes.warehouseHome,
+    icon: Icons.home_outlined,
+    selectedIcon: Icons.home,
+    matchesPrefixes: <String>[AppRoutes.warehouseHome],
+  ),
+  _ShellDestination(
+    label: 'Checklist',
+    route: AppRoutes.warehouseChecklists,
+    icon: Icons.fact_check_outlined,
+    selectedIcon: Icons.fact_check,
+    matchesPrefixes: <String>[AppRoutes.warehouseChecklists],
+  ),
+  _ShellDestination(
+    label: 'Barang & Qty',
+    route: AppRoutes.warehouseProducts,
+    icon: Icons.inventory_2_outlined,
+    selectedIcon: Icons.inventory_2,
+    matchesPrefixes: <String>[AppRoutes.warehouseProducts],
+  ),
+  _ShellDestination(
+    label: 'Notifikasi',
+    route: AppRoutes.warehouseNotifications,
+    icon: Icons.notifications_outlined,
+    selectedIcon: Icons.notifications_rounded,
+    matchesPrefixes: <String>[AppRoutes.warehouseNotifications],
     isNotifications: true,
   ),
 ];
@@ -384,8 +430,11 @@ class _AppShellState extends ConsumerState<AppShell> {
   Widget build(BuildContext context) {
     final authState = ref.watch(authControllerProvider);
     final user = authState is AuthAuthenticated ? authState.user : null;
-    final isAdmin = user?.role == UserRole.administrator;
-    final destinations = isAdmin ? _adminDestinations : _salesDestinations;
+    final destinations = switch (user?.role) {
+      UserRole.administrator => _adminDestinations,
+      UserRole.warehouse => _warehouseDestinations,
+      _ => _salesDestinations,
+    };
     final unreadCount = ref.watch(
       notificationsControllerProvider.select((state) => state.unreadCount),
     );
@@ -440,15 +489,11 @@ class _AppShellState extends ConsumerState<AppShell> {
                             isNotificationsSelected:
                                 widget.location ==
                                 AppRoutes.notificationsFor(
-                                  isAdmin
-                                      ? UserRole.administrator
-                                      : UserRole.sales,
+                                  user?.role ?? UserRole.sales,
                                 ),
                             onOpenNotifications: () => _navigateWithGuard(
                               AppRoutes.notificationsFor(
-                                isAdmin
-                                    ? UserRole.administrator
-                                    : UserRole.sales,
+                                user?.role ?? UserRole.sales,
                               ),
                             ),
                           ),
@@ -705,10 +750,17 @@ class _ShellTopBar extends ConsumerWidget {
               ],
               if (!isCompact && user != null) ...[
                 StatusBadge(
-                  label: isAdmin ? 'Admin' : 'Sales',
-                  icon: isAdmin
-                      ? Icons.admin_panel_settings_outlined
-                      : Icons.badge_outlined,
+                  label: switch (user!.role) {
+                    UserRole.administrator => 'Admin',
+                    UserRole.sales => 'Sales',
+                    UserRole.warehouse => 'Gudang',
+                  },
+                  icon: switch (user!.role) {
+                    UserRole.administrator =>
+                      Icons.admin_panel_settings_outlined,
+                    UserRole.sales => Icons.badge_outlined,
+                    UserRole.warehouse => Icons.warehouse_outlined,
+                  },
                   backgroundColor: isAdmin
                       ? AppTheme.orangeSoftTint
                       : colorScheme.surfaceContainerLow,

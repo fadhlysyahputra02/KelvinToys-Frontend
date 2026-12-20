@@ -77,6 +77,22 @@ class AdminHomePage extends ConsumerWidget {
       route: AppRoutes.adminSalesUsers,
     ),
     _HomeMenuItem(
+      icon: Icons.warehouse_outlined,
+      title: 'Pengguna Gudang',
+      subtitle:
+          'Kelola akun gudang: tambah akun, ubah nama, '
+          'aktifkan/nonaktifkan, dan reset password.',
+      route: AppRoutes.adminWarehouseUsers,
+    ),
+    _HomeMenuItem(
+      icon: Icons.fact_check_outlined,
+      title: 'Checklist Gudang',
+      subtitle:
+          'Pantau pesanan terkonfirmasi/final yang sudah dicek '
+          'pengambilan barangnya oleh gudang.',
+      route: AppRoutes.adminWarehouseChecklists,
+    ),
+    _HomeMenuItem(
       icon: Icons.settings_outlined,
       title: 'Pengaturan',
       subtitle: 'Ganti kata sandi akun administrator dan kelola keamanan akun.',

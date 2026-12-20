@@ -87,7 +87,9 @@ class AppBackHistory {
 
     final fullUri = uri.toString();
 
-    if (path == AppRoutes.adminHome || path == AppRoutes.salesHome) {
+    if (path == AppRoutes.adminHome ||
+        path == AppRoutes.salesHome ||
+        path == AppRoutes.warehouseHome) {
       _entries
         ..clear()
         ..add(path);
@@ -129,10 +131,20 @@ class AppBackHistory {
   static bool isFrontPage(String path) {
     return path == AppRoutes.adminHome ||
         path == AppRoutes.salesHome ||
+        path == AppRoutes.warehouseHome ||
         path == AppRoutes.login;
   }
 
   static String fallbackParentFor(String path, {UserRole? role}) {
+    if (role == UserRole.warehouse || path.startsWith('/gudang')) {
+      if (path.startsWith('/gudang/checklist/')) {
+        return AppRoutes.warehouseChecklists;
+      }
+      return AppRoutes.warehouseHome;
+    }
+    if (path.startsWith('/admin/checklist-gudang/')) {
+      return AppRoutes.adminWarehouseChecklists;
+    }
     final isSales = role == UserRole.sales || path.startsWith('/sales');
     final prefix = isSales ? '/sales' : '/admin';
 

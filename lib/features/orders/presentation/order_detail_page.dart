@@ -535,6 +535,15 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage>
                 icon: const Icon(Icons.cancel_outlined),
                 label: const Text('Batalkan Pesanan'),
               ),
+            if (isAdmin &&
+                (o.status == OrderStatus.confirmed ||
+                    o.status == OrderStatus.finalized))
+              FilledButton.tonalIcon(
+                onPressed: () =>
+                    context.push(AppRoutes.adminWarehouseChecklistDetail(o.id)),
+                icon: const Icon(Icons.fact_check_outlined),
+                label: const Text('Checklist Gudang'),
+              ),
             if (o.status == OrderStatus.finalized && o.saleId != null)
               FilledButton.tonalIcon(
                 onPressed: () =>
