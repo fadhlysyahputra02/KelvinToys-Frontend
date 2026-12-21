@@ -73,43 +73,193 @@ class UserAccountCard extends StatelessWidget {
                     : StatusBadge.inactive(colorScheme),
               ],
             ),
+            const SizedBox(height: 14),
+            const Divider(height: 1),
             const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: isBusy ? null : onEditName,
-                  icon: const Icon(Icons.edit_outlined, size: 18),
-                  label: const Text('Ubah Nama'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: isBusy ? null : onToggleStatus,
-                  icon: Icon(
-                    account.isActive
-                        ? Icons.person_off_outlined
-                        : Icons.person_outline,
-                    size: 18,
-                  ),
-                  label: Text(account.isActive ? 'Nonaktifkan' : 'Aktifkan'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: isBusy ? null : onResetPassword,
-                  icon: const Icon(Icons.lock_reset, size: 18),
-                  label: const Text('Reset Password'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: isBusy ? null : onDelete,
-                  icon: const Icon(Icons.delete_outline, size: 18),
-                  label: const Text('Hapus'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: colorScheme.error,
-                    side: BorderSide(color: colorScheme.error),
-                  ),
-                ),
-              ],
+            _UserAccountActions(
+              account: account,
+              isBusy: isBusy,
+              onEditName: onEditName,
+              onToggleStatus: onToggleStatus,
+              onResetPassword: onResetPassword,
+              onDelete: onDelete,
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Area aksi card akun: grid tombol sama lebar dan sama tinggi yang
+/// tepinya sejajar penuh dengan isi card. Card sempit (mobile) memakai
+/// grid 2x2, card lebar (web) satu baris 4 tombol. Jumlah kolom
+/// ditentukan dari lebar card aktual, bukan lebar layar.
+class _UserAccountActions extends StatelessWidget {
+  const _UserAccountActions({
+    required this.account,
+    required this.isBusy,
+    required this.onEditName,
+    required this.onToggleStatus,
+    required this.onResetPassword,
+    required this.onDelete,
+  });
+
+  final UserAccount account;
+  final bool isBusy;
+  final VoidCallback onEditName;
+  final VoidCallback onToggleStatus;
+  final VoidCallback onResetPassword;
+  final VoidCallback onDelete;
+
+  static const double _gap = 10;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    final actions = <_UserAccountAction>[
+      _UserAccountAction(
+        key: const ValueKey('user-account-action-edit'),
+        icon: Icons.edit_outlined,
+        label: 'Ubah Nama',
+        onPressed: isBusy ? null : onEditName,
+        backgroundColor: colorScheme.surfaceContainerLow,
+        foregroundColor: colorScheme.onSurface,
+        borderColor: colorScheme.outlineVariant,
+      ),
+      _UserAccountAction(
+        key: const ValueKey('user-account-action-toggle'),
+        icon: account.isActive
+            ? Icons.person_off_outlined
+            : Icons.person_outline,
+        label: account.isActive ? 'Nonaktifkan' : 'Aktifkan',
+        onPressed: isBusy ? null : onToggleStatus,
+        backgroundColor: account.isActive
+            ? colorScheme.primaryContainer.withValues(alpha: 0.55)
+            : colorScheme.tertiaryContainer.withValues(alpha: 0.65),
+        foregroundColor: account.isActive
+            ? colorScheme.onPrimaryContainer
+            : colorScheme.onTertiaryContainer,
+        borderColor: account.isActive
+            ? colorScheme.primary.withValues(alpha: 0.35)
+            : colorScheme.tertiary.withValues(alpha: 0.35),
+      ),
+      _UserAccountAction(
+        key: const ValueKey('user-account-action-reset'),
+        icon: Icons.lock_reset,
+        label: 'Reset Password',
+        onPressed: isBusy ? null : onResetPassword,
+        backgroundColor: colorScheme.surfaceContainerLow,
+        foregroundColor: colorScheme.onSurface,
+        borderColor: colorScheme.outlineVariant,
+      ),
+      _UserAccountAction(
+        key: const ValueKey('user-account-action-delete'),
+        icon: Icons.delete_outline,
+        label: 'Hapus',
+        onPressed: isBusy ? null : onDelete,
+        backgroundColor: colorScheme.errorContainer.withValues(alpha: 0.55),
+        foregroundColor: colorScheme.error,
+        borderColor: colorScheme.error.withValues(alpha: 0.35),
+      ),
+    ];
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Satu baris 4 hanya bila tiap tombol masih cukup lebar untuk
+        // label terpanjang ("Reset Password") tanpa terjepit.
+        final columns = constraints.maxWidth >= 640 ? 4 : 2;
+        final rows = <Widget>[];
+        for (var start = 0; start < actions.length; start += columns) {
+          final rowActions = actions.skip(start).take(columns).toList();
+          if (rows.isNotEmpty) rows.add(const SizedBox(height: _gap));
+          rows.add(
+            Row(
+              children: [
+                for (var i = 0; i < rowActions.length; i++) ...[
+                  if (i > 0) const SizedBox(width: _gap),
+                  Expanded(child: _UserAccountActionButton(rowActions[i])),
+                ],
+              ],
+            ),
+          );
+        }
+        return Column(children: rows);
+      },
+    );
+  }
+}
+
+class _UserAccountAction {
+  const _UserAccountAction({
+    required this.key,
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+    required this.backgroundColor,
+    required this.foregroundColor,
+    required this.borderColor,
+  });
+
+  final ValueKey<String> key;
+  final IconData icon;
+  final String label;
+  final VoidCallback? onPressed;
+  final Color backgroundColor;
+  final Color foregroundColor;
+  final Color borderColor;
+}
+
+class _UserAccountActionButton extends StatelessWidget {
+  const _UserAccountActionButton(this.action);
+
+  final _UserAccountAction action;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return OutlinedButton.icon(
+      key: action.key,
+      onPressed: action.onPressed,
+      icon: Icon(action.icon, size: 17),
+      // Label selalu satu baris utuh; pada card sangat sempit label
+      // mengecil halus alih-alih terpotong.
+      label: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(action.label, maxLines: 1, softWrap: false),
+      ),
+      style: ButtonStyle(
+        minimumSize: const WidgetStatePropertyAll(Size(0, 48)),
+        padding: const WidgetStatePropertyAll(
+          EdgeInsets.symmetric(horizontal: 10),
+        ),
+        textStyle: const WidgetStatePropertyAll(
+          TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        ),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        ),
+        backgroundColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.disabled)
+              ? colorScheme.surfaceContainerHighest.withValues(alpha: 0.5)
+              : action.backgroundColor,
+        ),
+        foregroundColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.disabled)
+              ? colorScheme.onSurface.withValues(alpha: 0.38)
+              : action.foregroundColor,
+        ),
+        side: WidgetStateProperty.resolveWith(
+          (states) => BorderSide(
+            color: states.contains(WidgetState.disabled)
+                ? colorScheme.outlineVariant.withValues(alpha: 0.6)
+                : action.borderColor,
+          ),
+        ),
+        overlayColor: WidgetStatePropertyAll(
+          action.foregroundColor.withValues(alpha: 0.08),
         ),
       ),
     );
