@@ -1,0 +1,8 @@
+{
+  "API_BASE_URL": "https://api.kelvintoys.web.id/api/v1",
+  "REVERB_APP_KEY": "546b0236e4608d6653f44759972630e9",
+  "REVERB_HOST": "ws.kelvintoys.web.id",
+  "REVERB_PORT": "443",
+  "REVERB_SCHEME": "wss",
+  "APP_ENV_NAMESPACE": "production"
+}

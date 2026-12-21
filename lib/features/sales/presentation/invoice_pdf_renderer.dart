@@ -104,33 +104,33 @@ class InvoiceLayoutConfig {
   double get pageWidthPt => widthMm * PdfPageFormat.mm;
 
   double get margin => switch (preset) {
-    ReceiptPaperPreset.mm58 => 7.0,
-    ReceiptPaperPreset.mm80 => 10.0,
-    ReceiptPaperPreset.custom => 12.0,
-  };
-
-  double get titleFontSize => switch (preset) {
-    ReceiptPaperPreset.mm58 => 10.0,
-    ReceiptPaperPreset.mm80 => 11.5,
-    ReceiptPaperPreset.custom => 12.5,
-  };
-
-  double get bodyFontSize => switch (preset) {
-    ReceiptPaperPreset.mm58 => 7.0,
-    ReceiptPaperPreset.mm80 => 8.0,
-    ReceiptPaperPreset.custom => 8.5,
-  };
-
-  double get tableFontSize => switch (preset) {
-    ReceiptPaperPreset.mm58 => 6.8,
-    ReceiptPaperPreset.mm80 => 7.5,
+    ReceiptPaperPreset.mm58 => 3.5,
+    ReceiptPaperPreset.mm80 => 5.5,
     ReceiptPaperPreset.custom => 8.0,
   };
 
+  double get titleFontSize => switch (preset) {
+    ReceiptPaperPreset.mm58 => 10.5,
+    ReceiptPaperPreset.mm80 => 13.0,
+    ReceiptPaperPreset.custom => 13.5,
+  };
+
+  double get bodyFontSize => switch (preset) {
+    ReceiptPaperPreset.mm58 => 7.3,
+    ReceiptPaperPreset.mm80 => 9.2,
+    ReceiptPaperPreset.custom => 9.5,
+  };
+
+  double get tableFontSize => switch (preset) {
+    ReceiptPaperPreset.mm58 => 7.0,
+    ReceiptPaperPreset.mm80 => 8.6,
+    ReceiptPaperPreset.custom => 9.0,
+  };
+
   double get smallFontSize => switch (preset) {
-    ReceiptPaperPreset.mm58 => 6.2,
-    ReceiptPaperPreset.mm80 => 7.0,
-    ReceiptPaperPreset.custom => 7.5,
+    ReceiptPaperPreset.mm58 => 6.6,
+    ReceiptPaperPreset.mm80 => 8.0,
+    ReceiptPaperPreset.custom => 8.4,
   };
 
   double get usableWidth => pageWidthPt - (margin * 2);
@@ -493,43 +493,63 @@ class InvoicePdfRenderer {
   pw.Widget _buildItemBlock(InvoiceItem item, int itemNumber) {
     final unitLabel = item.unit == StockInputUnit.box ? 'dus' : 'pcs';
     final hasDiscount = !DecimalPrice.isZero(item.discountAmount);
+    final numberColumnWidth = itemNumber >= 100
+        ? config.bodyFontSize * 2.5
+        : config.bodyFontSize * 1.9;
     return pw.Container(
-      padding: const pw.EdgeInsets.symmetric(vertical: 3),
+      padding: const pw.EdgeInsets.symmetric(vertical: 3.5),
       decoration: const pw.BoxDecoration(
         border: pw.Border(
-          bottom: pw.BorderSide(color: PdfColors.grey300, width: 0.4),
+          bottom: pw.BorderSide(color: PdfColors.grey600, width: 0.55),
         ),
       ),
-      child: pw.Column(
-        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+      child: pw.Row(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
-          pw.Text(
-            '$itemNumber. ${item.name}',
-            style: pw.TextStyle(
-              fontSize: config.bodyFontSize,
-              fontWeight: pw.FontWeight.bold,
+          pw.SizedBox(
+            width: numberColumnWidth,
+            child: pw.Text(
+              '$itemNumber.',
+              style: pw.TextStyle(
+                fontSize: config.bodyFontSize,
+                fontWeight: pw.FontWeight.bold,
+              ),
             ),
           ),
-          pw.SizedBox(height: 2),
-          pw.Row(
-            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-            children: [
-              pw.Expanded(
-                child: pw.Text(
-                  '${item.quantity} $unitLabel @ ${DecimalPrice.formatIdr(item.unitPrice)}'
-                  '${hasDiscount ? ' - Pot. ${DecimalPrice.formatIdr(item.discountAmount)}' : ''}',
-                  style: pw.TextStyle(fontSize: config.bodyFontSize),
+          pw.Expanded(
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+              children: [
+                pw.Text(
+                  item.name,
+                  style: pw.TextStyle(
+                    fontSize: config.bodyFontSize,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
                 ),
-              ),
-              pw.SizedBox(width: 4),
-              pw.Text(
-                DecimalPrice.formatIdr(item.netLineAmount),
-                style: pw.TextStyle(
-                  fontSize: config.bodyFontSize,
-                  fontWeight: pw.FontWeight.bold,
+                pw.SizedBox(height: 2),
+                pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  children: [
+                    pw.Expanded(
+                      child: pw.Text(
+                        '${item.quantity} $unitLabel @ ${DecimalPrice.formatIdr(item.unitPrice)}'
+                        '${hasDiscount ? ' - Pot. ${DecimalPrice.formatIdr(item.discountAmount)}' : ''}',
+                        style: pw.TextStyle(fontSize: config.bodyFontSize),
+                      ),
+                    ),
+                    pw.SizedBox(width: 4),
+                    pw.Text(
+                      DecimalPrice.formatIdr(item.netLineAmount),
+                      style: pw.TextStyle(
+                        fontSize: config.bodyFontSize,
+                        fontWeight: pw.FontWeight.bold,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ),

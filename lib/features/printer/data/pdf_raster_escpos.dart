@@ -22,10 +22,10 @@ const int rasterDots58mm = 384;
 /// for the printer's Bluetooth receive buffer.
 const int rasterMaxRowsPerChunk = 256;
 
-/// Grayscale cut-off for a black dot. Deliberately above mid-gray so
-/// thin rules, small text, and the light-gray footer stay solid
-/// instead of breaking into dots.
-const int rasterThreshold = 170;
+/// Grayscale cut-off for a black dot. Tuned just above mid-gray so
+/// anti-aliased glyph strokes and thin rules stay dark and solid
+/// without bloating closed counters like e, a, or 8.
+const int rasterThreshold = 155;
 
 class RasterPrintException implements Exception {
   const RasterPrintException(this.code, this.message);
@@ -96,11 +96,12 @@ int rasterDotsForPaperWidthMm(double widthMm) {
   return proportional.clamp(192, rasterDots80mm);
 }
 
-/// Render DPI for a page [widthMm] wide that must end up [dots] wide
-/// on paper. Rendering about 1.5x wider than the head and averaging
-/// down keeps edges smooth before thresholding, without upscaling.
+/// Native 1:1 render DPI for a page [widthMm] wide that maps directly
+/// to [dots] thermal dots across the printhead. Rendering at the
+/// exact target pixel width lets the PDF rasterizer snap glyph stems
+/// to integer dot rows/columns without fractional box-filter blur.
 double rasterRenderDpi({required double widthMm, required int dots}) {
-  return dots * 25.4 / widthMm * 1.5;
+  return dots * 25.4 / widthMm;
 }
 
 /// Builds the full ESC/POS byte stream for [pdfBytes]: initialize,
@@ -221,12 +222,38 @@ Uint8List packRasterPage(
   return out.toBytes();
 }
 
-/// RGBA -> grayscale (alpha composited over white), area-averaged
-/// down to [targetWidth] columns; height scales proportionally.
+/// RGBA -> grayscale (alpha composited over white), either copied 1:1
+/// when already at [targetWidth] (zero resampling blur) or area-averaged
+/// down when the source is wider/narrower by more than rounding slack.
 Uint8List _downscaleToGray(PdfRasterPage page, int targetWidth) {
   final srcW = page.width;
   final srcH = page.height;
   final pixels = page.pixels;
+  // Exact or +/- 2 px rounding match from PDFium/PdfRenderer/pdf.js:
+  // preserve crisp 1:1 hinted pixels (center crop or white pad) instead
+  // of smearing the whole page through fractional resampling.
+  if ((srcW - targetWidth).abs() <= 2) {
+    final gray = Uint8List(targetWidth * srcH)
+      ..fillRange(0, targetWidth * srcH, 255);
+    final copyW = math.min(srcW, targetWidth);
+    final srcXOffset = srcW > targetWidth ? (srcW - targetWidth) ~/ 2 : 0;
+    final dstXOffset = targetWidth > srcW ? (targetWidth - srcW) ~/ 2 : 0;
+    for (var y = 0; y < srcH; y++) {
+      var srcOffset = (y * srcW + srcXOffset) * 4;
+      var dstOffset = y * targetWidth + dstXOffset;
+      for (var x = 0; x < copyW; x++, srcOffset += 4, dstOffset++) {
+        final alpha = pixels[srcOffset + 3];
+        final luminance =
+            (pixels[srcOffset] * 299 +
+                pixels[srcOffset + 1] * 587 +
+                pixels[srcOffset + 2] * 114) ~/
+            1000;
+        gray[dstOffset] = (luminance * alpha + 255 * (255 - alpha)) ~/ 255;
+      }
+    }
+    return gray;
+  }
+
   final targetHeight = math.max(1, (srcH * targetWidth / srcW).round());
   final gray = Uint8List(targetWidth * targetHeight);
   final xScale = srcW / targetWidth;
