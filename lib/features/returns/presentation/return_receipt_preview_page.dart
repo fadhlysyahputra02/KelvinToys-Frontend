@@ -9,10 +9,10 @@ import '../../../core/network/api_failure.dart';
 import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
-import '../../../core/utils/decimal_price.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../printer/presentation/printer_controller.dart';
 import '../../printer/presentation/printer_status_card.dart';
+import '../../printer/presentation/thermal_paper_preview.dart';
 import '../../sales/presentation/invoice_escpos_renderer.dart';
 import '../../sales/presentation/invoice_pdf_renderer.dart';
 import '../../sales/presentation/invoice_preview_page.dart';
@@ -550,96 +550,55 @@ class _ReturnReceiptPreviewPageState
           ),
         ),
         Expanded(
-          child: !kIsWeb
-              ? _buildAndroidDocumentSummary(theme, receipt)
-              : widget.useNativePdfPreview
-              ? PdfPreview(
-                  build: (format) async => bytes,
-                  canChangeOrientation: false,
-                  canChangePageFormat: false,
-                  canDebug: false,
-                  allowPrinting: false,
-                  allowSharing: false,
-                  pdfFileName: receipt.safePdfFilename,
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: _slices.length,
-                  itemBuilder: (context, idx) {
-                    final slice = _slices[idx];
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Text(
-                          'Halaman ${slice.pageNumber} dari ${slice.totalPages} '
-                          '(${slice.items.length} item)',
-                        ),
-                      ),
-                    );
-                  },
-                ),
-        ),
-      ],
-    );
-  }
-
-  /// Android document preview: a plain summary of what will be printed
-  /// directly to the Bluetooth printer. Android has no PDF print flow,
-  /// so the preview is deliberately not a PDF page.
-  Widget _buildAndroidDocumentSummary(
-    ThemeData theme,
-    ReturnReceiptData receipt,
-  ) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Card(
-          child: Padding(
+          child: ListView(
             padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
+            children: [
+              // Thermal paper preview from the exact ESC/POS lines sent
+              // to the printer, following the selected paper width. On
+              // web the PDF preview stays below as the fallback document.
+              ThermalPaperPreview(
+                label: receipt.documentTitle,
+                lines: returnReceiptEscPosLines(receipt, _escPosColumns),
+                columns: _escPosColumns,
+                centeredTitles: <String>{receipt.documentTitle.toUpperCase()},
+                boldPrefixes: const <String>['Total Nilai Retur'],
+              ),
+              if (kIsWeb) ...[
+                const SizedBox(height: 16),
                 Text(
-                  'Pratinjau isi cetakan printer ($_escPosColumns kolom)',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  '${receipt.store.name} • ${receipt.documentTitle}',
+                  'Pratinjau PDF (Cadangan)',
                   style: theme.textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.w800,
                   ),
                 ),
-                Text('No. Retur: ${receipt.returnNumber}'),
-                Text('Ref. Jual: ${receipt.saleNumber}'),
-                Text('Pelanggan: ${receipt.customerName}'),
-                Text('Alasan: ${receipt.reason}'),
                 const SizedBox(height: 8),
-                for (final item in receipt.items)
-                  Text(
-                    '${item.lineNumber}. ${item.productName} — '
-                    '${item.returnPieces} pcs • '
-                    '${DecimalPrice.formatIdr(item.netRefundAmount)}',
-                  ),
-                const SizedBox(height: 8),
-                Text(
-                  'Total Nilai Retur: '
-                  '${DecimalPrice.formatIdr(receipt.refundDue)}',
-                  style: const TextStyle(fontWeight: FontWeight.w800),
-                ),
-                Text(
-                  'Status Pemeriksaan: '
-                  '${receipt.inspectionStatus.displayLabel}',
-                ),
-                Text(
-                  'Status Pengembalian Uang: '
-                  '${receipt.refundStatus.displayLabel}',
-                ),
+                if (widget.useNativePdfPreview)
+                  SizedBox(
+                    height: 620,
+                    child: PdfPreview(
+                      build: (format) async => bytes,
+                      canChangeOrientation: false,
+                      canChangePageFormat: false,
+                      canDebug: false,
+                      allowPrinting: false,
+                      allowSharing: false,
+                      pdfFileName: receipt.safePdfFilename,
+                    ),
+                  )
+                else
+                  for (final slice in _slices)
+                    Card(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Text(
+                          'Halaman ${slice.pageNumber} dari '
+                          '${slice.totalPages} (${slice.items.length} item)',
+                        ),
+                      ),
+                    ),
               ],
-            ),
+            ],
           ),
         ),
       ],

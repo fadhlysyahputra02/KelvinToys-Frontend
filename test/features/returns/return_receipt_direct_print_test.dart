@@ -10,6 +10,7 @@ import 'package:kelvin_toys/features/auth/presentation/auth_controller.dart';
 import 'package:kelvin_toys/features/printer/data/printer_repository.dart';
 import 'package:kelvin_toys/features/printer/data/printer_settings_store.dart';
 import 'package:kelvin_toys/features/printer/domain/printer_device.dart';
+import 'package:kelvin_toys/features/printer/presentation/thermal_paper_preview.dart';
 import 'package:kelvin_toys/features/returns/data/returns_repository.dart';
 import 'package:kelvin_toys/features/returns/domain/sales_return.dart';
 import 'package:kelvin_toys/features/returns/presentation/return_receipt_escpos_renderer.dart';
@@ -139,6 +140,15 @@ void main() {
 
       expect(find.text('Printer terhubung: RPP02N'), findsOneWidget);
       expect(find.textContaining('PDF'), findsNothing);
+      // Thermal paper preview with the exact printed lines.
+      expect(find.byType(ThermalPaperPreview), findsOneWidget);
+      expect(find.text('BUKTI RETUR'), findsOneWidget);
+      expect(
+        find.textContaining('No. Retur: RTN-20261220-0009'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Total Nilai Retur'), findsOneWidget);
+      expect(find.textContaining('Pratinjau isi cetakan'), findsNothing);
 
       await tester.runAsync(() async {
         await tester.tap(find.text('Cetak'));

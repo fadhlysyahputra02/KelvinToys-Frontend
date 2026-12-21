@@ -7,15 +7,14 @@ import 'package:printing/printing.dart';
 import '../../../app/routes.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/utils/decimal_price.dart';
 import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
 import '../../auth/domain/user_account.dart';
 import '../../auth/presentation/auth_controller.dart';
-import '../../inventory/domain/stock_receipt.dart';
 import '../../printer/presentation/printer_controller.dart';
 import '../../printer/presentation/printer_status_card.dart';
+import '../../printer/presentation/thermal_paper_preview.dart';
 import '../data/sales_repository.dart';
 import '../domain/invoice.dart';
 import '../domain/warehouse_checklist.dart';
@@ -923,43 +922,56 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
                   ],
                 ),
                 const SizedBox(height: 12),
-                if (!kIsWeb)
-                  _buildAndroidDocumentSummary(theme, inv, chk)
-                else if (activePayload == null)
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: AppTheme.subtleSurface,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppTheme.subtleBorder),
-                    ),
-                    child: const Text(
-                      'Preview dokumen ini belum tersedia karena batas tinggi halaman checklist. '
-                      'Anda tetap dapat beralih ke "Struk Pelanggan" atau menyetujui pemisahan halaman checklist di atas.',
-                    ),
-                  )
-                else if (widget.useNativePdfPreview)
-                  SizedBox(
-                    height: 620,
-                    child: PdfPreview(
-                      key: ValueKey<String>(
-                        '${_previewMode.name}:${_layoutConfig.preset.name}:'
-                        '${_layoutConfig.customWidthMm}:$_allowChecklistSplit:'
-                        '${activePayload.bytes.length}',
-                      ),
-                      build: (_) async => activePayload.bytes,
-                      useActions: false,
-                      canChangePageFormat: false,
-                      canChangeOrientation: false,
-                      canDebug: false,
-                    ),
-                  )
-                else
+                // Thermal paper preview on every platform: rendered from
+                // the exact ESC/POS lines sent to the printer, following
+                // the selected document mode and paper width. On web the
+                // PDF preview stays below as the fallback document.
+                _buildThermalPreview(inv, chk),
+                if (kIsWeb) ...[
+                  const SizedBox(height: 16),
                   Text(
-                    'PDF ${_previewMode.shortLabel} siap '
-                    '(${activePayload.bytes.length} bytes, '
-                    '${activePayload.output.pageFormats.length} halaman).',
+                    'Pratinjau PDF (Cadangan)',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
+                  const SizedBox(height: 8),
+                  if (activePayload == null)
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: AppTheme.subtleSurface,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppTheme.subtleBorder),
+                      ),
+                      child: const Text(
+                        'Preview dokumen ini belum tersedia karena batas tinggi halaman checklist. '
+                        'Anda tetap dapat beralih ke "Struk Pelanggan" atau menyetujui pemisahan halaman checklist di atas.',
+                      ),
+                    )
+                  else if (widget.useNativePdfPreview)
+                    SizedBox(
+                      height: 620,
+                      child: PdfPreview(
+                        key: ValueKey<String>(
+                          '${_previewMode.name}:${_layoutConfig.preset.name}:'
+                          '${_layoutConfig.customWidthMm}:$_allowChecklistSplit:'
+                          '${activePayload.bytes.length}',
+                        ),
+                        build: (_) async => activePayload.bytes,
+                        useActions: false,
+                        canChangePageFormat: false,
+                        canChangeOrientation: false,
+                        canDebug: false,
+                      ),
+                    )
+                  else
+                    Text(
+                      'PDF ${_previewMode.shortLabel} siap '
+                      '(${activePayload.bytes.length} bytes, '
+                      '${activePayload.output.pageFormats.length} halaman).',
+                    ),
+                ],
               ],
             ),
           ),
@@ -968,69 +980,42 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
     );
   }
 
-  /// Android document preview: a plain summary of what will be printed
-  /// directly to the Bluetooth printer. Android has no PDF print flow,
-  /// so the preview is deliberately not a PDF page.
-  Widget _buildAndroidDocumentSummary(
-    ThemeData theme,
-    InvoiceData inv,
-    WarehouseChecklistData chk,
-  ) {
+  /// Thermal paper preview built from the same ESC/POS lines that are
+  /// sent to the printer, so the preview cannot drift from the printout.
+  /// Combined mode shows the receipt page(s) and the warehouse checklist
+  /// as separate labeled papers, mirroring the feed + cut between them.
+  Widget _buildThermalPreview(InvoiceData inv, WarehouseChecklistData chk) {
     final showInvoice = _previewMode != SalesPrintDocumentMode.checklistOnly;
     final showChecklist = _previewMode != SalesPrintDocumentMode.invoiceOnly;
-    Widget sectionTitle(String text) => Padding(
-      padding: const EdgeInsets.only(top: 8, bottom: 4),
-      child: Text(
-        text,
-        style: theme.textTheme.titleSmall?.copyWith(
-          fontWeight: FontWeight.w800,
-        ),
-      ),
-    );
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppTheme.subtleSurface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.subtleBorder),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'Pratinjau isi cetakan printer ($_escPosColumns kolom)',
-            style: theme.textTheme.bodySmall?.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
+    final invoicePages = showInvoice
+        ? invoiceEscPosPages(inv, _escPosColumns)
+        : const <List<String>>[];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < invoicePages.length; i++) ...[
+          if (i > 0) const SizedBox(height: 16),
+          ThermalPaperPreview(
+            label: invoicePages.length > 1
+                ? 'Struk Pelanggan — Halaman ${i + 1} dari '
+                      '${invoicePages.length}'
+                : 'Struk Pelanggan',
+            lines: invoicePages[i],
+            columns: _escPosColumns,
+            centeredTitles: const <String>{'STRUK PELANGGAN'},
+            boldPrefixes: const <String>['TOTAL'],
           ),
-          if (showInvoice) ...[
-            sectionTitle('Struk Pelanggan'),
-            Text('${inv.store.name} • Pelanggan: ${inv.customerName}'),
-            for (final item in inv.items)
-              Text(
-                '${item.lineNumber}. ${item.name} — ${item.quantity} '
-                '${item.unit == StockInputUnit.box ? 'dus (${item.totalPieces} pcs)' : 'pcs'}'
-                ' • ${DecimalPrice.formatIdr(item.netLineAmount)}',
-              ),
-            Text(
-              'TOTAL: ${DecimalPrice.formatIdr(inv.totals.netTotal)}',
-              style: const TextStyle(fontWeight: FontWeight.w800),
-            ),
-          ],
-          if (showChecklist) ...[
-            sectionTitle('Checklist Gudang'),
-            for (final item in chk.items)
-              Text(
-                '[ ] ${item.lineNumber}. ${item.name} — ${item.quantity} '
-                '${item.unit == StockInputUnit.box ? 'dus (${item.totalPieces} pcs)' : 'pcs'}',
-              ),
-            Text(
-              'Total barang: ${chk.totalPieces} pcs '
-              '(${chk.itemLineCount} baris)',
-            ),
-          ],
         ],
-      ),
+        if (showChecklist) ...[
+          if (invoicePages.isNotEmpty) const SizedBox(height: 16),
+          ThermalPaperPreview(
+            label: 'Checklist Gudang',
+            lines: checklistEscPosLines(chk, _escPosColumns),
+            columns: _escPosColumns,
+            centeredTitles: const <String>{'CHECKLIST BARANG'},
+          ),
+        ],
+      ],
     );
   }
 }
