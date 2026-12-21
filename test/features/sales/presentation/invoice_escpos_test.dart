@@ -11,6 +11,7 @@ import 'package:kelvin_toys/features/printer/data/printer_repository.dart';
 import 'package:kelvin_toys/features/printer/data/printer_settings_store.dart';
 import 'package:kelvin_toys/features/printer/domain/printer_device.dart';
 import 'package:kelvin_toys/features/printer/presentation/printer_controller.dart';
+import 'package:kelvin_toys/features/printer/presentation/thermal_paper_preview.dart';
 import 'package:kelvin_toys/features/sales/data/sales_repository.dart';
 import 'package:kelvin_toys/features/sales/presentation/invoice_preview_page.dart';
 
@@ -380,6 +381,75 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
+
+    testWidgets('thermal paper preview shows receipt + checklist, follows mode '
+        'and paper width, no PDF text on Android', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(420, 2400));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final printerRepo = FakePrinterRepository()..connected = true;
+      final container = ProviderContainer(
+        overrides: [
+          appConfigProvider.overrideWithValue(
+            AppConfig.fromRaw('http://localhost:8000/api/v1'),
+          ),
+          authRepositoryProvider.overrideWithValue(_FakeAuthRepo()),
+          salesRepositoryProvider.overrideWithValue(_FakeSalesRepo()),
+          invoicePrintDelegateProvider.overrideWithValue(_FakePdfDelegate()),
+          printerRepositoryProvider.overrideWithValue(printerRepo),
+          printerSettingsStoreProvider.overrideWithValue(
+            FakePrinterSettingsStore(
+              saved: const PrinterDevice(
+                name: 'RPP02N',
+                macAddress: 'AA:BB:CC:DD:EE:FF',
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(authControllerProvider.notifier).restoreSession();
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            home: InvoicePreviewPage(saleId: 12, useNativePdfPreview: false),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Combined mode: two separate labeled papers with the exact
+      // printed lines, not a text summary.
+      expect(find.byType(ThermalPaperPreview), findsNWidgets(2));
+      expect(find.text('STRUK PELANGGAN'), findsOneWidget);
+      expect(find.text('CHECKLIST BARANG'), findsOneWidget);
+      expect(find.textContaining('Pelanggan: Li yin PIK'), findsWidgets);
+      expect(find.textContaining('TOTAL'), findsWidgets);
+      expect(find.textContaining('Terima kasih'), findsOneWidget);
+      expect(find.textContaining('[ ] 1.'), findsOneWidget);
+      expect(find.textContaining('Diambil oleh:'), findsOneWidget);
+      expect(find.text('48 kolom'), findsNWidgets(2));
+      expect(find.textContaining('PDF'), findsNothing);
+      expect(find.textContaining('Pratinjau isi cetakan'), findsNothing);
+
+      // Invoice-only mode drops the checklist paper.
+      await tester.ensureVisible(find.text('Struk Pelanggan').first);
+      await tester.tap(find.text('Struk Pelanggan').first);
+      await tester.pumpAndSettle();
+      expect(find.byType(ThermalPaperPreview), findsOneWidget);
+      expect(find.text('CHECKLIST BARANG'), findsNothing);
+
+      // 58 mm paper re-renders the preview at 32 columns.
+      await tester.ensureVisible(find.text('58 mm'));
+      await tester.tap(find.text('58 mm'));
+      await tester.pumpAndSettle();
+      expect(find.text('32 kolom'), findsOneWidget);
+      expect(find.text('-' * 32), findsWidgets);
+      expect(find.text('-' * 48), findsNothing);
+
+      await container.read(authControllerProvider.notifier).logout();
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
 
     test('combined bytes contain both documents and cut commands', () async {
       final invoice = _invoice(2);
