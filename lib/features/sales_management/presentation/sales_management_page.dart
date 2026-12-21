@@ -9,7 +9,7 @@ import '../../../core/widgets/app_filter_widgets.dart';
 import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
-import '../../../core/widgets/status_badge.dart';
+import '../../../core/widgets/user_account_card.dart';
 import '../../auth/domain/user_account.dart';
 import 'sales_management_controller.dart';
 
@@ -223,8 +223,6 @@ class _SalesManagementPageState extends ConsumerState<SalesManagementPage> {
   Widget build(BuildContext context) {
     final state = ref.watch(salesManagementControllerProvider);
     final controller = ref.read(salesManagementControllerProvider.notifier);
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
     final isCompactViewport =
         ResponsiveBreakpoints.of(context) == ScreenSizeClass.compact;
 
@@ -287,50 +285,14 @@ class _SalesManagementPageState extends ConsumerState<SalesManagementPage> {
               ),
               const SizedBox(height: 16),
               if (state.isLoading)
-                const Card(
-                  child: Padding(
-                    padding: EdgeInsets.all(32),
-                    child: Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          CircularProgressIndicator(),
-                          SizedBox(height: 12),
-                          Text('Memuat daftar akun sales...'),
-                        ],
-                      ),
-                    ),
-                  ),
+                const UserAccountListLoading(
+                  message: 'Memuat daftar akun sales...',
                 )
               else if (state.error != null)
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      children: [
-                        Icon(
-                          Icons.error_outline_rounded,
-                          size: 40,
-                          color: colorScheme.error,
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          state.error!.title,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.bold,
-                            color: colorScheme.error,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(state.error!.message, textAlign: TextAlign.center),
-                        const SizedBox(height: 16),
-                        FilledButton(
-                          onPressed: () => controller.loadSales(),
-                          child: const Text('Coba Lagi'),
-                        ),
-                      ],
-                    ),
-                  ),
+                UserAccountListError(
+                  title: state.error!.title,
+                  message: state.error!.message,
+                  onRetry: () => controller.loadSales(),
                 )
               else if (state.items.isEmpty)
                 const AppEmptyState(
@@ -342,7 +304,7 @@ class _SalesManagementPageState extends ConsumerState<SalesManagementPage> {
                 ...state.items.map(
                   (account) => Padding(
                     padding: const EdgeInsets.only(bottom: 10),
-                    child: _SalesAccountCard(
+                    child: UserAccountCard(
                       account: account,
                       isBusy: state.isSubmitting,
                       onEditName: () => _openEditNameDialog(account),
@@ -353,8 +315,12 @@ class _SalesManagementPageState extends ConsumerState<SalesManagementPage> {
                   ),
                 ),
                 if (state.pagination != null)
-                  _PaginationBar(
-                    pagination: state.pagination!,
+                  UserAccountPaginationBar(
+                    currentPage: state.pagination!.currentPage,
+                    lastPage: state.pagination!.lastPage,
+                    total: state.pagination!.total,
+                    hasPreviousPage: state.pagination!.hasPreviousPage,
+                    hasNextPage: state.pagination!.hasNextPage,
                     isLoading: state.isLoading,
                     onPrevious: () {
                       final target = state.pagination!.currentPage - 1;
@@ -371,168 +337,6 @@ class _SalesManagementPageState extends ConsumerState<SalesManagementPage> {
               const SizedBox(height: 72),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SalesAccountCard extends StatelessWidget {
-  const _SalesAccountCard({
-    required this.account,
-    required this.isBusy,
-    required this.onEditName,
-    required this.onToggleStatus,
-    required this.onResetPassword,
-    required this.onDelete,
-  });
-
-  final UserAccount account;
-  final bool isBusy;
-  final VoidCallback onEditName;
-  final VoidCallback onToggleStatus;
-  final VoidCallback onResetPassword;
-  final VoidCallback onDelete;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                CircleAvatar(
-                  backgroundColor: account.isActive
-                      ? colorScheme.surfaceContainerLow
-                      : colorScheme.surfaceContainerHighest,
-                  child: Icon(
-                    Icons.person_outline,
-                    color: account.isActive
-                        ? colorScheme.primary
-                        : colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        account.name,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      Text(
-                        'Username: ${account.username}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                account.isActive
-                    ? StatusBadge.active(colorScheme)
-                    : StatusBadge.inactive(colorScheme),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: isBusy ? null : onEditName,
-                  icon: const Icon(Icons.edit_outlined, size: 18),
-                  label: const Text('Ubah Nama'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: isBusy ? null : onToggleStatus,
-                  icon: Icon(
-                    account.isActive
-                        ? Icons.person_off_outlined
-                        : Icons.person_outline,
-                    size: 18,
-                  ),
-                  label: Text(account.isActive ? 'Nonaktifkan' : 'Aktifkan'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: isBusy ? null : onResetPassword,
-                  icon: const Icon(Icons.lock_reset, size: 18),
-                  label: const Text('Reset Password'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: isBusy ? null : onDelete,
-                  icon: const Icon(Icons.delete_outline, size: 18),
-                  label: const Text('Hapus'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: colorScheme.error,
-                    side: BorderSide(color: colorScheme.error),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _PaginationBar extends StatelessWidget {
-  const _PaginationBar({
-    required this.pagination,
-    required this.isLoading,
-    required this.onPrevious,
-    required this.onNext,
-  });
-
-  final dynamic pagination;
-  final bool isLoading;
-  final VoidCallback onPrevious;
-  final VoidCallback onNext;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        child: Wrap(
-          spacing: 12,
-          runSpacing: 8,
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(
-              'Halaman ${pagination.currentPage} dari ${pagination.lastPage} '
-              '(${pagination.total} akun)',
-            ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                OutlinedButton(
-                  onPressed: !isLoading && pagination.hasPreviousPage
-                      ? onPrevious
-                      : null,
-                  child: const Text('Sebelumnya'),
-                ),
-                OutlinedButton(
-                  onPressed: !isLoading && pagination.hasNextPage
-                      ? onNext
-                      : null,
-                  child: const Text('Berikutnya'),
-                ),
-              ],
-            ),
-          ],
         ),
       ),
     );
@@ -573,8 +377,7 @@ class _CreateSalesDialogState extends State<_CreateSalesDialog> {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     if (widget.ref.read(connectionStatusProvider).isApiOffline) {
       setState(
-        () => _errorMessage =
-            'API tidak dapat dijangkau. Password tidak disimpan secara lokal; periksa koneksi lalu coba kembali.',
+        () => _errorMessage = 'API tidak dapat dijangkau. Password tidak disimpan secara lokal; periksa koneksi lalu coba kembali.',
       );
       return;
     }
@@ -766,8 +569,7 @@ class _EditSalesNameDialogState extends State<_EditSalesNameDialog> {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     if (widget.ref.read(connectionStatusProvider).isApiOffline) {
       setState(
-        () => _errorMessage =
-            'API tidak dapat dijangkau. Periksa koneksi terlebih dahulu sebelum menyimpan.',
+        () => _errorMessage = 'API tidak dapat dijangkau. Periksa koneksi terlebih dahulu sebelum menyimpan.',
       );
       return;
     }
@@ -916,8 +718,7 @@ class _ResetPasswordDialogState extends State<_ResetPasswordDialog> {
     if (confirmed != true || !mounted) return;
     if (widget.ref.read(connectionStatusProvider).isApiOffline) {
       setState(
-        () => _errorMessage =
-            'API tidak dapat dijangkau. Password tidak disimpan di perangkat; periksa koneksi lalu coba kembali.',
+        () => _errorMessage = 'API tidak dapat dijangkau. Password tidak disimpan di perangkat; periksa koneksi lalu coba kembali.',
       );
       return;
     }

@@ -1,14 +1,14 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../app/routes.dart';
 import '../../../core/network/api_failure.dart';
-import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_filter_widgets.dart';
 import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/responsive_center_container.dart';
-import '../../../core/widgets/status_badge.dart';
+import '../../../core/widgets/responsive_layout.dart';
+import '../../../core/widgets/user_account_card.dart';
 import '../../auth/domain/user_account.dart';
 import '../data/warehouse_repository.dart';
 
@@ -24,7 +24,6 @@ class AdminWarehouseUsersPage extends ConsumerStatefulWidget {
 class _AdminWarehouseUsersPageState
     extends ConsumerState<AdminWarehouseUsersPage> {
   final TextEditingController _searchController = TextEditingController();
-  Timer? _debounce;
   bool? _statusFilter;
   bool _isLoading = true;
   bool _isSubmitting = false;
@@ -33,6 +32,7 @@ class _AdminWarehouseUsersPageState
   int _page = 1;
   int _lastPage = 1;
   int _total = 0;
+  bool _hasPagination = false;
 
   @override
   void initState() {
@@ -42,7 +42,6 @@ class _AdminWarehouseUsersPageState
 
   @override
   void dispose() {
-    _debounce?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -66,6 +65,7 @@ class _AdminWarehouseUsersPageState
         _page = result.pagination.currentPage;
         _lastPage = result.pagination.lastPage;
         _total = result.pagination.total;
+        _hasPagination = true;
         _isLoading = false;
       });
     } on ApiFailure catch (failure) {
@@ -114,11 +114,14 @@ class _AdminWarehouseUsersPageState
     final name = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Ubah Nama Gudang'),
+        title: const Text('Ubah Nama Akun Gudang'),
         content: TextField(
           controller: controller,
           autofocus: true,
-          decoration: const InputDecoration(labelText: 'Nama'),
+          decoration: const InputDecoration(
+            labelText: 'Nama Lengkap',
+            border: OutlineInputBorder(),
+          ),
         ),
         actions: [
           TextButton(
@@ -145,16 +148,17 @@ class _AdminWarehouseUsersPageState
 
   Future<void> _toggleStatus(UserAccount user) async {
     final nextActive = !user.isActive;
-    if (!nextActive) {
-      final confirmed = await _confirm(
-        title: 'Nonaktifkan akun gudang?',
-        message:
-            'Akun ${user.name} (${user.username}) akan keluar dari semua '
-            'perangkat dan tidak bisa login sampai diaktifkan lagi.',
-        actionLabel: 'Nonaktifkan',
-      );
-      if (!confirmed) return;
-    }
+    final actionLabel = nextActive ? 'Aktifkan' : 'Nonaktifkan';
+    final confirmed = await _confirm(
+      title: '$actionLabel Akun Gudang?',
+      message: nextActive
+          ? 'Akun "${user.name}" (${user.username}) akan diaktifkan '
+                'kembali agar dapat login.'
+          : 'Akun "${user.name}" (${user.username}) akan dinonaktifkan '
+                'dan seluruh sesi aktifnya akan dicabut.',
+      actionLabel: actionLabel,
+    );
+    if (!confirmed) return;
     await _run(() async {
       await ref
           .read(warehouseRepositoryProvider)
@@ -184,12 +188,15 @@ class _AdminWarehouseUsersPageState
 
   Future<void> _delete(UserAccount user) async {
     final confirmed = await _confirm(
-      title: 'Hapus akun gudang?',
+      title: 'Hapus Akun Gudang?',
       message:
-          'Akun ${user.name} (${user.username}) akan dihapus permanen bila '
-          'belum punya riwayat checklist/penyesuaian stok. Bila sudah '
-          'berriwayat, akun hanya dinonaktifkan agar riwayat tetap utuh.',
+          'Akun "${user.name}" (${user.username}) akan dihapus.\n\n'
+          'Bila akun belum memiliki riwayat checklist/penyesuaian stok, '
+          'akun dihapus permanen. Bila sudah memiliki riwayat, akun tidak '
+          'dihapus permanen agar riwayat tetap utuh: akun dinonaktifkan '
+          'dan seluruh sesi aktifnya dicabut.',
       actionLabel: 'Hapus',
+      destructive: true,
     );
     if (!confirmed) return;
     await _run(() async {
@@ -206,6 +213,7 @@ class _AdminWarehouseUsersPageState
     required String title,
     required String message,
     required String actionLabel,
+    bool destructive = false,
   }) async {
     final result = await showDialog<bool>(
       context: context,
@@ -219,6 +227,12 @@ class _AdminWarehouseUsersPageState
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
+            style: destructive
+                ? FilledButton.styleFrom(
+                    backgroundColor: Theme.of(context).colorScheme.error,
+                    foregroundColor: Theme.of(context).colorScheme.onError,
+                  )
+                : null,
             child: Text(actionLabel),
           ),
         ],
@@ -229,205 +243,108 @@ class _AdminWarehouseUsersPageState
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return ResponsiveCenterContainer(
-      maxWidth: 1440,
-      onRefresh: () => _load(page: _page),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    final isCompactViewport =
+        ResponsiveBreakpoints.of(context) == ScreenSizeClass.compact;
+
+    return Scaffold(
+      floatingActionButton: isCompactViewport
+          ? FloatingActionButton.extended(
+              onPressed: _isSubmitting ? null : _create,
+              icon: const Icon(Icons.person_add_alt_1),
+              label: const Text('Tambah Gudang'),
+            )
+          : null,
+      body: SafeArea(
+        child: ResponsiveCenterContainer(
+          maxWidth: 1440,
+          onRefresh: () => _load(page: _page),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Pengguna Gudang',
-                      style: theme.textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
+              PageHeader(
+                title: 'Pengguna Gudang',
+                subtitle: 'Kelola akun dan status akses gudang.',
+                onBack: () => context.go(AppRoutes.adminHome),
+                backTooltip: 'Kembali ke Beranda Admin',
+                actions: [
+                  if (!isCompactViewport)
+                    FilledButton.icon(
+                      onPressed: _isSubmitting ? null : _create,
+                      icon: const Icon(Icons.person_add_alt_1, size: 18),
+                      label: const Text('Tambah Gudang'),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Akun gudang hanya bisa edit qty barang dan checklist '
-                      'pengambilan, terikat toko ini, dan terkunci satu '
-                      'perangkat seperti sales.',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: AppTheme.mutedText,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              FilledButton.icon(
-                onPressed: _isSubmitting ? null : _create,
-                icon: const Icon(Icons.person_add_outlined),
-                label: const Text('Tambah Gudang'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          AppFilterBar(
-            search: AppSearchField(
-              controller: _searchController,
-              hintText: 'Cari nama atau username gudang...',
-              onChanged: (_) {
-                _debounce?.cancel();
-                _debounce = Timer(
-                  const Duration(milliseconds: 400),
-                  () => _load(),
-                );
-              },
-            ),
-            filters: [
-              AppFilterDropdown<bool?>(
-                label: 'Status',
-                value: _statusFilter,
-                options: const [
-                  AppFilterOption<bool?>(value: null, label: 'Semua'),
-                  AppFilterOption<bool?>(value: true, label: 'Aktif'),
-                  AppFilterOption<bool?>(value: false, label: 'Nonaktif'),
                 ],
-                onChanged: (value) {
-                  setState(() => _statusFilter = value);
-                  _load();
-                },
               ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          if (_isLoading)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 48),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (_error != null)
-            Card(
-              color: theme.colorScheme.errorContainer,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    Expanded(child: Text(_error!.message)),
-                    TextButton(
-                      onPressed: _load,
-                      child: const Text('Coba lagi'),
-                    ),
-                  ],
+              AppFilterBar(
+                search: AppSearchField(
+                  controller: _searchController,
+                  hintText: 'Cari nama atau username...',
+                  onSubmitted: (_) => _load(),
+                  onClear: () => _load(),
                 ),
-              ),
-            )
-          else if (_items.isEmpty)
-            const AppEmptyState(
-              icon: Icons.warehouse_outlined,
-              title: 'Belum ada akun gudang',
-              message:
-                  'Tambahkan akun gudang agar petugas bisa mencentang '
-                  'checklist dan menyesuaikan qty barang.',
-            )
-          else ...[
-            for (final user in _items) ...[
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Row(
-                    children: [
-                      CircleAvatar(
-                        backgroundColor: AppTheme.orangeSoftTint,
-                        child: const Icon(
-                          Icons.warehouse_outlined,
-                          color: AppTheme.deepOrange,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              user.name,
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            Text(
-                              '@${user.username}',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: AppTheme.mutedText,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (user.isActive)
-                        StatusBadge.active(theme.colorScheme)
-                      else
-                        StatusBadge.inactive(theme.colorScheme),
-                      PopupMenuButton<String>(
-                        enabled: !_isSubmitting,
-                        onSelected: (action) {
-                          switch (action) {
-                            case 'edit':
-                              _editName(user);
-                            case 'status':
-                              _toggleStatus(user);
-                            case 'reset':
-                              _resetPassword(user);
-                            case 'delete':
-                              _delete(user);
-                          }
-                        },
-                        itemBuilder: (context) => [
-                          const PopupMenuItem(
-                            value: 'edit',
-                            child: Text('Ubah nama'),
-                          ),
-                          PopupMenuItem(
-                            value: 'status',
-                            child: Text(
-                              user.isActive ? 'Nonaktifkan' : 'Aktifkan',
-                            ),
-                          ),
-                          const PopupMenuItem(
-                            value: 'reset',
-                            child: Text('Reset password'),
-                          ),
-                          const PopupMenuItem(
-                            value: 'delete',
-                            child: Text('Hapus'),
-                          ),
-                        ],
-                      ),
+                filters: [
+                  AppFilterDropdown<bool?>(
+                    label: 'Status Pengguna',
+                    options: const [
+                      AppFilterOption<bool?>(value: null, label: 'Semua'),
+                      AppFilterOption<bool?>(value: true, label: 'Aktif'),
+                      AppFilterOption<bool?>(value: false, label: 'Nonaktif'),
                     ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-            ],
-            if (_lastPage > 1)
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: _page > 1 ? () => _load(page: _page - 1) : null,
-                    icon: const Icon(Icons.chevron_left),
-                    label: const Text('Sebelumnya'),
-                  ),
-                  Text('Halaman $_page dari $_lastPage • $_total akun'),
-                  OutlinedButton.icon(
-                    onPressed: _page < _lastPage
-                        ? () => _load(page: _page + 1)
-                        : null,
-                    icon: const Icon(Icons.chevron_right),
-                    label: const Text('Berikutnya'),
+                    value: _statusFilter,
+                    onChanged: (value) {
+                      setState(() => _statusFilter = value);
+                      _load();
+                    },
                   ),
                 ],
               ),
-          ],
-        ],
+              const SizedBox(height: 16),
+              if (_isLoading)
+                const UserAccountListLoading(
+                  message: 'Memuat daftar akun gudang...',
+                )
+              else if (_error != null)
+                UserAccountListError(
+                  title: _error!.title,
+                  message: _error!.message,
+                  onRetry: () => _load(page: _page),
+                )
+              else if (_items.isEmpty)
+                const AppEmptyState(
+                  icon: Icons.badge_outlined,
+                  title: 'Belum ada akun gudang yang sesuai filter.',
+                  message: 'Coba ubah kata kunci pencarian atau filter status.',
+                )
+              else ...[
+                ..._items.map(
+                  (user) => Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: UserAccountCard(
+                      account: user,
+                      isBusy: _isSubmitting,
+                      onEditName: () => _editName(user),
+                      onToggleStatus: () => _toggleStatus(user),
+                      onResetPassword: () => _resetPassword(user),
+                      onDelete: () => _delete(user),
+                    ),
+                  ),
+                ),
+                if (_hasPagination)
+                  UserAccountPaginationBar(
+                    currentPage: _page,
+                    lastPage: _lastPage,
+                    total: _total,
+                    hasPreviousPage: _page > 1,
+                    hasNextPage: _page < _lastPage,
+                    isLoading: _isLoading,
+                    onPrevious: () => _load(page: _page - 1),
+                    onNext: () => _load(page: _page + 1),
+                  ),
+              ],
+              const SizedBox(height: 72),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -486,7 +403,10 @@ class _WarehouseUserFormDialogState extends State<_WarehouseUserFormDialog> {
                 TextFormField(
                   controller: _nameController,
                   autofocus: true,
-                  decoration: const InputDecoration(labelText: 'Nama'),
+                  decoration: const InputDecoration(
+                    labelText: 'Nama Lengkap',
+                    border: OutlineInputBorder(),
+                  ),
                   validator: (value) => value == null || value.trim().isEmpty
                       ? 'Nama wajib diisi.'
                       : null,
@@ -496,7 +416,7 @@ class _WarehouseUserFormDialogState extends State<_WarehouseUserFormDialog> {
                   controller: _usernameController,
                   decoration: const InputDecoration(
                     labelText: 'Username',
-                    hintText: 'huruf, angka, strip, underscore',
+                    border: OutlineInputBorder(),
                   ),
                   validator: (value) {
                     final text = value?.trim() ?? '';
@@ -512,7 +432,8 @@ class _WarehouseUserFormDialogState extends State<_WarehouseUserFormDialog> {
                   controller: _passwordController,
                   obscureText: _obscurePassword,
                   decoration: InputDecoration(
-                    labelText: 'Password awal',
+                    labelText: 'Password Awal',
+                    border: const OutlineInputBorder(),
                     suffixIcon: IconButton(
                       onPressed: () =>
                           setState(() => _obscurePassword = !_obscurePassword),
@@ -529,8 +450,7 @@ class _WarehouseUserFormDialogState extends State<_WarehouseUserFormDialog> {
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Aktif'),
-                  subtitle: const Text('Bisa langsung login setelah dibuat.'),
+                  title: const Text('Akun Aktif'),
                   value: _isActive,
                   onChanged: (value) => setState(() => _isActive = value),
                 ),
@@ -556,7 +476,7 @@ class _WarehouseUserFormDialogState extends State<_WarehouseUserFormDialog> {
               ),
             );
           },
-          child: const Text('Buat Akun'),
+          child: const Text('Simpan'),
         ),
       ],
     );
@@ -586,7 +506,7 @@ class _ResetPasswordDialogState extends State<_ResetPasswordDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Reset Password Gudang'),
+      title: Text('Reset Password — ${widget.user.name}'),
       content: SizedBox(
         width: 420,
         child: Form(
@@ -595,10 +515,9 @@ class _ResetPasswordDialogState extends State<_ResetPasswordDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'Password baru untuk ${widget.user.name} '
-                '(@${widget.user.username}). Semua sesi aktifnya akan '
-                'dicabut, jadi ia bisa login lagi di perangkat mana pun.',
+              const Text(
+                'Masukkan password baru. Seluruh sesi aktif akun gudang ini '
+                'akan dicabut setelah reset.',
               ),
               const SizedBox(height: 12),
               TextFormField(
@@ -606,7 +525,8 @@ class _ResetPasswordDialogState extends State<_ResetPasswordDialog> {
                 autofocus: true,
                 obscureText: _obscurePassword,
                 decoration: InputDecoration(
-                  labelText: 'Password baru',
+                  labelText: 'Password Baru',
+                  border: const OutlineInputBorder(),
                   suffixIcon: IconButton(
                     onPressed: () =>
                         setState(() => _obscurePassword = !_obscurePassword),
