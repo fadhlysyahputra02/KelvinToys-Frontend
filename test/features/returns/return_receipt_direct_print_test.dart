@@ -7,13 +7,13 @@ import 'package:kelvin_toys/core/config/app_config.dart';
 import 'package:kelvin_toys/features/auth/data/auth_repository.dart';
 import 'package:kelvin_toys/features/auth/domain/user_account.dart';
 import 'package:kelvin_toys/features/auth/presentation/auth_controller.dart';
+import 'package:kelvin_toys/features/printer/data/pdf_raster_escpos.dart';
 import 'package:kelvin_toys/features/printer/data/printer_repository.dart';
 import 'package:kelvin_toys/features/printer/data/printer_settings_store.dart';
 import 'package:kelvin_toys/features/printer/domain/printer_device.dart';
 import 'package:kelvin_toys/features/printer/presentation/pdf_format_preview.dart';
 import 'package:kelvin_toys/features/returns/data/returns_repository.dart';
 import 'package:kelvin_toys/features/returns/domain/sales_return.dart';
-import 'package:kelvin_toys/features/returns/presentation/return_receipt_escpos_renderer.dart';
 import 'package:kelvin_toys/features/returns/presentation/return_receipt_preview_page.dart';
 import 'package:kelvin_toys/features/sales/domain/invoice.dart';
 import 'package:kelvin_toys/features/sales/presentation/invoice_preview_page.dart';
@@ -61,32 +61,13 @@ ReturnReceiptData _receipt() {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  group('return receipt ESC/POS', () {
-    test('48/32 column lines carry return content and total refund', () {
-      for (final columns in <int>[48, 32]) {
-        final lines = returnReceiptEscPosLines(_receipt(), columns);
-        for (final line in lines) {
-          expect(line.length, lessThanOrEqualTo(columns), reason: line);
-        }
-        final text = lines.join('\n');
-        expect(text, contains('BUKTI RETUR'));
-        expect(text, contains('RTN-20261220-0009'));
-        expect(text, contains('SL-20261215-0012'));
-        expect(text, contains('Toko Maju'));
-        expect(text, contains('Barang cacat'));
-        expect(text, contains('3 pcs'));
-        expect(text, contains('140.000'));
-        expect(text, contains('Total Nilai Retur'));
-        expect(text, contains('Status Pemeriksaan:'));
-        expect(text, contains('Diperiksa'));
-      }
-    });
-
+  group('return receipt direct raster print', () {
     Future<ProviderContainer> pumpPage(
       WidgetTester tester, {
       required FakePrinterRepository printerRepo,
       required FakePrinterSettingsStore store,
       required _FakePdfDelegate pdfDelegate,
+      FakePdfPageRasterizer? rasterizer,
     }) async {
       await tester.binding.setSurfaceSize(const Size(420, 1400));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -98,6 +79,9 @@ void main() {
           authRepositoryProvider.overrideWithValue(_FakeAuthRepo()),
           returnsRepositoryProvider.overrideWithValue(_FakeReturnsRepo()),
           invoicePrintDelegateProvider.overrideWithValue(pdfDelegate),
+          pdfPageRasterizerProvider.overrideWithValue(
+            rasterizer ?? FakePdfPageRasterizer(),
+          ),
           printerRepositoryProvider.overrideWithValue(printerRepo),
           printerSettingsStoreProvider.overrideWithValue(store),
         ],
@@ -131,11 +115,13 @@ void main() {
         devices: const <PrinterDevice>[rpp02n],
       )..connected = true;
       final pdfDelegate = _FakePdfDelegate();
+      final rasterizer = FakePdfPageRasterizer();
       final container = await pumpPage(
         tester,
         printerRepo: printerRepo,
         store: FakePrinterSettingsStore(),
         pdfDelegate: pdfDelegate,
+        rasterizer: rasterizer,
       );
 
       expect(find.text('Printer terhubung: RPP02N'), findsOneWidget);
@@ -157,10 +143,22 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(printerRepo.lastWrittenBytes, isNotNull);
+      // Raster print of the preview document: GS v 0 image data,
+      // never monospace text lines.
       final printed = String.fromCharCodes(printerRepo.lastWrittenBytes!);
-      expect(printed, contains('BUKTI RETUR'));
-      expect(printed, contains('RTN-20261220-0009'));
-      expect(printed, contains('Total Nilai Retur'));
+      expect(printed, isNot(contains('BUKTI RETUR')));
+      expect(
+        _containsSequence(printerRepo.lastWrittenBytes!, const <int>[
+          0x1D,
+          0x76,
+          0x30,
+          0x00,
+        ]),
+        isTrue,
+      );
+      // The rasterizer received the exact preview PDF bytes.
+      expect(rasterizer.calls, 1);
+      expect(rasterizer.lastPdfBytes, preview.bytes);
       // GS V cut command at the end of the document.
       final bytes = printerRepo.lastWrittenBytes!;
       var cuts = 0;
@@ -208,8 +206,17 @@ void main() {
         await tester.pumpAndSettle();
         expect(printerRepo.lastWrittenBytes, isNotNull);
         expect(
+          _containsSequence(printerRepo.lastWrittenBytes!, const <int>[
+            0x1D,
+            0x76,
+            0x30,
+            0x00,
+          ]),
+          isTrue,
+        );
+        expect(
           String.fromCharCodes(printerRepo.lastWrittenBytes!),
-          contains('BUKTI RETUR'),
+          isNot(contains('BUKTI RETUR')),
         );
         expect(pdfDelegate.layoutCalls, 0);
 
@@ -312,4 +319,18 @@ class _FakePdfDelegate implements InvoicePrintDelegate {
     shareCalls++;
     return true;
   }
+}
+
+bool _containsSequence(List<int> bytes, List<int> sequence) {
+  for (var i = 0; i + sequence.length <= bytes.length; i++) {
+    var match = true;
+    for (var j = 0; j < sequence.length; j++) {
+      if (bytes[i + j] != sequence[j]) {
+        match = false;
+        break;
+      }
+    }
+    if (match) return true;
+  }
+  return false;
 }

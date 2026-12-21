@@ -15,6 +15,7 @@ import 'package:kelvin_toys/features/inventory/domain/stock_receipt.dart';
 import 'package:kelvin_toys/features/orders/data/orders_repository.dart';
 import 'package:kelvin_toys/features/orders/domain/order.dart';
 import 'package:kelvin_toys/features/orders/presentation/orders_controller.dart';
+import 'package:kelvin_toys/features/printer/data/pdf_raster_escpos.dart';
 import 'package:kelvin_toys/features/printer/data/printer_repository.dart';
 import 'package:kelvin_toys/features/printer/data/printer_settings_store.dart';
 import 'package:kelvin_toys/features/printer/domain/printer_device.dart';
@@ -685,6 +686,7 @@ void main() {
 
         // Open InvoicePreviewPage directly with useNativePdfPreview: false for headless test
         final printerRepo = FakePrinterRepository()..connected = true;
+        final rasterizer = FakePdfPageRasterizer();
         final previewContainer = ProviderContainer(
           overrides: [
             appConfigProvider.overrideWithValue(
@@ -693,6 +695,7 @@ void main() {
             authRepositoryProvider.overrideWithValue(_FakeAuthRepo(_adminUser)),
             salesRepositoryProvider.overrideWithValue(salesRepo),
             invoicePrintDelegateProvider.overrideWithValue(printDelegate),
+            pdfPageRasterizerProvider.overrideWithValue(rasterizer),
             printerRepositoryProvider.overrideWithValue(printerRepo),
             printerSettingsStoreProvider.overrideWithValue(
               FakePrinterSettingsStore(
@@ -749,28 +752,48 @@ void main() {
           await tester.pumpAndSettle();
         }
 
-        // Print Combined directly to the Bluetooth printer.
+        // Print Combined directly to the Bluetooth printer: raster
+        // image data (GS v 0) of the preview document, never
+        // monospace text lines.
+        bool isRaster(List<int> bytes) {
+          for (var i = 0; i + 4 <= bytes.length; i++) {
+            if (bytes[i] == 0x1D &&
+                bytes[i + 1] == 0x76 &&
+                bytes[i + 2] == 0x30 &&
+                bytes[i + 3] == 0x00) {
+              return true;
+            }
+          }
+          return false;
+        }
+
         await tapPrint('Cetak Struk + Checklist Gudang');
         expect(printerRepo.lastWrittenBytes, isNotNull);
+        expect(isRaster(printerRepo.lastWrittenBytes!), isTrue);
         var printed = String.fromCharCodes(printerRepo.lastWrittenBytes!);
-        expect(printed, contains('STRUK PELANGGAN'));
-        expect(printed, contains('CHECKLIST BARANG'));
+        expect(printed, isNot(contains('STRUK PELANGGAN')));
+        expect(printed, isNot(contains('CHECKLIST BARANG')));
+        expect(String.fromCharCodes(rasterizer.lastPdfBytes!.take(4)), '%PDF');
+        final combinedPdfLength = rasterizer.lastPdfBytes!.length;
         expect(printDelegate.layoutCalls, 0);
         expect(printDelegate.shareCalls, 0);
 
-        // Print Checklist Only directly; does not call finalize.
+        // Print Checklist Only directly; does not call finalize. The
+        // rasterized document is the checklist-only preview, smaller
+        // than the combined document.
         await tapPrint('Cetak Checklist Gudang Saja');
-        printed = String.fromCharCodes(printerRepo.lastWrittenBytes!);
-        expect(printed, contains('CHECKLIST BARANG'));
-        expect(printed, isNot(contains('STRUK PELANGGAN')));
+        expect(isRaster(printerRepo.lastWrittenBytes!), isTrue);
+        expect(rasterizer.lastPdfBytes!.length, lessThan(combinedPdfLength));
+        final checklistPdfLength = rasterizer.lastPdfBytes!.length;
         expect(printDelegate.layoutCalls, 0);
         expect(salesRepo.finalizeCalls, 0);
 
-        // Print Struk Only directly.
+        // Print Struk Only directly: invoice-only preview document.
         await tapPrint('Cetak Struk Saja');
-        printed = String.fromCharCodes(printerRepo.lastWrittenBytes!);
-        expect(printed, contains('STRUK PELANGGAN'));
-        expect(printed, isNot(contains('CHECKLIST BARANG')));
+        expect(isRaster(printerRepo.lastWrittenBytes!), isTrue);
+        expect(rasterizer.lastPdfBytes!.length, lessThan(combinedPdfLength));
+        expect(rasterizer.lastPdfBytes!.length, isNot(checklistPdfLength));
+        expect(rasterizer.calls, 3);
         expect(printDelegate.layoutCalls, 0);
         expect(printDelegate.shareCalls, 0);
 

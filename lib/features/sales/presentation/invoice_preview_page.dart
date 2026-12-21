@@ -12,13 +12,13 @@ import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
 import '../../auth/domain/user_account.dart';
 import '../../auth/presentation/auth_controller.dart';
+import '../../printer/data/pdf_raster_escpos.dart';
 import '../../printer/presentation/printer_controller.dart';
 import '../../printer/presentation/printer_status_card.dart';
 import '../../printer/presentation/pdf_format_preview.dart';
 import '../data/sales_repository.dart';
 import '../domain/invoice.dart';
 import '../domain/warehouse_checklist.dart';
-import 'invoice_escpos_renderer.dart';
 import 'invoice_pdf_renderer.dart';
 import 'sales_print_bundle_renderer.dart';
 import 'warehouse_checklist_pdf_renderer.dart';
@@ -336,12 +336,7 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
     }
   }
 
-  int get _escPosColumns =>
-      _layoutConfig.preset == ReceiptPaperPreset.mm58 ||
-          (_layoutConfig.preset == ReceiptPaperPreset.custom &&
-              _layoutConfig.customWidthMm < 72)
-      ? escPos58mmColumns
-      : escPos80mmColumnsDirect;
+  int get _rasterDots => rasterDotsForPaperWidthMm(_layoutConfig.widthMm);
 
   /// Chrome desktop with Web Serial: direct Bluetooth printing, PDF
   /// only as an explicit fallback. Other browsers keep PDF printing.
@@ -389,8 +384,24 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
 
   Future<void> _onDirectPrintPressed(SalesPrintDocumentMode mode) async {
     final inv = _invoice;
-    final chk = _checklist;
-    if (_isActing || inv == null || chk == null || !_isAuthorizedAdmin) {
+    final payload = _payloadForMode(mode);
+    if (_isActing || inv == null || !_isAuthorizedAdmin) {
+      return;
+    }
+    if (payload == null) {
+      // The preview document itself is unavailable (checklist over
+      // the one-page height limit). Say so instead of printing a
+      // different-looking format.
+      await _showDirectPrintFailure(
+        mode,
+        message:
+            'Dokumen ${mode.shortLabel} belum dapat dicetak karena '
+            'checklist melebihi batas tinggi satu halaman. Setujui '
+            'pemisahan halaman checklist di atas, atau cetak Struk '
+            'Pelanggan saja.\n'
+            'Detail teknis: dokumen pratinjau tidak tersedia '
+            '(kode: dokumen_belum_tersedia).',
+      );
       return;
     }
     setState(() => _isActing = true);
@@ -401,12 +412,12 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
         channel: 'bluetooth',
       );
       if (!mounted || !_isAuthorizedAdmin) return;
-      final bytes = await buildInvoiceEscPosBytes(
-        invoice: inv,
-        checklist: chk,
-        includeInvoice: mode != SalesPrintDocumentMode.checklistOnly,
-        includeChecklist: mode != SalesPrintDocumentMode.invoiceOnly,
-        columns: _escPosColumns,
+      // Print exactly what the preview shows: rasterize the same
+      // PDF bytes for the selected mode and paper width.
+      final bytes = await buildPdfRasterEscPosBytes(
+        pdfBytes: payload.bytes,
+        paperWidthMm: _layoutConfig.widthMm,
+        rasterizer: ref.read(pdfPageRasterizerProvider),
       );
       final sent = await ref
           .read(printerControllerProvider.notifier)
@@ -423,6 +434,9 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
       } else {
         await _showDirectPrintFailure(mode);
       }
+    } on RasterPrintException catch (e) {
+      if (!mounted) return;
+      await _showDirectPrintFailure(mode, message: e.message);
     } catch (_) {
       if (!mounted) return;
       await _showDirectPrintFailure(mode);
@@ -431,11 +445,14 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
     }
   }
 
-  Future<void> _showDirectPrintFailure(SalesPrintDocumentMode mode) async {
+  Future<void> _showDirectPrintFailure(
+    SalesPrintDocumentMode mode, {
+    String? message,
+  }) async {
     final printer = ref.read(printerControllerProvider);
     final choice = await showDirectPrintFailureDialog(
       context,
-      message: printer.message,
+      message: message ?? printer.message,
       canReconnect: printer.selectedDevice != null,
       allowPdf: kIsWeb || _usesWebSerial,
     );
@@ -799,7 +816,7 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
           ),
         ],
         const SizedBox(height: 12),
-        PrinterStatusCard(columns: _escPosColumns),
+        PrinterStatusCard(dots: _rasterDots),
         const SizedBox(height: 12),
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

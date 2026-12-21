@@ -15,10 +15,11 @@ import 'printer_controller.dart';
 /// direct printing is or is not ready and reach Hubungkan /
 /// Pengaturan Printer from here.
 class PrinterStatusCard extends ConsumerWidget {
-  const PrinterStatusCard({required this.columns, super.key});
+  const PrinterStatusCard({required this.dots, super.key});
 
-  /// ESC/POS column width for the chosen paper preset (48 or 32).
-  final int columns;
+  /// Printable raster dot width for the chosen paper preset
+  /// (576 for 80 mm, 384 for 58 mm).
+  final int dots;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -32,8 +33,8 @@ class PrinterStatusCard extends ConsumerWidget {
     final (title, subtitle, icon) = switch (printer.status) {
       PrinterConnectionStatus.connected when device != null => (
         'Printer terhubung: ${device.displayName}',
-        'Tombol Cetak mencetak langsung ke printer ini '
-            '($columns kolom).',
+        'Tombol Cetak mencetak langsung ke printer ini, '
+            'sama persis pratinjau di bawah ($dots titik).',
         Icons.bluetooth_connected,
       ),
       PrinterConnectionStatus.connecting when device != null => (
