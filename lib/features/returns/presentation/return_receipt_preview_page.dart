@@ -2,7 +2,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:printing/printing.dart';
 
 import '../../../app/routes.dart';
 import '../../../core/network/api_failure.dart';
@@ -12,7 +11,7 @@ import '../../../core/widgets/responsive_layout.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../printer/presentation/printer_controller.dart';
 import '../../printer/presentation/printer_status_card.dart';
-import '../../printer/presentation/thermal_paper_preview.dart';
+import '../../printer/presentation/pdf_format_preview.dart';
 import '../../sales/presentation/invoice_escpos_renderer.dart';
 import '../../sales/presentation/invoice_pdf_renderer.dart';
 import '../../sales/presentation/invoice_preview_page.dart';
@@ -553,51 +552,27 @@ class _ReturnReceiptPreviewPageState
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              // Thermal paper preview from the exact ESC/POS lines sent
-              // to the printer, following the selected paper width. On
-              // web the PDF preview stays below as the fallback document.
-              ThermalPaperPreview(
-                label: receipt.documentTitle,
-                lines: returnReceiptEscPosLines(receipt, _escPosColumns),
-                columns: _escPosColumns,
-                centeredTitles: <String>{receipt.documentTitle.toUpperCase()},
-                boldPrefixes: const <String>['Total Nilai Retur'],
-              ),
-              if (kIsWeb) ...[
-                const SizedBox(height: 16),
-                Text(
-                  'Pratinjau PDF (Cadangan)',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
+              // Single print preview in the legacy PDF document
+              // format on every platform, following the selected
+              // paper size. Actions are disabled: Android prints
+              // direct to Bluetooth, web keeps its PDF fallback
+              // button above.
+              Text(
+                'Pratinjau Cetak',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
                 ),
-                const SizedBox(height: 8),
-                if (widget.useNativePdfPreview)
-                  SizedBox(
-                    height: 620,
-                    child: PdfPreview(
-                      build: (format) async => bytes,
-                      canChangeOrientation: false,
-                      canChangePageFormat: false,
-                      canDebug: false,
-                      allowPrinting: false,
-                      allowSharing: false,
-                      pdfFileName: receipt.safePdfFilename,
-                    ),
-                  )
-                else
-                  for (final slice in _slices)
-                    Card(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Text(
-                          'Halaman ${slice.pageNumber} dari '
-                          '${slice.totalPages} (${slice.items.length} item)',
-                        ),
-                      ),
-                    ),
-              ],
+              ),
+              const SizedBox(height: 8),
+              PdfFormatPreview(
+                key: ValueKey<String>(
+                  '${_layoutConfig.preset.name}:'
+                  '${_layoutConfig.customWidthMm}:${bytes.length}',
+                ),
+                bytes: bytes,
+                pageCount: _slices.length,
+                useNativePdfPreview: widget.useNativePdfPreview,
+              ),
             ],
           ),
         ),
