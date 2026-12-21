@@ -11,7 +11,7 @@ import 'package:kelvin_toys/features/printer/data/printer_repository.dart';
 import 'package:kelvin_toys/features/printer/data/printer_settings_store.dart';
 import 'package:kelvin_toys/features/printer/domain/printer_device.dart';
 import 'package:kelvin_toys/features/printer/presentation/printer_controller.dart';
-import 'package:kelvin_toys/features/printer/presentation/thermal_paper_preview.dart';
+import 'package:kelvin_toys/features/printer/presentation/pdf_format_preview.dart';
 import 'package:kelvin_toys/features/sales/data/sales_repository.dart';
 import 'package:kelvin_toys/features/sales/presentation/invoice_preview_page.dart';
 
@@ -382,8 +382,8 @@ void main() {
       },
     );
 
-    testWidgets('thermal paper preview shows receipt + checklist, follows mode '
-        'and paper width, no PDF text on Android', (tester) async {
+    testWidgets('print preview uses legacy PDF format document, follows '
+        'mode and paper width, no PDF text on Android', (tester) async {
       await tester.binding.setSurfaceSize(const Size(420, 2400));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final printerRepo = FakePrinterRepository()..connected = true;
@@ -418,34 +418,34 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Combined mode: two separate labeled papers with the exact
-      // printed lines, not a text summary.
-      expect(find.byType(ThermalPaperPreview), findsNWidgets(2));
-      expect(find.text('STRUK PELANGGAN'), findsOneWidget);
-      expect(find.text('CHECKLIST BARANG'), findsOneWidget);
-      expect(find.textContaining('Pelanggan: Li yin PIK'), findsWidgets);
-      expect(find.textContaining('TOTAL'), findsWidgets);
-      expect(find.textContaining('Terima kasih'), findsOneWidget);
-      expect(find.textContaining('[ ] 1.'), findsOneWidget);
-      expect(find.textContaining('Diambil oleh:'), findsOneWidget);
-      expect(find.text('48 kolom'), findsNWidgets(2));
+      PdfFormatPreview preview() =>
+          tester.widget<PdfFormatPreview>(find.byType(PdfFormatPreview));
+
+      // Combined mode: one preview document in the legacy PDF format
+      // (invoice + checklist), not a thermal monospace paper.
+      expect(find.byType(PdfFormatPreview), findsOneWidget);
+      expect(find.text('Pratinjau Cetak'), findsOneWidget);
+      final combined = preview();
+      expect(combined.pageCount, greaterThanOrEqualTo(2));
+      expect(String.fromCharCodes(combined.bytes.take(4)), '%PDF');
       expect(find.textContaining('PDF'), findsNothing);
+      expect(find.textContaining('STRUK PELANGGAN'), findsNothing);
       expect(find.textContaining('Pratinjau isi cetakan'), findsNothing);
 
-      // Invoice-only mode drops the checklist paper.
+      // Invoice-only mode swaps the preview document.
       await tester.ensureVisible(find.text('Struk Pelanggan').first);
       await tester.tap(find.text('Struk Pelanggan').first);
       await tester.pumpAndSettle();
-      expect(find.byType(ThermalPaperPreview), findsOneWidget);
-      expect(find.text('CHECKLIST BARANG'), findsNothing);
+      final invoiceOnly = preview();
+      expect(invoiceOnly.bytes.length, isNot(combined.bytes.length));
+      expect(invoiceOnly.pageCount, lessThan(combined.pageCount));
 
-      // 58 mm paper re-renders the preview at 32 columns.
+      // 58 mm paper re-renders the preview document.
       await tester.ensureVisible(find.text('58 mm'));
       await tester.tap(find.text('58 mm'));
       await tester.pumpAndSettle();
-      expect(find.text('32 kolom'), findsOneWidget);
-      expect(find.text('-' * 32), findsWidgets);
-      expect(find.text('-' * 48), findsNothing);
+      expect(preview().bytes.length, isNot(invoiceOnly.bytes.length));
+      expect(find.textContaining('PDF'), findsNothing);
 
       await container.read(authControllerProvider.notifier).logout();
       await tester.pumpWidget(const SizedBox.shrink());
