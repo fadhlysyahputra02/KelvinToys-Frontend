@@ -9,15 +9,14 @@ import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
 import '../../auth/presentation/auth_controller.dart';
+import '../../printer/data/pdf_raster_escpos.dart';
 import '../../printer/presentation/printer_controller.dart';
 import '../../printer/presentation/printer_status_card.dart';
 import '../../printer/presentation/pdf_format_preview.dart';
-import '../../sales/presentation/invoice_escpos_renderer.dart';
 import '../../sales/presentation/invoice_pdf_renderer.dart';
 import '../../sales/presentation/invoice_preview_page.dart';
 import '../data/returns_repository.dart';
 import '../domain/sales_return.dart';
-import 'return_receipt_escpos_renderer.dart';
 import 'return_receipt_pdf_renderer.dart';
 
 class ReturnReceiptPreviewPage extends ConsumerStatefulWidget {
@@ -189,12 +188,7 @@ class _ReturnReceiptPreviewPageState
     }
   }
 
-  int get _escPosColumns =>
-      _layoutConfig.preset == ReceiptPaperPreset.mm58 ||
-          (_layoutConfig.preset == ReceiptPaperPreset.custom &&
-              _layoutConfig.customWidthMm < 72)
-      ? escPos58mmColumns
-      : escPos80mmColumnsDirect;
+  int get _rasterDots => rasterDotsForPaperWidthMm(_layoutConfig.widthMm);
 
   bool get _usesWebSerial =>
       ref.read(printerControllerProvider.notifier).usesDeviceChooser;
@@ -238,12 +232,26 @@ class _ReturnReceiptPreviewPageState
 
   Future<void> _handleDirectPrint() async {
     final receipt = _receipt;
+    final pdfBytes = _pdfBytes;
     if (receipt == null || _isActing) return;
+    if (pdfBytes == null) {
+      await _showDirectPrintFailure(
+        message:
+            'Bukti retur belum dapat dicetak karena dokumen pratinjau '
+            'belum tersedia. Muat ulang halaman lalu coba lagi.\n'
+            'Detail teknis: dokumen pratinjau tidak tersedia '
+            '(kode: dokumen_belum_tersedia).',
+      );
+      return;
+    }
     setState(() => _isActing = true);
     try {
-      final bytes = await buildReturnReceiptEscPosBytes(
-        receipt: receipt,
-        columns: _escPosColumns,
+      // Print exactly what the preview shows: rasterize the same
+      // PDF bytes for the selected paper width.
+      final bytes = await buildPdfRasterEscPosBytes(
+        pdfBytes: pdfBytes,
+        paperWidthMm: _layoutConfig.widthMm,
+        rasterizer: ref.read(pdfPageRasterizerProvider),
       );
       final sent = await ref
           .read(printerControllerProvider.notifier)
@@ -260,6 +268,9 @@ class _ReturnReceiptPreviewPageState
       } else {
         await _showDirectPrintFailure();
       }
+    } on RasterPrintException catch (e) {
+      if (!mounted) return;
+      await _showDirectPrintFailure(message: e.message);
     } catch (_) {
       if (!mounted) return;
       await _showDirectPrintFailure();
@@ -268,11 +279,11 @@ class _ReturnReceiptPreviewPageState
     }
   }
 
-  Future<void> _showDirectPrintFailure() async {
+  Future<void> _showDirectPrintFailure({String? message}) async {
     final printer = ref.read(printerControllerProvider);
     final choice = await showDirectPrintFailureDialog(
       context,
-      message: printer.message,
+      message: message ?? printer.message,
       canReconnect: printer.selectedDevice != null,
       allowPdf: kIsWeb || _usesWebSerial,
     );
@@ -533,7 +544,7 @@ class _ReturnReceiptPreviewPageState
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              PrinterStatusCard(columns: _escPosColumns),
+              PrinterStatusCard(dots: _rasterDots),
               if (kIsWeb || _usesWebSerial) ...[
                 const SizedBox(height: 10),
                 SizedBox(

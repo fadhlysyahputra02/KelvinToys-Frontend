@@ -46,6 +46,12 @@ class PdfFormatPreview extends StatelessWidget {
       height: height,
       child: PdfPreview(
         build: (_) async => bytes,
+        // HD preview: render well above screen density so text stays
+        // sharp when zooming in on phone and web alike. The default
+        // DPI is derived from the screen width and the A4 fallback
+        // page format, which looks soft for these narrow receipts.
+        dpi: 320,
+        maxPageWidth: 840,
         useActions: false,
         allowPrinting: false,
         allowSharing: false,

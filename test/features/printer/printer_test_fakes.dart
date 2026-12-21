@@ -1,3 +1,6 @@
+import 'dart:typed_data';
+
+import 'package:kelvin_toys/features/printer/data/pdf_raster_escpos.dart';
 import 'package:kelvin_toys/features/printer/data/printer_repository.dart';
 import 'package:kelvin_toys/features/printer/data/printer_settings_store.dart';
 import 'package:kelvin_toys/features/printer/domain/printer_connection_state.dart';
@@ -165,5 +168,47 @@ class FakePrinterSettingsStore implements PrinterSettingsStore {
   @override
   Future<void> clearSelectedPrinter() async {
     saved = null;
+  }
+}
+
+/// Fake PDF rasterizer: records the exact PDF bytes it was asked to
+/// render (so tests can prove print uses the preview document) and
+/// returns one small page with a black block, or throws when
+/// [fail] is set.
+class FakePdfPageRasterizer implements PdfPageRasterizer {
+  FakePdfPageRasterizer({this.fail = false, this.pageCount = 1});
+
+  bool fail;
+  int pageCount;
+  Uint8List? lastPdfBytes;
+  double? lastDpi;
+  int calls = 0;
+
+  @override
+  Future<List<PdfRasterPage>> rasterize(
+    Uint8List pdfBytes, {
+    required double dpi,
+  }) async {
+    calls++;
+    lastPdfBytes = pdfBytes;
+    lastDpi = dpi;
+    if (fail) throw StateError('rasterizer unavailable');
+    const width = 120;
+    const height = 80;
+    final pixels = Uint8List(width * height * 4);
+    for (var i = 0; i < width * height; i++) {
+      final x = i % width;
+      final y = i ~/ width;
+      final black = x >= 10 && x < 110 && y >= 10 && y < 30;
+      final v = black ? 0 : 255;
+      pixels[i * 4] = v;
+      pixels[i * 4 + 1] = v;
+      pixels[i * 4 + 2] = v;
+      pixels[i * 4 + 3] = 255;
+    }
+    return List<PdfRasterPage>.generate(
+      pageCount,
+      (_) => PdfRasterPage(width: width, height: height, pixels: pixels),
+    );
   }
 }

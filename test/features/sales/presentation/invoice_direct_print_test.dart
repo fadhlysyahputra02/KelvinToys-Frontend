@@ -7,6 +7,7 @@ import 'package:kelvin_toys/core/config/app_config.dart';
 import 'package:kelvin_toys/features/auth/data/auth_repository.dart';
 import 'package:kelvin_toys/features/auth/domain/user_account.dart';
 import 'package:kelvin_toys/features/auth/presentation/auth_controller.dart';
+import 'package:kelvin_toys/features/printer/data/pdf_raster_escpos.dart';
 import 'package:kelvin_toys/features/printer/data/printer_repository.dart';
 import 'package:kelvin_toys/features/printer/data/printer_settings_store.dart';
 import 'package:kelvin_toys/features/printer/domain/printer_device.dart';
@@ -20,8 +21,6 @@ import 'package:kelvin_toys/features/inventory/domain/stock_receipt.dart';
 import 'package:kelvin_toys/features/orders/domain/order.dart';
 import 'package:kelvin_toys/features/sales/domain/invoice.dart';
 import 'package:kelvin_toys/features/sales/domain/sale.dart';
-import 'package:kelvin_toys/features/sales/domain/warehouse_checklist.dart';
-import 'package:kelvin_toys/features/sales/presentation/invoice_escpos_renderer.dart';
 
 InvoiceData _invoice(int itemCount) {
   final items = List<InvoiceItem>.generate(
@@ -70,52 +69,7 @@ InvoiceData _invoice(int itemCount) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  group('invoice ESC/POS', () {
-    test('80mm lines fit 48 columns and carry totals/payment', () {
-      final pages = invoiceEscPosPages(_invoice(3), escPos80mmColumnsDirect);
-      expect(pages, hasLength(1));
-      for (final line in pages.single) {
-        expect(line.length, lessThanOrEqualTo(48), reason: line);
-      }
-      final text = pages.single.join('\n');
-      expect(text, contains('STRUK PELANGGAN'));
-      expect(text, contains('Li yin PIK'));
-      expect(text, contains('2 dus (12 pcs)'));
-      expect(text, contains('TOTAL'));
-      expect(text, contains('160.000'));
-      expect(text, contains('Kembalian'));
-      expect(text, isNot(contains('SL-20261215101530')));
-    });
-
-    test('58mm lines fit 32 columns', () {
-      final pages = invoiceEscPosPages(_invoice(3), escPos58mmColumns);
-      for (final line in pages.single) {
-        expect(line.length, lessThanOrEqualTo(32), reason: line);
-      }
-    });
-
-    test('more than 15 items split into pages, totals on last only', () {
-      final pages = invoiceEscPosPages(_invoice(20), escPos80mmColumnsDirect);
-      expect(pages, hasLength(2));
-      expect(pages.first.join('\n'), contains('Halaman 1 dari 2'));
-      expect(pages.first.join('\n'), isNot(contains('TOTAL')));
-      expect(pages.last.join('\n'), contains('TOTAL'));
-    });
-
-    test('checklist has checkboxes and no money', () {
-      final checklist = WarehouseChecklistData.fromInvoice(_invoice(2));
-      final lines = checklistEscPosLines(checklist, escPos80mmColumnsDirect);
-      for (final line in lines) {
-        expect(line.length, lessThanOrEqualTo(48), reason: line);
-      }
-      final text = lines.join('\n');
-      expect(text, contains('[ ] 1.'));
-      expect(text, contains('Pesanan: 2 dus'));
-      expect(text, contains('Total barang (pcs)'));
-      expect(text, isNot(contains('160.000')));
-      expect(text, isNot(contains('TOTAL')));
-    });
-
+  group('invoice direct raster print', () {
     testWidgets(
       'connected printer is named and Cetak prints directly, not PDF',
       (tester) async {
@@ -123,6 +77,7 @@ void main() {
         addTearDown(() => tester.binding.setSurfaceSize(null));
         final printerRepo = FakePrinterRepository()..connected = true;
         final pdfDelegate = _FakePdfDelegate();
+        final rasterizer = FakePdfPageRasterizer();
         final container = ProviderContainer(
           overrides: [
             appConfigProvider.overrideWithValue(
@@ -131,6 +86,7 @@ void main() {
             authRepositoryProvider.overrideWithValue(_FakeAuthRepo()),
             salesRepositoryProvider.overrideWithValue(_FakeSalesRepo()),
             invoicePrintDelegateProvider.overrideWithValue(pdfDelegate),
+            pdfPageRasterizerProvider.overrideWithValue(rasterizer),
             printerRepositoryProvider.overrideWithValue(printerRepo),
             printerSettingsStoreProvider.overrideWithValue(
               FakePrinterSettingsStore(
@@ -156,6 +112,9 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Printer terhubung: RPP02N'), findsOneWidget);
+        final previewBytes = tester
+            .widget<PdfFormatPreview>(find.byType(PdfFormatPreview))
+            .bytes;
         await tester.ensureVisible(find.text('Cetak Struk + Checklist Gudang'));
         await tester.pumpAndSettle();
         await tester.runAsync(() async {
@@ -165,10 +124,22 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(printerRepo.lastWrittenBytes, isNotNull);
+        // Raster print of the preview document: GS v 0 image data,
+        // never monospace text lines.
+        final written = printerRepo.lastWrittenBytes!;
+        expect(written.take(2), <int>[0x1B, 0x40]);
         expect(
-          String.fromCharCodes(printerRepo.lastWrittenBytes!),
-          contains('STRUK PELANGGAN'),
+          _containsSequence(written, const <int>[0x1D, 0x76, 0x30, 0x00]),
+          isTrue,
         );
+        expect(
+          String.fromCharCodes(written),
+          isNot(contains('STRUK PELANGGAN')),
+        );
+        // The rasterizer received the exact preview PDF bytes.
+        expect(rasterizer.calls, 1);
+        expect(String.fromCharCodes(rasterizer.lastPdfBytes!.take(4)), '%PDF');
+        expect(rasterizer.lastPdfBytes, previewBytes);
         expect(pdfDelegate.layoutCalls, 0);
         expect(pdfDelegate.shareCalls, 0);
         // Android print page has no PDF button/option/text at all.
@@ -190,6 +161,7 @@ void main() {
         devices: const <PrinterDevice>[rpp02n],
       );
       final pdfDelegate = _FakePdfDelegate();
+      final rasterizer = FakePdfPageRasterizer();
       final container = ProviderContainer(
         overrides: [
           appConfigProvider.overrideWithValue(
@@ -198,6 +170,7 @@ void main() {
           authRepositoryProvider.overrideWithValue(_FakeAuthRepo()),
           salesRepositoryProvider.overrideWithValue(_FakeSalesRepo()),
           invoicePrintDelegateProvider.overrideWithValue(pdfDelegate),
+          pdfPageRasterizerProvider.overrideWithValue(rasterizer),
           printerRepositoryProvider.overrideWithValue(printerRepo),
           printerSettingsStoreProvider.overrideWithValue(
             FakePrinterSettingsStore(),
@@ -239,14 +212,85 @@ void main() {
 
       expect(printerRepo.lastWrittenBytes, isNotNull);
       expect(
-        String.fromCharCodes(printerRepo.lastWrittenBytes!),
-        contains('STRUK PELANGGAN'),
+        _containsSequence(printerRepo.lastWrittenBytes!, const <int>[
+          0x1D,
+          0x76,
+          0x30,
+          0x00,
+        ]),
+        isTrue,
       );
+      expect(
+        String.fromCharCodes(printerRepo.lastWrittenBytes!),
+        isNot(contains('STRUK PELANGGAN')),
+      );
+      expect(rasterizer.calls, 1);
       expect(pdfDelegate.layoutCalls, 0);
       expect(pdfDelegate.shareCalls, 0);
       await container.read(authControllerProvider.notifier).logout();
       await tester.pumpWidget(const SizedBox.shrink());
     });
+
+    testWidgets(
+      'raster failure shows coded error and never falls back to text',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(420, 1400));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final printerRepo = FakePrinterRepository()..connected = true;
+        final pdfDelegate = _FakePdfDelegate();
+        final rasterizer = FakePdfPageRasterizer(fail: true);
+        final container = ProviderContainer(
+          overrides: [
+            appConfigProvider.overrideWithValue(
+              AppConfig.fromRaw('http://localhost:8000/api/v1'),
+            ),
+            authRepositoryProvider.overrideWithValue(_FakeAuthRepo()),
+            salesRepositoryProvider.overrideWithValue(_FakeSalesRepo()),
+            invoicePrintDelegateProvider.overrideWithValue(pdfDelegate),
+            pdfPageRasterizerProvider.overrideWithValue(rasterizer),
+            printerRepositoryProvider.overrideWithValue(printerRepo),
+            printerSettingsStoreProvider.overrideWithValue(
+              FakePrinterSettingsStore(
+                saved: const PrinterDevice(
+                  name: 'RPP02N',
+                  macAddress: 'AA:BB:CC:DD:EE:FF',
+                ),
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        await container.read(authControllerProvider.notifier).restoreSession();
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(
+              home: InvoicePreviewPage(saleId: 12, useNativePdfPreview: false),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(find.text('Cetak Struk Saja'));
+        await tester.pumpAndSettle();
+        await tester.runAsync(() async {
+          await tester.tap(find.text('Cetak Struk Saja'));
+          await Future<void>.delayed(const Duration(seconds: 2));
+        });
+        await tester.pumpAndSettle();
+
+        expect(find.text('Cetak Langsung Gagal'), findsOneWidget);
+        expect(find.textContaining('raster_gagal'), findsOneWidget);
+        expect(find.textContaining('PDF'), findsNothing);
+        expect(printerRepo.lastWrittenBytes, isNull);
+        expect(pdfDelegate.layoutCalls, 0);
+
+        await tester.tap(find.text('Tutup'));
+        await tester.pumpAndSettle();
+        await container.read(authControllerProvider.notifier).logout();
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
 
     testWidgets(
       'Android without printer shows card and settings dialog, never PDF',
@@ -257,6 +301,7 @@ void main() {
           devices: const <PrinterDevice>[],
         );
         final pdfDelegate = _FakePdfDelegate();
+        final rasterizer = FakePdfPageRasterizer();
         final container = ProviderContainer(
           overrides: [
             appConfigProvider.overrideWithValue(
@@ -265,6 +310,7 @@ void main() {
             authRepositoryProvider.overrideWithValue(_FakeAuthRepo()),
             salesRepositoryProvider.overrideWithValue(_FakeSalesRepo()),
             invoicePrintDelegateProvider.overrideWithValue(pdfDelegate),
+            pdfPageRasterizerProvider.overrideWithValue(rasterizer),
             printerRepositoryProvider.overrideWithValue(printerRepo),
             printerSettingsStoreProvider.overrideWithValue(
               FakePrinterSettingsStore(),
@@ -323,6 +369,7 @@ void main() {
           devices: const <PrinterDevice>[webPrinter],
         )..connected = true;
         final pdfDelegate = _FakePdfDelegate();
+        final rasterizer = FakePdfPageRasterizer();
         final container = ProviderContainer(
           overrides: [
             appConfigProvider.overrideWithValue(
@@ -331,6 +378,7 @@ void main() {
             authRepositoryProvider.overrideWithValue(_FakeAuthRepo()),
             salesRepositoryProvider.overrideWithValue(_FakeSalesRepo()),
             invoicePrintDelegateProvider.overrideWithValue(pdfDelegate),
+            pdfPageRasterizerProvider.overrideWithValue(rasterizer),
             printerRepositoryProvider.overrideWithValue(printerRepo),
             printerSettingsStoreProvider.overrideWithValue(
               FakePrinterSettingsStore(saved: webPrinter),
@@ -364,10 +412,21 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(printerRepo.lastWrittenBytes, isNotNull);
+        // Raster print of the preview document: GS v 0 image data,
+        // never monospace text lines.
+        final written = printerRepo.lastWrittenBytes!;
+        expect(written.take(2), <int>[0x1B, 0x40]);
         expect(
-          String.fromCharCodes(printerRepo.lastWrittenBytes!),
-          contains('STRUK PELANGGAN'),
+          _containsSequence(written, const <int>[0x1D, 0x76, 0x30, 0x00]),
+          isTrue,
         );
+        expect(
+          String.fromCharCodes(written),
+          isNot(contains('STRUK PELANGGAN')),
+        );
+        // The rasterizer received the exact preview PDF bytes.
+        expect(rasterizer.calls, 1);
+        expect(String.fromCharCodes(rasterizer.lastPdfBytes!.take(4)), '%PDF');
         expect(pdfDelegate.layoutCalls, 0);
 
         // PDF remains available on web as the explicit fallback.
@@ -395,6 +454,7 @@ void main() {
           authRepositoryProvider.overrideWithValue(_FakeAuthRepo()),
           salesRepositoryProvider.overrideWithValue(_FakeSalesRepo()),
           invoicePrintDelegateProvider.overrideWithValue(_FakePdfDelegate()),
+          pdfPageRasterizerProvider.overrideWithValue(FakePdfPageRasterizer()),
           printerRepositoryProvider.overrideWithValue(printerRepo),
           printerSettingsStoreProvider.overrideWithValue(
             FakePrinterSettingsStore(
@@ -449,26 +509,6 @@ void main() {
 
       await container.read(authControllerProvider.notifier).logout();
       await tester.pumpWidget(const SizedBox.shrink());
-    });
-
-    test('combined bytes contain both documents and cut commands', () async {
-      final invoice = _invoice(2);
-      final bytes = await buildInvoiceEscPosBytes(
-        invoice: invoice,
-        checklist: WarehouseChecklistData.fromInvoice(invoice),
-        includeInvoice: true,
-        includeChecklist: true,
-        columns: escPos80mmColumnsDirect,
-      );
-      final text = String.fromCharCodes(bytes);
-      expect(text, contains('STRUK PELANGGAN'));
-      expect(text, contains('CHECKLIST BARANG'));
-      // GS V cut command appears once per document.
-      var cuts = 0;
-      for (var i = 0; i + 1 < bytes.length; i++) {
-        if (bytes[i] == 0x1D && bytes[i + 1] == 0x56) cuts++;
-      }
-      expect(cuts, greaterThanOrEqualTo(2));
     });
   });
 }
@@ -532,4 +572,18 @@ class _FakePdfDelegate implements InvoicePrintDelegate {
     shareCalls++;
     return true;
   }
+}
+
+bool _containsSequence(List<int> bytes, List<int> sequence) {
+  for (var i = 0; i + sequence.length <= bytes.length; i++) {
+    var match = true;
+    for (var j = 0; j < sequence.length; j++) {
+      if (bytes[i + j] != sequence[j]) {
+        match = false;
+        break;
+      }
+    }
+    if (match) return true;
+  }
+  return false;
 }
