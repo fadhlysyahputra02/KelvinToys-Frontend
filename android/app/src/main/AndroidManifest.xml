@@ -1,5 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Update in-app: memasang APK pembaruan yang diunduh aplikasi
+         sendiri. Pengguna tetap harus mengizinkan "Install aplikasi
+         tidak dikenal" untuk Kelvin Toys dan menekan Install. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <!-- Bluetooth thermal printer (paired devices only, no discovery).
          BLUETOOTH_CONNECT is the Android 12+ runtime permission; the legacy
          permissions cover Android 11 and below. No location permission. -->
@@ -36,6 +40,17 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- FileProvider untuk menyerahkan APK pembaruan di cache
+             aplikasi ke installer Android (update in-app). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

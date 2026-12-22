@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Paths exposed through FileProvider. Only the app cache directory,
+     where the in-app update APK is downloaded before installing. -->
+<paths>
+    <cache-path
+        name="app_cache"
+        path="." />
+</paths>

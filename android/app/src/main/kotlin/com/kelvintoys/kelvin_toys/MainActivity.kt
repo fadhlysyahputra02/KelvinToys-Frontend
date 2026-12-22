@@ -13,6 +13,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private var localDraftDatabase: LocalDraftDatabase? = null
     private var printerBluetooth: PrinterBluetooth? = null
+    private var appUpdate: AppUpdate? = null
     private var pendingPermissionResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -32,6 +33,14 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             PrinterBluetooth.CHANNEL_NAME,
         ).setMethodCallHandler(printer)
+
+        val update = appUpdate ?: AppUpdate(applicationContext).also {
+            appUpdate = it
+        }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            AppUpdate.CHANNEL_NAME,
+        ).setMethodCallHandler(update)
 
         // Android 12+ BLUETOOTH_CONNECT permission requests happen here;
         // BLUETOOTH_CONNECT permission; requesting it (and opening the app
@@ -110,6 +119,7 @@ class MainActivity : FlutterActivity() {
         localDraftDatabase = null
         printerBluetooth?.shutdown()
         printerBluetooth = null
+        appUpdate = null
         super.onDestroy()
     }
 

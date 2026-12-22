@@ -9,6 +9,8 @@ import '../core/network/connection_status.dart';
 import '../core/realtime/reverb_client.dart';
 import '../core/theme/app_theme.dart';
 import '../core/widgets/app_snackbar.dart';
+import '../features/app_update/data/app_update_service.dart';
+import '../features/app_update/presentation/app_update_checker.dart';
 import '../features/auth/presentation/auth_controller.dart';
 import '../features/notifications/presentation/notifications_controller.dart';
 import 'router.dart';
@@ -34,6 +36,18 @@ class _KelvinToysAppState extends ConsumerState<KelvinToysApp>
         .read(connectionNoticeStreamProvider)
         .stream
         .listen(_onConnectionNotice);
+
+    // Update in-app (Android saja): cek sekali per sesi saat aplikasi
+    // dibuka. Di web service-nya no-op.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref
+          .read(appUpdateCheckerProvider)
+          .checkOnce(
+            contextProvider: () => rootNavigatorKey.currentContext,
+            service: ref.read(appUpdateServiceProvider),
+          );
+    });
 
     _authSub = ref.listenManual<AuthState>(authControllerProvider, (
       previous,

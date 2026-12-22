@@ -46,3 +46,9 @@ app.*.map.json
 
 # Firebase
 .firebase/
+# Release signing (lihat docs/update-in-app.md): keystore dan
+# passwordnya tidak pernah masuk repo.
+**/key.properties
+*.jks
+*.keystore
+android/key.properties
