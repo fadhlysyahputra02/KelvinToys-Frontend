@@ -43,3 +43,9 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Release signing (lihat docs/update-in-app.md): keystore dan
+# passwordnya tidak pernah masuk repo.
+**/key.properties
+*.jks
+*.keystore

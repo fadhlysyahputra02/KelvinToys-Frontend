@@ -51,6 +51,10 @@ import '../features/warehouse/presentation/warehouse_home_page.dart';
 import '../features/warehouse/presentation/warehouse_products_page.dart';
 import 'routes.dart';
 
+/// Root navigator key, dipakai dialog update in-app yang tampil dari
+/// app root di luar halaman mana pun.
+final rootNavigatorKey = GlobalKey<NavigatorState>();
+
 class _RouterRefreshNotifier extends ChangeNotifier {
   void refresh() => notifyListeners();
 }
@@ -112,6 +116,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   }
 
   return GoRouter(
+    navigatorKey: rootNavigatorKey,
     initialLocation: AppRoutes.startup,
     refreshListenable: refreshNotifier,
     redirect: (context, state) {
