@@ -16,6 +16,7 @@ import '../drafts/widgets/form_draft_banner.dart';
 import '../navigation/navigation_guard.dart';
 import '../network/connection_status.dart';
 import '../theme/app_theme.dart';
+import 'brand_logo.dart';
 import 'responsive_layout.dart';
 import 'status_badge.dart';
 
@@ -671,27 +672,7 @@ class _ShellTopBar extends ConsumerWidget {
           child: Row(
             children: [
               if (isCompact) ...[
-                Container(
-                  width: 34,
-                  height: 34,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    gradient: AppTheme.brandGradient,
-                    borderRadius: BorderRadius.circular(10),
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppTheme.primaryOrange.withValues(alpha: 0.25),
-                        blurRadius: 8,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  child: const Icon(
-                    Icons.storefront_rounded,
-                    size: 19,
-                    color: Colors.white,
-                  ),
-                ),
+                const BrandLogo(size: 36, borderRadius: 10, padding: 3),
                 const SizedBox(width: 10),
               ],
               Expanded(
@@ -934,27 +915,7 @@ class _DesktopSidebar extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      gradient: AppTheme.brandGradient,
-                      borderRadius: BorderRadius.circular(10),
-                      boxShadow: [
-                        BoxShadow(
-                          color: AppTheme.primaryOrange.withValues(alpha: 0.25),
-                          blurRadius: 8,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    child: const Icon(
-                      Icons.storefront_rounded,
-                      size: 20,
-                      color: Colors.white,
-                    ),
-                  ),
+                  const BrandLogo(size: 38, borderRadius: 10, padding: 3),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -1146,31 +1107,9 @@ class _MediumNavigationRail extends StatelessWidget {
                     labelType: NavigationRailLabelType.none,
                     onDestinationSelected: (idx) =>
                         onSelect(destinations[idx].route),
-                    leading: Padding(
-                      padding: const EdgeInsets.only(top: 10, bottom: 8),
-                      child: Container(
-                        width: 38,
-                        height: 38,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          gradient: AppTheme.brandGradient,
-                          borderRadius: BorderRadius.circular(11),
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppTheme.primaryOrange.withValues(
-                                alpha: 0.25,
-                              ),
-                              blurRadius: 8,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                        child: const Icon(
-                          Icons.storefront_rounded,
-                          size: 20,
-                          color: Colors.white,
-                        ),
-                      ),
+                    leading: const Padding(
+                      padding: EdgeInsets.only(top: 10, bottom: 8),
+                      child: BrandLogo(size: 40, borderRadius: 11, padding: 3),
                     ),
                     destinations: destinations
                         .map(

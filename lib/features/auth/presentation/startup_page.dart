@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/routes.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/brand_logo.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import 'auth_controller.dart';
 
@@ -77,20 +78,7 @@ class StartupPage extends ConsumerWidget {
                   _ => Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Container(
-                        width: 60,
-                        height: 60,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          gradient: AppTheme.brandGradient,
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: const Icon(
-                          Icons.storefront_rounded,
-                          size: 32,
-                          color: Colors.white,
-                        ),
-                      ),
+                      const BrandLogo(size: 84, borderRadius: 20, padding: 6),
                       const SizedBox(height: 18),
                       const SizedBox(
                         width: 28,

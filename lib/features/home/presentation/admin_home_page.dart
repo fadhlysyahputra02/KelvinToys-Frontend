@@ -7,6 +7,7 @@ import '../../../core/drafts/local_draft_manager.dart';
 import '../../../core/drafts/widgets/form_draft_banner.dart';
 import '../../../core/network/connection_status.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/brand_logo.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../auth/domain/user_account.dart';
 import '../../auth/presentation/auth_controller.dart';
@@ -297,20 +298,12 @@ class _AdminHeroCard extends StatelessWidget {
     final identity = Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Container(
-          width: 56,
-          height: 56,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.18),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
-          ),
-          child: const Icon(
-            Icons.storefront_outlined,
-            color: Colors.white,
-            size: 28,
-          ),
+        const BrandLogo(
+          size: 58,
+          borderRadius: 16,
+          padding: 4,
+          elevated: false,
+          borderColor: Colors.white,
         ),
         const SizedBox(width: 16),
         Expanded(
