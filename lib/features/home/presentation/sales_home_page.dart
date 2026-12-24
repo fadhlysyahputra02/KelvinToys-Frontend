@@ -7,6 +7,7 @@ import '../../../core/drafts/local_draft_manager.dart';
 import '../../../core/drafts/widgets/form_draft_banner.dart';
 import '../../../core/network/connection_status.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/brand_logo.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../auth/presentation/auth_controller.dart';
@@ -134,19 +135,10 @@ class SalesHomePage extends ConsumerWidget {
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Container(
-                                width: 48,
-                                height: 48,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  gradient: AppTheme.brandGradient,
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                                child: const Icon(
-                                  Icons.badge_outlined,
-                                  color: Colors.white,
-                                  size: 24,
-                                ),
+                              const BrandLogo(
+                                size: 52,
+                                borderRadius: 14,
+                                padding: 4,
                               ),
                               const SizedBox(width: 14),
                               Flexible(

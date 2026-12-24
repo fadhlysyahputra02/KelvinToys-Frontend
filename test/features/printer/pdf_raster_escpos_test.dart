@@ -54,12 +54,39 @@ void main() {
       expect(rasterDotsForPaperWidthMm(48), greaterThanOrEqualTo(192));
     });
 
-    test('render dpi oversamples the head width', () {
+    test('render dpi maps page width 1:1 to head dot width', () {
       final dpi80 = rasterRenderDpi(widthMm: 80, dots: 576);
-      // Rendered page is ~1.5x the 576-dot head width.
-      expect(80 / 25.4 * dpi80, closeTo(864, 1));
+      // Rendered page matches the 576-dot head width 1:1 (no fractional blur).
+      expect(80 / 25.4 * dpi80, closeTo(576, 1));
       final dpi58 = rasterRenderDpi(widthMm: 58, dots: 384);
-      expect(58 / 25.4 * dpi58, closeTo(576, 1));
+      expect(58 / 25.4 * dpi58, closeTo(384, 1));
+    });
+
+    test(
+      'packRasterPage preserves crisp 1px alternating lines at 1:1 width',
+      () {
+        final page = _page(width: 576, height: 4, black: (x, y) => x.isEven);
+        final bytes = packRasterPage(page, targetDots: 576);
+        final chunks = _chunks(bytes);
+        expect(chunks, hasLength(1));
+        // Alternating black/white pixels (10101010 = 0xAA) stay sharp.
+        final firstRow = bytes.sublist(8, 8 + 72);
+        expect(firstRow.every((b) => b == 0xAA), isTrue);
+      },
+    );
+
+    test('packRasterPage center-crops +/-1px width rounding without blur', () {
+      // 578 px source (1px white margin each side + sharp 576px pattern).
+      final page = _page(
+        width: 578,
+        height: 4,
+        black: (x, y) => x >= 1 && x < 577 && (x - 1).isEven,
+      );
+      final bytes = packRasterPage(page, targetDots: 576);
+      final chunks = _chunks(bytes);
+      expect(chunks, hasLength(1));
+      final firstRow = bytes.sublist(8, 8 + 72);
+      expect(firstRow.every((b) => b == 0xAA), isTrue);
     });
   });
 

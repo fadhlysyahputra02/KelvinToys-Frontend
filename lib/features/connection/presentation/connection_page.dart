@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/brand_logo.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../data/connection_repository.dart';
 import 'connection_controller.dart';
@@ -102,28 +103,7 @@ class _HeaderSection extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        Center(
-          child: Container(
-            width: 64,
-            height: 64,
-            decoration: BoxDecoration(
-              gradient: AppTheme.brandGradient,
-              borderRadius: BorderRadius.circular(18),
-              boxShadow: [
-                BoxShadow(
-                  color: AppTheme.primaryOrange.withValues(alpha: 0.25),
-                  blurRadius: 14,
-                  offset: const Offset(0, 5),
-                ),
-              ],
-            ),
-            child: const Icon(
-              Icons.storefront_rounded,
-              size: 34,
-              color: Colors.white,
-            ),
-          ),
-        ),
+        const Center(child: BrandLogo(size: 80, borderRadius: 18, padding: 6)),
         const SizedBox(height: 16),
         Text(
           'Kelvin Toys',

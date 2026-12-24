@@ -6,6 +6,7 @@ import '../../../app/routes.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_filter_widgets.dart';
+import '../../../core/widgets/brand_logo.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../data/warehouse_repository.dart';
@@ -70,19 +71,32 @@ class _WarehouseHomePageState extends ConsumerState<WarehouseHomePage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'Halo, ${user?.name ?? 'Gudang'}',
-            style: theme.textTheme.headlineSmall?.copyWith(
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Cek barang pesanan yang sudah terkonfirmasi/final dan sesuaikan '
-            'qty fisik barang di gudang.',
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: AppTheme.mutedText,
-            ),
+          Row(
+            children: [
+              const BrandLogo(size: 52, borderRadius: 14, padding: 4),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Halo, ${user?.name ?? 'Gudang'}',
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Cek barang pesanan yang sudah terkonfirmasi/final dan sesuaikan '
+                      'qty fisik barang di gudang.',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: AppTheme.mutedText,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 16),
           LayoutBuilder(

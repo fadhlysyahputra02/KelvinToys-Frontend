@@ -285,43 +285,63 @@ class ReturnReceiptPdfRenderer {
 
   pw.Widget _buildItemBlock(ReturnReceiptItem item, int itemNumber) {
     final hasDiscount = !DecimalPrice.isZero(item.discountAllocated);
+    final numberColumnWidth = itemNumber >= 100
+        ? config.bodyFontSize * 2.5
+        : config.bodyFontSize * 1.9;
     return pw.Container(
-      padding: const pw.EdgeInsets.symmetric(vertical: 3),
+      padding: const pw.EdgeInsets.symmetric(vertical: 3.5),
       decoration: const pw.BoxDecoration(
         border: pw.Border(
-          bottom: pw.BorderSide(color: PdfColors.grey300, width: 0.4),
+          bottom: pw.BorderSide(color: PdfColors.grey600, width: 0.55),
         ),
       ),
-      child: pw.Column(
-        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+      child: pw.Row(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
-          pw.Text(
-            '$itemNumber. ${item.productName}',
-            style: pw.TextStyle(
-              fontSize: config.bodyFontSize,
-              fontWeight: pw.FontWeight.bold,
+          pw.SizedBox(
+            width: numberColumnWidth,
+            child: pw.Text(
+              '$itemNumber.',
+              style: pw.TextStyle(
+                fontSize: config.bodyFontSize,
+                fontWeight: pw.FontWeight.bold,
+              ),
             ),
           ),
-          pw.SizedBox(height: 2),
-          pw.Row(
-            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-            children: [
-              pw.Expanded(
-                child: pw.Text(
-                  '${item.returnPieces} pcs - Gross ${DecimalPrice.formatIdr(item.grossReturnAmount)}'
-                  '${hasDiscount ? ' - Pot. ${DecimalPrice.formatIdr(item.discountAllocated)}' : ''}',
-                  style: pw.TextStyle(fontSize: config.bodyFontSize),
+          pw.Expanded(
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+              children: [
+                pw.Text(
+                  item.productName,
+                  style: pw.TextStyle(
+                    fontSize: config.bodyFontSize,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
                 ),
-              ),
-              pw.SizedBox(width: 4),
-              pw.Text(
-                DecimalPrice.formatIdr(item.netRefundAmount),
-                style: pw.TextStyle(
-                  fontSize: config.bodyFontSize,
-                  fontWeight: pw.FontWeight.bold,
+                pw.SizedBox(height: 2),
+                pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  children: [
+                    pw.Expanded(
+                      child: pw.Text(
+                        '${item.returnPieces} pcs - Gross ${DecimalPrice.formatIdr(item.grossReturnAmount)}'
+                        '${hasDiscount ? ' - Pot. ${DecimalPrice.formatIdr(item.discountAllocated)}' : ''}',
+                        style: pw.TextStyle(fontSize: config.bodyFontSize),
+                      ),
+                    ),
+                    pw.SizedBox(width: 4),
+                    pw.Text(
+                      DecimalPrice.formatIdr(item.netRefundAmount),
+                      style: pw.TextStyle(
+                        fontSize: config.bodyFontSize,
+                        fontWeight: pw.FontWeight.bold,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ),
