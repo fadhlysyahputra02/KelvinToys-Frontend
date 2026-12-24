@@ -238,6 +238,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                                     )
                                   : const Text('Masuk'),
                             ),
+                            const SizedBox(height: 14),
+                            const AppVersionLabel(),
                           ],
                         ),
                       ),
@@ -262,8 +264,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     ),
                     textAlign: TextAlign.center,
                   ),
-                  const SizedBox(height: 12),
-                  const AppVersionLabel(),
                 ],
               ),
             ),

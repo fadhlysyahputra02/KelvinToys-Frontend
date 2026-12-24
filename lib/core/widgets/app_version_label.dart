@@ -1,15 +1,48 @@
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+/// Mengambil nomor versi (tanpa nomor build) dari isi version.json
+/// hasil `flutter build web`, misalnya
+/// `{"version":"1.0.1","build_number":"2"}` menjadi `1.0.1`.
+///
+/// Menerima Map hasil decode JSON maupun String JSON mentah.
+/// Mengembalikan null bila isinya tidak bisa dipahami.
+String? parseVersionJson(Object? data) {
+  try {
+    final decoded = data is String ? jsonDecode(data) : data;
+    if (decoded is! Map) return null;
+    final raw = decoded['version'];
+    if (raw is! String) return null;
+    final version = raw.split('+').first.trim();
+    return version.isEmpty ? null : version;
+  } catch (_) {
+    return null;
+  }
+}
+
 /// Nomor versi aplikasi yang terpasang/ter-build, tanpa nomor build.
 ///
-/// Di Android ini versionName, di web dibaca dari version.json hasil
-/// flutter build. Mengembalikan null bila versi tidak bisa dibaca,
-/// supaya labelnya cukup disembunyikan tanpa mengganggu halaman.
-/// Provider ini bisa di-override di tes.
+/// Di Android ini versionName dari PackageInfo. Di web, version.json
+/// diambil langsung dari origin yang sama memakai Dio: jalur plugin web
+/// package_info_plus terbukti tidak ikut ter-bundle pada build web
+/// Kelvin Toys (bundle live tidak memuat "version.json"), sehingga
+/// label versi tidak pernah tampil. Mengembalikan null bila versi
+/// tidak bisa dibaca, supaya labelnya cukup disembunyikan tanpa
+/// mengganggu halaman. Provider ini bisa di-override di tes.
 final appVersionProvider = FutureProvider<String?>((ref) async {
   try {
+    if (kIsWeb) {
+      final response = await Dio().getUri<Object?>(
+        Uri.base.resolve('version.json'),
+        options: Options(responseType: ResponseType.json),
+      );
+      return parseVersionJson(response.data);
+    }
     final info = await PackageInfo.fromPlatform();
     final version = info.version.split('+').first.trim();
     return version.isEmpty ? null : version;
