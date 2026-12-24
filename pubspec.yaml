@@ -53,6 +53,9 @@ dependencies:
   # Pinned: 1.2.2+ requires Flutter >=3.44; 1.2.1 is tested on
   # Flutter 3.35 / Dart 3.9, which this project targets.
   esc_pos_utils_plus: ^2.0.4
+  # Label nomor versi di login & Pengaturan. 9.x kompatibel dengan
+  # Dart 3.9 / Flutter 3.35.6; 10.x butuh Dart >=3.10.
+  package_info_plus: ^9.0.1
 
 dev_dependencies:
   flutter_test:

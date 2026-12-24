@@ -6,6 +6,7 @@ import '../../../app/back_navigation.dart';
 import '../../../app/routes.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_version_label.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import 'auth_controller.dart';
 
@@ -282,6 +283,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     ),
                     textAlign: TextAlign.center,
                   ),
+                  const SizedBox(height: 12),
+                  const AppVersionLabel(),
                 ],
               ),
             ),
