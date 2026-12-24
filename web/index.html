@@ -1,6 +1,27 @@
 <!DOCTYPE html>
 <html>
 <head>
+  <script>
+    // Alamat bawaan Firebase tidak diizinkan backend (CORS hanya untuk
+    // domain resmi), jadi alihkan sebelum Flutter dimuat.
+    (function () {
+      var targets = {
+        'kelvintoys.web.app': 'https://kelvintoys.web.id',
+        'kelvintoys.firebaseapp.com': 'https://kelvintoys.web.id',
+        'kelvintoys-dev.web.app': 'https://dev.kelvintoys.web.id',
+        'kelvintoys-dev.firebaseapp.com': 'https://dev.kelvintoys.web.id'
+      };
+      var target = targets[window.location.hostname];
+      if (target) {
+        window.location.replace(
+          target +
+            window.location.pathname +
+            window.location.search +
+            window.location.hash
+        );
+      }
+    })();
+  </script>
   <!--
     If you are serving your web app in a path other than the root, change the
     href value below to reflect the base path you are serving from.
