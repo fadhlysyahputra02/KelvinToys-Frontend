@@ -61,6 +61,17 @@ void main() {
 
     expect(find.text('Versi 1.0.1'), findsOneWidget);
     expect(find.textContaining('+2'), findsNothing);
+    // Label harus di dalam kartu login, tepat di bawah tombol Masuk,
+    // supaya langsung terlihat tanpa scroll.
+    expect(
+      find.ancestor(of: find.text('Versi 1.0.1'), matching: find.byType(Card)),
+      findsOneWidget,
+    );
+    final masukY = tester.getCenter(find.text('Masuk')).dy;
+    final versiY = tester.getCenter(find.text('Versi 1.0.1')).dy;
+    final periksaY = tester.getCenter(find.text('Periksa Koneksi Backend')).dy;
+    expect(versiY, greaterThan(masukY));
+    expect(versiY, lessThan(periksaY));
   });
 
   testWidgets('halaman pengaturan menampilkan versi tanpa nomor build', (
@@ -75,6 +86,25 @@ void main() {
     expect(find.text('Versi Aplikasi'), findsOneWidget);
     expect(find.text('Versi 1.0.1'), findsOneWidget);
     expect(find.textContaining('+2'), findsNothing);
+  });
+
+  test('parseVersionJson mengambil versi tanpa nomor build', () {
+    expect(
+      parseVersionJson({
+        'app_name': 'kelvin_toys',
+        'version': '1.0.1',
+        'build_number': '2',
+        'package_name': 'kelvin_toys',
+      }),
+      '1.0.1',
+    );
+    expect(
+      parseVersionJson('{"version":"1.0.1+2","build_number":"2"}'),
+      '1.0.1',
+    );
+    expect(parseVersionJson({'build_number': '2'}), isNull);
+    expect(parseVersionJson('bukan json'), isNull);
+    expect(parseVersionJson(null), isNull);
   });
 
   testWidgets('label versi tersembunyi bila versi gagal dibaca', (
