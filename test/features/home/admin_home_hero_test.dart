@@ -5,6 +5,8 @@ import 'package:kelvin_toys/core/drafts/local_draft_manager.dart';
 import 'package:kelvin_toys/core/theme/app_theme.dart';
 import 'package:kelvin_toys/features/auth/domain/user_account.dart';
 import 'package:kelvin_toys/features/auth/presentation/auth_controller.dart';
+import 'package:kelvin_toys/features/home/data/admin_dashboard_repository.dart';
+import 'package:kelvin_toys/features/home/domain/admin_dashboard.dart';
 import 'package:kelvin_toys/features/home/presentation/admin_home_page.dart';
 
 class _FakeAuthController extends AuthController {
@@ -14,6 +16,12 @@ class _FakeAuthController extends AuthController {
 
   @override
   AuthState build() => AuthAuthenticated(user);
+}
+
+class _EmptyDashboardRepository implements AdminDashboardRepository {
+  @override
+  Future<AdminDashboardData> fetchDashboard() async =>
+      AdminDashboardData.fromJson(const <String, dynamic>{});
 }
 
 class _EmptyDraftManager extends LocalDraftManager {
@@ -36,6 +44,9 @@ Future<void> _pumpHome(
       overrides: [
         authControllerProvider.overrideWith(() => _FakeAuthController(user)),
         localDraftManagerProvider.overrideWith(_EmptyDraftManager.new),
+        adminDashboardRepositoryProvider.overrideWithValue(
+          _EmptyDashboardRepository(),
+        ),
       ],
       child: MaterialApp(theme: AppTheme.light(), home: const AdminHomePage()),
     ),
@@ -66,7 +77,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Administrator'), findsOneWidget);
-    expect(find.text('Semua Pesanan'), findsOneWidget);
+    expect(find.text('Penjualan 7 Hari Terakhir'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
