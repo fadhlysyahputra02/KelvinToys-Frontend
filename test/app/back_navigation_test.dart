@@ -62,6 +62,20 @@ void main() {
         expect(AppBackHistory.isFrontPage(path), isFalse, reason: path);
       }
     });
+
+    test('semua halaman utama gudang sama persis admin (double-back)', () {
+      const warehouseFrontPages = <String>[
+        AppRoutes.warehouseHome,
+        AppRoutes.warehouseChecklists,
+        AppRoutes.warehouseProducts,
+        AppRoutes.warehouseNotifications,
+      ];
+      for (final path in warehouseFrontPages) {
+        expect(AppBackHistory.isFrontPage(path), isTrue, reason: path);
+      }
+      // Detail checklist gudang adalah halaman dalam: back normal.
+      expect(AppBackHistory.isFrontPage('/gudang/checklist/4'), isFalse);
+    });
   });
 
   group('DoubleBackExitTracker', () {

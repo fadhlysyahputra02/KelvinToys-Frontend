@@ -345,6 +345,63 @@ void main() {
       expect(repository.lastAdjustBucket, 'sellable');
       expect(repository.lastAdjustReason, 'Hitung fisik gudang');
     });
+
+    testWidgets(
+      'pagination simetris tidak terpotong dan tile stok sejajar di mobile',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(360, 800));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final repository = _FakeWarehouseRepository()
+          ..productsPage = 2
+          ..productsLastPage = 3
+          ..productsTotal = 56;
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              warehouseRepositoryProvider.overrideWithValue(repository),
+            ],
+            child: const MaterialApp(
+              home: Scaffold(body: WarehouseProductsPage()),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Info halaman di tengah, kedua tombol sama lebar dan utuh
+        // di dalam layar 360px (tidak terpotong kanan seperti dulu).
+        expect(find.text('Halaman 2 dari 3'), findsOneWidget);
+        expect(find.text('56 barang'), findsOneWidget);
+        final previous = tester.getRect(
+          find.byKey(const ValueKey('warehouse-pagination-previous')),
+        );
+        final next = tester.getRect(
+          find.byKey(const ValueKey('warehouse-pagination-next')),
+        );
+        final info = tester.getRect(
+          find.byKey(const ValueKey('warehouse-pagination-info')),
+        );
+        expect(previous.width, closeTo(next.width, 0.1));
+        expect(previous.left, greaterThanOrEqualTo(0));
+        expect(next.right, lessThanOrEqualTo(360));
+        expect(info.center.dx, closeTo((previous.left + next.right) / 2, 1));
+        expect(find.text('Sebelumnya'), findsOneWidget);
+        expect(find.text('Berikutnya'), findsOneWidget);
+
+        // Empat tile stok sama lebar (grid 2 kolom sejajar).
+        for (final label in [
+          'Layak jual',
+          'Dibooking',
+          'Tersedia',
+          'Tidak layak jual',
+        ]) {
+          expect(find.text(label), findsOneWidget);
+        }
+        final editQty = tester.getRect(
+          find.widgetWithText(FilledButton, 'Edit Qty'),
+        );
+        expect(editQty.width, greaterThan(200));
+      },
+    );
   });
 }
 
@@ -390,6 +447,9 @@ class _FakeWarehouseRepository implements WarehouseRepository {
   int? lastAdjustQty;
   String? lastAdjustBucket;
   String? lastAdjustReason;
+  int productsPage = 1;
+  int productsLastPage = 1;
+  int productsTotal = 1;
 
   WarehouseChecklistDetail _detail() {
     WarehouseChecklistItem item(int id, String code) {
@@ -480,8 +540,8 @@ class _FakeWarehouseRepository implements WarehouseRepository {
     int page = 1,
     int perPage = 25,
   }) async {
-    return const WarehousePageResult(
-      items: [
+    return WarehousePageResult(
+      items: const [
         WarehouseProduct(
           id: 1,
           itemCode: 'WH-001',
@@ -497,10 +557,10 @@ class _FakeWarehouseRepository implements WarehouseRepository {
         ),
       ],
       pagination: PaginationMeta(
-        currentPage: 1,
+        currentPage: productsPage,
         perPage: 25,
-        total: 1,
-        lastPage: 1,
+        total: productsTotal,
+        lastPage: productsLastPage,
       ),
     );
   }

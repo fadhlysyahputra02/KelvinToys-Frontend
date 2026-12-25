@@ -161,25 +161,123 @@ class _WarehouseProductsPageState extends ConsumerState<WarehouseProductsPage> {
               const SizedBox(height: 12),
             ],
             if (_lastPage > 1)
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: _page > 1 ? () => _load(page: _page - 1) : null,
-                    icon: const Icon(Icons.chevron_left),
-                    label: const Text('Sebelumnya'),
-                  ),
-                  Text('Halaman $_page dari $_lastPage • $_total barang'),
-                  OutlinedButton.icon(
-                    onPressed: _page < _lastPage
-                        ? () => _load(page: _page + 1)
-                        : null,
-                    icon: const Icon(Icons.chevron_right),
-                    label: const Text('Berikutnya'),
-                  ),
-                ],
+              _WarehousePagination(
+                page: _page,
+                lastPage: _lastPage,
+                total: _total,
+                onPrevious: _page > 1 ? () => _load(page: _page - 1) : null,
+                onNext: _page < _lastPage ? () => _load(page: _page + 1) : null,
               ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Pagination simetris penuh lebar: tombol Sebelumnya dan Berikutnya
+/// sama lebar di kiri-kanan, info halaman tepat di tengah, tidak ada
+/// yang terpotong di layar mobile sempit.
+class _WarehousePagination extends StatelessWidget {
+  const _WarehousePagination({
+    required this.page,
+    required this.lastPage,
+    required this.total,
+    required this.onPrevious,
+    required this.onNext,
+  });
+
+  final int page;
+  final int lastPage;
+  final int total;
+  final VoidCallback? onPrevious;
+  final VoidCallback? onNext;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final buttonStyle = OutlinedButton.styleFrom(
+      minimumSize: const Size(0, 48),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      side: const BorderSide(color: AppTheme.orangeBorderTint),
+      foregroundColor: AppTheme.deepOrange,
+      backgroundColor: AppTheme.cardSurface,
+      textStyle: theme.textTheme.labelLarge?.copyWith(
+        fontWeight: FontWeight.w700,
+      ),
+    );
+    return Container(
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: AppTheme.cardSurface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppTheme.subtleBorder),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0A7C2D12),
+            blurRadius: 16,
+            offset: Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: OutlinedButton.icon(
+              key: const ValueKey('warehouse-pagination-previous'),
+              style: buttonStyle,
+              onPressed: onPrevious,
+              icon: const Icon(Icons.chevron_left_rounded, size: 20),
+              label: const Text(
+                'Sebelumnya',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Halaman $page dari $lastPage',
+                  key: const ValueKey('warehouse-pagination-info'),
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.inkText,
+                  ),
+                ),
+                Text(
+                  '$total barang',
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: AppTheme.mutedText,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: OutlinedButton.icon(
+              key: const ValueKey('warehouse-pagination-next'),
+              style: buttonStyle,
+              onPressed: onNext,
+              iconAlignment: IconAlignment.end,
+              icon: const Icon(Icons.chevron_right_rounded, size: 20),
+              label: const Text(
+                'Berikutnya',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -195,15 +293,53 @@ class _WarehouseProductCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Card(
+    final reservedTotal = product.reservedStock + product.tempReservedStock;
+    return Container(
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Colors.white, Color(0xFFFFFBF7)],
+        ),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: AppTheme.subtleBorder),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0D7C2D12),
+            blurRadius: 20,
+            offset: Offset(0, 8),
+          ),
+        ],
+      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    gradient: AppTheme.brandGradient,
+                    borderRadius: BorderRadius.circular(14),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x33EA580C),
+                        blurRadius: 12,
+                        offset: Offset(0, 5),
+                      ),
+                    ],
+                  ),
+                  child: const Icon(
+                    Icons.inventory_2_rounded,
+                    color: Colors.white,
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -211,88 +347,188 @@ class _WarehouseProductCard extends StatelessWidget {
                       Text(
                         '${product.itemCode} — ${product.name}',
                         style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
+                          fontWeight: FontWeight.w800,
+                          color: AppTheme.inkText,
+                          letterSpacing: -0.2,
                         ),
                       ),
-                      Text(
-                        'Isi dus: ${product.piecesPerBox} pcs',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: AppTheme.mutedText,
+                      const SizedBox(height: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppTheme.orangeSoftTint,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: AppTheme.orangeBorderTint),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.widgets_outlined,
+                              size: 14,
+                              color: AppTheme.deepOrange,
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              'Isi dus: ${product.piecesPerBox} pcs',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: AppTheme.deepOrange,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
                   ),
                 ),
-                FilledButton.tonalIcon(
-                  onPressed: onEditQty,
-                  icon: const Icon(Icons.edit_outlined),
-                  label: const Text('Edit Qty'),
-                ),
               ],
             ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                _qtyChip(
-                  context,
-                  'Layak jual',
-                  '${product.formatQty(product.sellableStock)} '
-                      '(${product.sellableStock} pcs)',
-                  highlight: true,
+            const SizedBox(height: 14),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final tiles = <Widget>[
+                  _StockTile(
+                    icon: Icons.check_circle_outline_rounded,
+                    label: 'Layak jual',
+                    value:
+                        '${product.formatQty(product.sellableStock)} '
+                        '(${product.sellableStock} pcs)',
+                    highlight: true,
+                  ),
+                  _StockTile(
+                    icon: Icons.bookmark_border_rounded,
+                    label: 'Dibooking',
+                    value: '$reservedTotal pcs',
+                  ),
+                  _StockTile(
+                    icon: Icons.inventory_outlined,
+                    label: 'Tersedia',
+                    value: '${product.availableStock} pcs',
+                  ),
+                  _StockTile(
+                    icon: Icons.block_outlined,
+                    label: 'Tidak layak jual',
+                    value:
+                        '${product.formatQty(product.unsellableStock)} '
+                        '(${product.unsellableStock} pcs)',
+                  ),
+                ];
+                // Grid sejajar: 2 kolom di mobile, 4 kolom di layar lebar.
+                // Semua tile sama lebar dan sama tinggi per baris.
+                final columns = constraints.maxWidth >= 640 ? 4 : 2;
+                const spacing = 10.0;
+                final tileWidth =
+                    (constraints.maxWidth - spacing * (columns - 1)) / columns;
+                return Wrap(
+                  spacing: spacing,
+                  runSpacing: spacing,
+                  children: [
+                    for (final tile in tiles)
+                      SizedBox(width: tileWidth, child: tile),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 14),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: AppTheme.brandGradient,
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x33EA580C),
+                    blurRadius: 14,
+                    offset: Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: FilledButton.icon(
+                onPressed: onEditQty,
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(50),
+                  backgroundColor: Colors.transparent,
+                  shadowColor: Colors.transparent,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  textStyle: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
-                _qtyChip(
-                  context,
-                  'Dibooking',
-                  '${product.reservedStock + product.tempReservedStock} pcs',
-                ),
-                _qtyChip(context, 'Tersedia', '${product.availableStock} pcs'),
-                _qtyChip(
-                  context,
-                  'Tidak layak jual',
-                  '${product.formatQty(product.unsellableStock)} '
-                      '(${product.unsellableStock} pcs)',
-                ),
-              ],
+                icon: const Icon(Icons.edit_outlined, size: 19),
+                label: const Text('Edit Qty'),
+              ),
             ),
           ],
         ),
       ),
     );
   }
+}
 
-  Widget _qtyChip(
-    BuildContext context,
-    String label,
-    String value, {
-    bool highlight = false,
-  }) {
+class _StockTile extends StatelessWidget {
+  const _StockTile({
+    required this.icon,
+    required this.label,
+    required this.value,
+    this.highlight = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+  final bool highlight;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      constraints: const BoxConstraints(minHeight: 76),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: highlight ? AppTheme.orangeSoftTint : AppTheme.subtleSurface,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: highlight ? AppTheme.orangeBorderTint : AppTheme.subtleBorder,
         ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Text(
-            label,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: AppTheme.mutedText,
-              fontWeight: FontWeight.w600,
-            ),
+          Row(
+            children: [
+              Icon(
+                icon,
+                size: 15,
+                color: highlight ? AppTheme.deepOrange : AppTheme.mutedText,
+              ),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: highlight ? AppTheme.deepOrange : AppTheme.mutedText,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
           ),
+          const SizedBox(height: 5),
           Text(
             value,
-            style: Theme.of(
-              context,
-            ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.bold),
+            style: theme.textTheme.bodyMedium?.copyWith(
+              fontWeight: FontWeight.w800,
+              color: AppTheme.inkText,
+            ),
           ),
         ],
       ),
