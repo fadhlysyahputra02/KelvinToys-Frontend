@@ -8,6 +8,7 @@ import '../../../app/routes.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/utils/idempotency_key.dart';
 import '../../../core/widgets/app_snackbar.dart';
+import '../../../core/widgets/detail_label_value_row.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
 import '../../auth/domain/user_account.dart';
@@ -178,8 +179,7 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage>
       }).toList(),
       totalPieces: totalPcs,
       totalAmountFormatted: o.formattedTotalAmount,
-      warningText:
-          'Setelah dikonfirmasi, stok akan dibooking dan pesanan tidak dapat diedit atau dibatalkan oleh sales.',
+      warningText: 'Setelah dikonfirmasi, stok akan dibooking dan pesanan tidak dapat diedit atau dibatalkan oleh sales.',
     );
     if (ok != true || !mounted) return;
 
@@ -382,25 +382,47 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage>
                   ],
                 ),
                 const SizedBox(height: 8),
-                Text(
-                  'Pelanggan: ${o.displayCustomerName}'
-                  '${o.customerType == OrderCustomerType.master
-                      ? ' (Langganan)'
-                      : o.customerType == OrderCustomerType.manual
-                      ? ' (Manual)'
-                      : ''}',
+                DetailLabelValueRow(
+                  label: 'Pelanggan',
+                  value:
+                      '${o.displayCustomerName}'
+                      '${o.customerType == OrderCustomerType.master
+                          ? ' (Langganan)'
+                          : o.customerType == OrderCustomerType.manual
+                          ? ' (Manual)'
+                          : ''}',
                 ),
                 if (o.owner != null)
-                  Text('Pemilik pesanan (Sales): ${o.owner!.name}'),
+                  DetailLabelValueRow(
+                    label: 'Pemilik pesanan (Sales)',
+                    value: o.owner!.name,
+                  ),
                 if (o.updatedBy != null)
-                  Text('Terakhir diubah admin: ${o.updatedBy!.name}'),
+                  DetailLabelValueRow(
+                    label: 'Terakhir diubah admin',
+                    value: o.updatedBy!.name,
+                  ),
                 if (o.lastRevisionReason != null)
-                  Text('Alasan revisi: ${o.lastRevisionReason}'),
+                  DetailLabelValueRow(
+                    label: 'Alasan revisi',
+                    value: o.lastRevisionReason!,
+                  ),
                 if (o.cancelledBy != null)
-                  Text('Dibatalkan admin: ${o.cancelledBy!.name}'),
+                  DetailLabelValueRow(
+                    label: 'Dibatalkan admin',
+                    value: o.cancelledBy!.name,
+                  ),
                 if (o.cancellationReason != null)
-                  Text('Alasan pembatalan: ${o.cancellationReason}'),
-                if (o.notes != null) Text('Catatan: ${o.notes}'),
+                  DetailLabelValueRow(
+                    label: 'Alasan pembatalan',
+                    value: o.cancellationReason!,
+                  ),
+                if (o.notes != null)
+                  DetailLabelValueRow(
+                    label: 'Catatan',
+                    value: o.notes!,
+                    bottomPadding: 0,
+                  ),
               ],
             ),
           ),

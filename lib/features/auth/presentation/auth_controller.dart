@@ -6,6 +6,7 @@ import '../../../core/config/app_config.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_failure.dart';
 import '../data/auth_repository.dart';
+import '../data/last_username_store.dart';
 import '../domain/user_account.dart';
 
 /// Optional hooks registered by feature controllers to clear user-scoped caches
@@ -107,6 +108,7 @@ class AuthController extends Notifier<AuthState> {
       _clearUserCaches();
       state = AuthAuthenticated(user);
       _syncIdleTimer();
+      unawaited(_rememberUsername(user.username));
     } on SessionReplacedFailure catch (failure) {
       _clearUserCaches();
       state = AuthUnauthenticated(
@@ -146,8 +148,19 @@ class AuthController extends Notifier<AuthState> {
           .login(username: username, password: password);
       state = AuthAuthenticated(user);
       _syncIdleTimer();
+      unawaited(_rememberUsername(user.username));
     } finally {
       _isMutatingAuth = false;
+    }
+  }
+
+  /// Ingat username terakhir untuk prefill halaman login setelah logout.
+  /// Kegagalan penyimpanan lokal tidak boleh mengganggu alur auth.
+  Future<void> _rememberUsername(String username) async {
+    try {
+      await ref.read(lastUsernameStoreProvider).saveLastUsername(username);
+    } catch (_) {
+      // Abaikan: prefill hanya kenyamanan, bukan syarat login.
     }
   }
 
@@ -156,6 +169,10 @@ class AuthController extends Notifier<AuthState> {
     if (_isMutatingAuth) return;
     _isMutatingAuth = true;
     _stopIdleTimer();
+    final current = state;
+    if (current is AuthAuthenticated) {
+      unawaited(_rememberUsername(current.user.username));
+    }
 
     try {
       await ref.read(authRepositoryProvider).logout();

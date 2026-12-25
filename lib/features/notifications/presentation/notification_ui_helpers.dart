@@ -79,3 +79,29 @@ String? resolveNotificationTarget(
 
 /// Label badge lonceng; dibatasi "99+" agar tidak melebar.
 String notificationBadgeLabel(int count) => count > 99 ? '99+' : '$count';
+
+/// Jam notifikasi dalam waktu Indonesia Barat (Asia/Jakarta, UTC+7),
+/// mis. "25 Des 2026 • 20.14 WIB". Selalu tanggal + jam agar tiap card
+/// jelas kapan notifikasi masuk, apa pun zona waktu perangkat.
+String notificationJakartaTimeLabel(DateTime? time) {
+  if (time == null) return '';
+  final jakarta = time.toUtc().add(const Duration(hours: 7));
+  const months = <String>[
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'Mei',
+    'Jun',
+    'Jul',
+    'Agu',
+    'Sep',
+    'Okt',
+    'Nov',
+    'Des',
+  ];
+  final hour = jakarta.hour.toString().padLeft(2, '0');
+  final minute = jakarta.minute.toString().padLeft(2, '0');
+  return '${jakarta.day} ${months[jakarta.month - 1]} ${jakarta.year} '
+      '• $hour.$minute WIB';
+}

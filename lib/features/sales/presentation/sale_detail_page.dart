@@ -7,6 +7,7 @@ import '../../../core/network/api_failure.dart';
 import '../../../core/utils/decimal_price.dart';
 import '../../../core/utils/indonesian_date.dart';
 import '../../../core/widgets/responsive_center_container.dart';
+import '../../../core/widgets/detail_label_value_row.dart';
 import '../../../core/widgets/responsive_layout.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../auth/domain/user_account.dart';
@@ -165,25 +166,42 @@ class _SaleDetailPageState extends ConsumerState<SaleDetailPage> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                if (s.saleDate != null) Text('No. Invoice: ${s.saleNumber}'),
-                Text(
-                  'Pelanggan: ${s.displayCustomerName}'
-                  '${s.customerType == OrderCustomerType.master
-                      ? ' (Langganan)'
-                      : s.customerType == OrderCustomerType.manual
-                      ? ' (Manual)'
-                      : ''}',
+                if (s.saleDate != null)
+                  DetailLabelValueRow(
+                    label: 'No. Invoice',
+                    value: s.saleNumber,
+                  ),
+                DetailLabelValueRow(
+                  label: 'Pelanggan',
+                  value:
+                      '${s.displayCustomerName}'
+                      '${s.customerType == OrderCustomerType.master
+                          ? ' (Langganan)'
+                          : s.customerType == OrderCustomerType.manual
+                          ? ' (Manual)'
+                          : ''}',
                 ),
                 if (s.salesOwner != null)
-                  Text('Sales Pemilik: ${s.salesOwner!.name}'),
-                if (s.finalizedBy != null)
-                  Text('Diproses Admin: ${s.finalizedBy!.name}'),
-                if (s.saleDate != null)
-                  Text(
-                    'Tanggal Penjualan: '
-                    '${formatIndonesianDateTime(s.saleDate!)}',
+                  DetailLabelValueRow(
+                    label: 'Sales Pemilik',
+                    value: s.salesOwner!.name,
                   ),
-                if (s.notes != null) Text('Catatan: ${s.notes}'),
+                if (s.finalizedBy != null)
+                  DetailLabelValueRow(
+                    label: 'Diproses Admin',
+                    value: s.finalizedBy!.name,
+                  ),
+                if (s.saleDate != null)
+                  DetailLabelValueRow(
+                    label: 'Tanggal Penjualan',
+                    value: formatIndonesianDateTime(s.saleDate!),
+                  ),
+                if (s.notes != null)
+                  DetailLabelValueRow(
+                    label: 'Catatan',
+                    value: s.notes!,
+                    bottomPadding: 0,
+                  ),
               ],
             ),
           ),
@@ -336,17 +354,33 @@ class _SaleDetailPageState extends ConsumerState<SaleDetailPage> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                Text('Metode: ${p.paymentMethod.displayLabel}'),
-                Text('Transfer: ${DecimalPrice.formatIdr(p.transferAmount)}'),
-                Text(
-                  'Tunai Diterima: ${DecimalPrice.formatIdr(p.cashTendered)}',
+                DetailLabelValueRow(
+                  label: 'Metode',
+                  value: p.paymentMethod.displayLabel,
                 ),
-                Text(
-                  'Tunai Digunakan: ${DecimalPrice.formatIdr(p.cashApplied)}',
+                DetailLabelValueRow(
+                  label: 'Transfer',
+                  value: DecimalPrice.formatIdr(p.transferAmount),
                 ),
-                Text('Kembalian: ${DecimalPrice.formatIdr(p.changeAmount)}'),
+                DetailLabelValueRow(
+                  label: 'Tunai Diterima',
+                  value: DecimalPrice.formatIdr(p.cashTendered),
+                ),
+                DetailLabelValueRow(
+                  label: 'Tunai Digunakan',
+                  value: DecimalPrice.formatIdr(p.cashApplied),
+                ),
+                DetailLabelValueRow(
+                  label: 'Kembalian',
+                  value: DecimalPrice.formatIdr(p.changeAmount),
+                  bottomPadding: p.transferReference != null ? 5 : 0,
+                ),
                 if (p.transferReference != null)
-                  Text('Referensi Transfer: ${p.transferReference}'),
+                  DetailLabelValueRow(
+                    label: 'Referensi Transfer',
+                    value: p.transferReference!,
+                    bottomPadding: 0,
+                  ),
               ],
             ),
           ),
