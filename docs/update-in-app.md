@@ -98,15 +98,15 @@ production masuk foldernya masing-masing dan tidak pernah tertukar:
 Script menjalankan `flutter build apk --release --split-per-abi` dengan
 config environment tersebut, lalu menyalin hasilnya ke folder sendiri:
 
-- dev → `build/app/outputs/flutter-apk/apps-dev/`
-- production → `build/app/outputs/flutter-apk/app-production/`
+- dev → `build/apps-dev/`
+- production → `build/app-production/`
 
 Di dalam tiap folder ada:
 
 - `app-armeabi-v7a-release.apk` (HP lama 32-bit)
 - `app-arm64-v8a-release.apk` (HP baru 64-bit)
 - salinan bernama `kelvintoys testing v<versi>.apk` (dev) atau
-  `kelvintoys v<versi>.apk` (production) dari varian armeabi-v7a, untuk
+  `kelvintoys v<versi>.apk` (production) dari varian arm64-v8a (64-bit), untuk
   kirim/install manual.
 
 Di akhir, script mencetak isi folder tujuan, SHA-256, dan ukuran byte
@@ -130,12 +130,12 @@ backend environment yang sama, `public/app-updates/` (dev dan production
 foldernya terpisah mengikuti backend masing-masing), misalnya production:
 
 ```bash
-scp build/app/outputs/flutter-apk/app-production/app-armeabi-v7a-release.apk \
-    build/app/outputs/flutter-apk/app-production/app-arm64-v8a-release.apk \
+scp build/app-production/app-armeabi-v7a-release.apk \
+    build/app-production/app-arm64-v8a-release.apk \
     <user>@<vps>:<path-backend>/public/app-updates/
 ```
 
-Untuk dev, ambil dari `apps-dev/` dan upload ke backend dev. Nama file
+Untuk dev, ambil dari `build/apps-dev/` dan upload ke backend dev. Nama file
 bebas, yang penting URL finalnya HTTPS dan bisa diunduh tanpa login,
 contoh:
 `https://api.kelvintoys.web.id/app-updates/app-arm64-v8a-release.apk`.
