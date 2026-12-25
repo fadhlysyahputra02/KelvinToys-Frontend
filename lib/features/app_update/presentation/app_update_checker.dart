@@ -1,44 +1,133 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/app_update_service.dart';
 import 'app_update_dialog.dart';
 
+/// Waits until startup navigation has truly finished, so the update
+/// dialog is never shown during startup at all.
+///
+/// Two earlier strategies failed on a real device (2026-12-25):
+///
+/// * Showing right after the auth state settled: the go_router
+///   redirect that follows replaces the whole route stack and
+///   discards the dialog route (it flashed for milliseconds over the
+///   splash, then the dashboard landed without it).
+/// * Re-showing whenever navigation discarded the dialog: on the
+///   authenticated path the startup redirect chain is longer than
+///   the re-show attempts, so every attempt was discarded too and
+///   the dialog only ever survived at the login page.
+///
+/// This gate instead listens to route changes and only completes
+/// when ALL of these hold, continuously, for [quietPeriod]:
+///
+/// * the auth state has settled (not initializing),
+/// * the current location is not a startup location, and
+/// * no route change has happened during the quiet period
+///   (debounce: every route change restarts the timer).
+///
+/// The manifest fetch runs in parallel; only the dialog waits. Once
+/// the gate completes, the dialog is shown once over wherever the
+/// user landed: dashboard with an active session, login without one,
+/// or any other stable page.
+class StableRouteWaiter {
+  StableRouteWaiter({
+    required Listenable routeChanges,
+    required String? Function() currentLocation,
+    required bool Function() isAuthSettled,
+    this.quietPeriod = const Duration(milliseconds: 600),
+    this.unstableLocations = const <String>{'/startup', '/'},
+  }) : _routeChanges = routeChanges,
+       _currentLocation = currentLocation,
+       _isAuthSettled = isAuthSettled {
+    _routeChanges.addListener(_evaluate);
+    _evaluate();
+  }
+
+  final Listenable _routeChanges;
+  final String? Function() _currentLocation;
+  final bool Function() _isAuthSettled;
+
+  /// How long the route must stay unchanged (with auth settled and a
+  /// non-startup location) before it counts as stable.
+  final Duration quietPeriod;
+
+  /// Locations that mean startup is still running.
+  final Set<String> unstableLocations;
+
+  final Completer<void> _completer = Completer<void>();
+  Timer? _timer;
+  bool _disposed = false;
+
+  /// Completes once the route is stable. Never completes if startup
+  /// never settles; the dialog then simply does not appear this
+  /// session, which is safer than flashing and vanishing.
+  Future<void> get future => _completer.future;
+
+  bool get isStable => _completer.isCompleted;
+
+  /// Re-check conditions after something outside the router changed,
+  /// e.g. the auth state settling.
+  void poke() => _evaluate();
+
+  void _evaluate() {
+    if (_disposed || _completer.isCompleted) return;
+    _timer?.cancel();
+    _timer = null;
+
+    final location = _currentLocation();
+    final candidate =
+        _isAuthSettled() &&
+        location != null &&
+        location.isNotEmpty &&
+        !unstableLocations.contains(location);
+    if (!candidate) return;
+
+    _timer = Timer(quietPeriod, () {
+      // Re-check at fire time: conditions may have changed without a
+      // route notification (e.g. auth flipping back to initializing).
+      if (_disposed || _completer.isCompleted) return;
+      final locationNow = _currentLocation();
+      if (_isAuthSettled() &&
+          locationNow != null &&
+          locationNow.isNotEmpty &&
+          !unstableLocations.contains(locationNow)) {
+        _routeChanges.removeListener(_evaluate);
+        _completer.complete();
+      } else {
+        _evaluate();
+      }
+    });
+  }
+
+  void dispose() {
+    _disposed = true;
+    _timer?.cancel();
+    _routeChanges.removeListener(_evaluate);
+  }
+}
+
 /// Runs the update check at most once per app session.
 ///
 /// Wired from the app root right after the first frame: Android only
-/// (the service is a no-op on web), and the dialog never repeats within
-/// the session once the user postpones an optional update.
+/// (the service is a no-op on web). The manifest fetch starts
+/// immediately, but the dialog waits for [checkOnce]'s `readyToShow`,
+/// which the app root completes only when startup navigation is
+/// stable (see [StableRouteWaiter]). The dialog is therefore never
+/// shown during splash/startup, where route replacements discard it.
 ///
-/// Startup navigation is the hazard, in both directions:
-///
-/// * Shown during splash, the dialog is discarded by the redirect that
-///   follows the auth restore. Callers therefore pass [checkOnce]'s
-///   `readyToShow`, which completes when the auth state has settled;
-///   the manifest fetch runs in parallel, only the dialog waits.
-/// * That wait alone is not enough on the authenticated path. The auth
-///   state settling and the go_router redirect it triggers are not the
-///   same moment: the redirect replaces the whole route stack a frame
-///   or more later, and the dialog lives on that same root navigator,
-///   so a dialog shown right after `readyToShow` is still discarded
-///   when the dashboard route lands. On a real device this made the
-///   dialog appear only at the login page, never over the dashboard
-///   of an already signed-in session.
-///
-/// The dialog therefore reports whether the *user* postponed it
-/// ("Nanti"). A completion without that report means navigation
-/// discarded the route, and the dialog is shown again after the
-/// navigation settles, until the user decides. This holds over the
-/// dashboard, the login page, or anywhere else, with or without an
-/// active session.
+/// As a safety net the dialog still reports whether the *user*
+/// postponed it ("Nanti"); a completion without that report means
+/// navigation discarded the route anyway, and it is shown again.
+/// With the stability gate this should not happen during startup.
 class AppUpdateChecker {
   bool _hasChecked = false;
 
   bool get hasChecked => _hasChecked;
 
   /// Upper bound on re-shows after navigation discards the dialog.
-  /// Startup redirects settle within a couple of replacements; the
-  /// bound only guards against a pathological navigation loop.
   static const int _maxShowAttempts = 10;
 
   Future<void> checkOnce({
@@ -53,8 +142,8 @@ class AppUpdateChecker {
     final result = await service.checkForUpdate();
     if (result == null) return;
 
-    // Wait out the auth restore before showing anything, then one
-    // more frame so the redirect it triggered can start landing.
+    // Never show during startup: wait for a stable route, then one
+    // more frame so the final page is actually on screen.
     if (readyToShow != null) {
       await readyToShow;
       await WidgetsBinding.instance.endOfFrame;
@@ -71,9 +160,6 @@ class AppUpdateChecker {
       );
       if (postponedByUser) return;
 
-      // Discarded by navigation (e.g. the startup redirect landing
-      // after the auth state settled). Let that navigation finish,
-      // then show the dialog again over wherever the user landed.
       await WidgetsBinding.instance.endOfFrame;
       await WidgetsBinding.instance.endOfFrame;
     }

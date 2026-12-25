@@ -27,11 +27,17 @@ class _KelvinToysAppState extends ConsumerState<KelvinToysApp>
   StreamSubscription<ConnectionNoticeEvent>? _connNoticeSub;
   ProviderSubscription<AuthState>? _authSub;
 
-  /// Completes when the auth state first settles (authenticated,
-  /// unauthenticated, or restore failed). The update dialog waits for
-  /// this: shown during splash it is discarded by the redirect to the
-  /// dashboard/login that follows the auth restore.
-  final Completer<void> _authSettled = Completer<void>();
+  /// True once the auth state first settles (authenticated,
+  /// unauthenticated, or restore failed).
+  bool _authSettled = false;
+
+  /// Gates the update dialog until startup navigation is stable:
+  /// auth settled, location not splash/startup, and no route change
+  /// for a quiet period. Showing the dialog any earlier failed on a
+  /// real device twice: the startup redirect chain discarded it, so
+  /// with an active session it only flashed over the splash and the
+  /// dashboard landed without it.
+  StableRouteWaiter? _stableRouteWaiter;
 
   @override
   void initState() {
@@ -43,8 +49,17 @@ class _KelvinToysAppState extends ConsumerState<KelvinToysApp>
         .stream
         .listen(_onConnectionNotice);
 
+    final router = ref.read(appRouterProvider);
+    _stableRouteWaiter = StableRouteWaiter(
+      routeChanges: router.routerDelegate,
+      currentLocation: () =>
+          router.routerDelegate.currentConfiguration.uri.path,
+      isAuthSettled: () => _authSettled,
+    );
+
     // Update in-app (Android saja): cek sekali per sesi saat aplikasi
-    // dibuka. Di web service-nya no-op.
+    // dibuka. Di web service-nya no-op. Manifest diambil paralel,
+    // dialog menunggu route stabil.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ref
@@ -52,7 +67,7 @@ class _KelvinToysAppState extends ConsumerState<KelvinToysApp>
           .checkOnce(
             contextProvider: () => rootNavigatorKey.currentContext,
             service: ref.read(appUpdateServiceProvider),
-            readyToShow: _authSettled.future,
+            readyToShow: _stableRouteWaiter!.future,
           );
     });
 
@@ -60,8 +75,9 @@ class _KelvinToysAppState extends ConsumerState<KelvinToysApp>
       previous,
       next,
     ) {
-      if (next is! AuthInitializing && !_authSettled.isCompleted) {
-        _authSettled.complete();
+      if (next is! AuthInitializing && !_authSettled) {
+        _authSettled = true;
+        _stableRouteWaiter?.poke();
       }
       final prevUserId = previous is AuthAuthenticated
           ? previous.user.id
@@ -105,6 +121,7 @@ class _KelvinToysAppState extends ConsumerState<KelvinToysApp>
   void dispose() {
     _connNoticeSub?.cancel();
     _authSub?.close();
+    _stableRouteWaiter?.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
