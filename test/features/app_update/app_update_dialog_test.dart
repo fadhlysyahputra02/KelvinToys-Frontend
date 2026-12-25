@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kelvin_toys/core/config/app_config.dart';
 import 'package:kelvin_toys/features/app_update/data/app_update_service.dart';
@@ -224,15 +225,17 @@ void main() {
     expect(actions.installCalls, 0);
   });
 
-  test('prompt hanya mengecek sekali per sesi', () async {
-    final prompt = AppUpdatePrompt();
+  test('prompt unsupported tidak mengecek endpoint', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final notifier = container.read(appUpdatePromptProvider.notifier);
     final service = _UnsupportedService();
-    await prompt.ensureChecked(service);
-    await prompt.ensureChecked(service);
+    await notifier.ensureChecked(service);
+    await notifier.ensureChecked(service);
+    final state = container.read(appUpdatePromptProvider);
     expect(service.checkCalls, 0);
-    expect(prompt.result, isNull);
-    expect(prompt.result, isNull);
-    expect(prompt.isPostponed, isFalse);
+    expect(state.result, isNull);
+    expect(state.postponed, isFalse);
   });
 }
 

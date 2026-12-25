@@ -92,12 +92,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    // Gate dialog update untuk keadaan tanpa session login.
-    return AppUpdateGate(
-      child: PopScope(
-        canPop: false,
+    return PopScope(
+      canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
+        if (ref.read(appUpdatePromptProvider).isVisibleForAuth(authState)) {
+          return;
+        }
         await _doubleBackTracker.handleRootBack(
           now: ref.read(backExitClockProvider),
           onExit: ref.read(appExitActionProvider),
@@ -271,7 +272,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               ),
             ),
           ),
-        ),
         ),
       ),
     );

@@ -3,170 +3,166 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../auth/presentation/auth_controller.dart';
 import '../data/app_update_service.dart';
 import '../domain/app_update_manifest.dart';
 import 'app_update_dialog.dart';
 
-/// Session state for the in-app update prompt.
+/// Injectable clock for update-check cooldowns (overridable in tests).
+final appUpdateClockProvider = Provider<DateTime Function()>(
+  (ref) => DateTime.now,
+);
+
+/// Minimum delay before retrying a failed/empty update check automatically.
+final appUpdateRetryCooldownProvider = Provider<Duration>(
+  (ref) => const Duration(seconds: 30),
+);
+
+/// Immutable state for the in-app update prompt.
+@immutable
+class AppUpdatePromptState {
+  const AppUpdatePromptState({
+    this.result,
+    this.postponed = false,
+    this.isChecking = false,
+    this.lastAttemptAt,
+  });
+
+  final AppUpdateCheckResult? result;
+  final bool postponed;
+  final bool isChecking;
+  final DateTime? lastAttemptAt;
+
+  /// True when a newer build was found and the user has not postponed it.
+  bool get hasActivePrompt => result != null && !postponed;
+
+  /// The overlay should only render after startup auth settles on either an
+  /// authenticated session or the login screen — never over the splash/error
+  /// screen during initialization.
+  bool isVisibleForAuth(AuthState authState) =>
+      hasActivePrompt &&
+      (authState is AuthAuthenticated || authState is AuthUnauthenticated);
+
+  AppUpdatePromptState copyWith({
+    AppUpdateCheckResult? result,
+    bool? postponed,
+    bool? isChecking,
+    DateTime? lastAttemptAt,
+  }) {
+    return AppUpdatePromptState(
+      result: result ?? this.result,
+      postponed: postponed ?? this.postponed,
+      isChecking: isChecking ?? this.isChecking,
+      lastAttemptAt: lastAttemptAt ?? this.lastAttemptAt,
+    );
+  }
+}
+
+/// Manages checking `GET /app-update` and displaying the single app-level
+/// update overlay via [AppUpdateOverlayHost].
 ///
-/// The manifest is checked exactly once per session. The result is
-/// only *stored* here; rendering the prompt is the job of
-/// [AppUpdateGate] widgets hosted by the destination pages
-/// themselves (the authenticated shell and the login page).
-///
-/// Why an in-tree overlay and not a dialog route: every
-/// `showDialog` strategy failed on a real device (2026-12-25) with
-/// the same symptom — the dialog flashed over the splash/startup
-/// and was gone by the time the dashboard landed, surviving only
-/// on the login page after logout. Shown immediately, after auth
-/// settled, re-shown when discarded, after a route-stability quiet
-/// period, and finally hosted by the destination page: the
-/// Navigator route was discarded by this app's startup navigation
-/// chain every time, and widget tests never reproduced it.
-///
-/// So there is no route anymore. [AppUpdateGate] renders the
-/// prompt as an overlay (dark barrier + card) inside its own
-/// page's widget tree. Navigation cannot discard a widget that is
-/// part of the page: with an active session the shell gate shows
-/// it over the dashboard, without one the login gate shows it over
-/// the login page, and it stays until the user decides.
-class AppUpdatePrompt extends Notifier<AppUpdatePrompt> {
+/// Using an immutable [Notifier] state with a single host above `GoRouter`'s
+/// `Navigator` (inside `MaterialApp.router(builder: ...)`) avoids both:
+/// - `showDialog` routes being discarded by startup navigation redirects; and
+/// - page-scoped gates competing over ownership or tearing down / reparenting
+///   `AppShell` (`LayoutBuilder` + `ShellRoute` navigator `GlobalObjectKey`)
+///   when the update check completes after the dashboard mounts.
+class AppUpdatePromptNotifier extends Notifier<AppUpdatePromptState> {
   @override
-  AppUpdatePrompt build() => this;
+  AppUpdatePromptState build() => const AppUpdatePromptState();
 
-  AppUpdateCheckResult? _result;
-  bool _checkStarted = false;
-  bool _postponed = false;
-
-  /// The gate currently rendering the overlay, if any. Guards
-  /// against two gates (shell + login during a transition, or
-  /// nested pages) stacking two overlays.
-  Object? _owner;
-
-  AppUpdateCheckResult? get result => _result;
-  bool get isPostponed => _postponed;
-
-  /// Whether [gate] should render the overlay right now.
-  bool isVisibleFor(Object gate) =>
-      _result != null && !_postponed && _owner == gate;
-
-  /// Checks the manifest once per session and stores the result.
-  /// Safe to call from the app root and from every gate; only the
-  /// first call does work. Web is a no-op via the service.
-  Future<void> ensureChecked(AppUpdateService service) async {
-    if (_checkStarted) return;
-    _checkStarted = true;
+  /// Checks the manifest if supported, not currently in flight, no update has
+  /// been found yet, and (unless [force] is true) the retry cooldown elapsed.
+  Future<void> ensureChecked(
+    AppUpdateService service, {
+    bool force = false,
+  }) async {
     if (!service.isSupported) return;
-    _result = await service.checkForUpdate();
-    if (_result != null) ref.notifyListeners();
+    if (state.isChecking) return;
+    if (state.result != null) return;
+
+    final now = ref.read(appUpdateClockProvider)();
+    final lastAttemptAt = state.lastAttemptAt;
+    if (!force && lastAttemptAt != null) {
+      final cooldown = ref.read(appUpdateRetryCooldownProvider);
+      if (now.difference(lastAttemptAt) < cooldown) return;
+    }
+
+    state = state.copyWith(isChecking: true, lastAttemptAt: now);
+    AppUpdateCheckResult? result;
+    try {
+      result = await service.checkForUpdate();
+    } finally {
+      if (ref.mounted) {
+        final finishedAt = ref.read(appUpdateClockProvider)();
+        state = state.copyWith(
+          result: result,
+          isChecking: false,
+          lastAttemptAt: finishedAt,
+        );
+      }
+    }
   }
 
-  /// Atomically claims overlay ownership for [gate]. Returns true
-  /// when this gate may render the overlay.
-  bool claim(Object gate) {
-    if (_result == null || _postponed) return false;
-    if (_owner != null && _owner != gate) return false;
-    _owner = gate;
-    return true;
-  }
-
-  /// The owning gate unmounted (e.g. logout): free ownership so
-  /// the next page's gate renders the overlay there instead.
-  void release(Object gate) {
-    if (_owner != gate) return;
-    _owner = null;
-    // Called from a gate's dispose(): notifying synchronously would
-    // mark the unmounting gate's own watcher dirty. Defer so the
-    // next page's gate rebuilds on the following microtask.
-    scheduleMicrotask(() {
-      if (ref.mounted) ref.notifyListeners();
-    });
-  }
-
-  /// The user tapped "Nanti": hide for the rest of the session.
+  /// The user tapped "Nanti": hide for the rest of the session (ignored for
+  /// mandatory updates).
   void postpone() {
-    _postponed = true;
-    _owner = null;
-    ref.notifyListeners();
+    final result = state.result;
+    if (result == null || result.isMandatory) return;
+    state = state.copyWith(postponed: true);
   }
 }
 
 final appUpdatePromptProvider =
-    NotifierProvider<AppUpdatePrompt, AppUpdatePrompt>(AppUpdatePrompt.new);
+    NotifierProvider<AppUpdatePromptNotifier, AppUpdatePromptState>(
+      AppUpdatePromptNotifier.new,
+    );
 
-/// Hosts the update overlay for one destination page.
+/// Permanent app-level overlay host rendered in `MaterialApp.router(builder:)`.
 ///
-/// Wrap the authenticated shell and the login page with this. The
-/// overlay is a [Stack] layer over [child] in this page's own
-/// widget tree — not a Navigator route — so startup navigation
-/// cannot discard it. It appears as soon as this page is mounted
-/// and the stored check result is available, and stays until the
-/// user taps "Nanti" (never again this session) or installs.
-class AppUpdateGate extends ConsumerStatefulWidget {
-  const AppUpdateGate({required this.child, super.key});
+/// The `Stack` structure and [child] slot never change when the update overlay
+/// appears or disappears, so `GoRouter`, `AppShell`, and `LoginPage` are never
+/// unmounted or reparented, and both authenticated and unauthenticated flows
+/// share the exact same rendering path.
+class AppUpdateOverlayHost extends ConsumerWidget {
+  const AppUpdateOverlayHost({required this.child, super.key});
 
   final Widget child;
 
   @override
-  ConsumerState<AppUpdateGate> createState() => _AppUpdateGateState();
-}
-
-class _AppUpdateGateState extends ConsumerState<AppUpdateGate> {
-  // Saved so dispose() can release ownership without touching ref
-  // on an unmounting widget.
-  late final AppUpdatePrompt _prompt;
-
-  @override
-  void initState() {
-    super.initState();
-    _prompt = ref.read(appUpdatePromptProvider);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      unawaited(
-        ref
-            .read(appUpdatePromptProvider)
-            .ensureChecked(ref.read(appUpdateServiceProvider)),
-      );
-    });
-  }
-
-  @override
-  void dispose() {
-    // Free overlay ownership so the next page's gate (e.g. login
-    // after logout) can render it there.
-    _prompt.release(this);
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final prompt = ref.watch(appUpdatePromptProvider);
-    // Claim during build only records ownership; the first gate to
-    // build with a result wins, and the overlay is part of this
-    // same frame — no route, no post-frame dialog to discard.
-    final show = prompt.claim(this) && prompt.isVisibleFor(this);
-    if (!show) return widget.child;
+    final authState = ref.watch(authControllerProvider);
+    final show = prompt.isVisibleForAuth(authState);
 
     return Stack(
       children: [
-        widget.child,
-        Positioned.fill(
-          child: ColoredBox(
-            color: Colors.black54,
-            child: SafeArea(
-              child: Center(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(24),
-                  child: AppUpdateDialog(
-                    result: prompt.result!,
-                    actions: ref.read(appUpdateServiceProvider),
-                    onPostpone: prompt.postpone,
+        IgnorePointer(
+          ignoring: show,
+          child: ExcludeFocus(excluding: show, child: child),
+        ),
+        if (show)
+          Positioned.fill(
+            child: Stack(
+              children: [
+                const ModalBarrier(dismissible: false, color: Colors.black54),
+                SafeArea(
+                  child: Center(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(24),
+                      child: AppUpdateDialog(
+                        result: prompt.result!,
+                        actions: ref.read(appUpdateServiceProvider),
+                        onPostpone: ref
+                            .read(appUpdatePromptProvider.notifier)
+                            .postpone,
+                      ),
+                    ),
                   ),
                 ),
-              ),
+              ],
             ),
           ),
-        ),
       ],
     );
   }

@@ -37,15 +37,14 @@ class _KelvinToysAppState extends ConsumerState<KelvinToysApp>
         .stream
         .listen(_onConnectionNotice);
 
-    // Update in-app (Android saja): manifest dicek sekali per sesi
-    // sejak aplikasi dibuka, hasilnya disimpan. Dialognya sendiri
-    // ditampilkan gate di halaman tujuan (shell dashboard / login),
-    // bukan dari app root saat startup.
+    // Update in-app (Android saja): cek manifest sejak aplikasi dibuka,
+    // dan overlay ditampilkan terpusat oleh AppUpdateOverlayHost di
+    // MaterialApp.router(builder: ...), bukan per halaman atau dialog route.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(
         ref
-            .read(appUpdatePromptProvider)
+            .read(appUpdatePromptProvider.notifier)
             .ensureChecked(ref.read(appUpdateServiceProvider)),
       );
     });
@@ -104,6 +103,13 @@ class _KelvinToysAppState extends ConsumerState<KelvinToysApp>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final isActive = state == AppLifecycleState.resumed;
     ref.read(authControllerProvider.notifier).setAppActive(isActive);
+    if (isActive) {
+      unawaited(
+        ref
+            .read(appUpdatePromptProvider.notifier)
+            .ensureChecked(ref.read(appUpdateServiceProvider)),
+      );
+    }
   }
 
   @override
@@ -126,6 +132,8 @@ class _KelvinToysAppState extends ConsumerState<KelvinToysApp>
         scaffoldMessengerKey: rootScaffoldMessengerKey,
         theme: AppTheme.light(),
         routerConfig: router,
+        builder: (context, child) =>
+            AppUpdateOverlayHost(child: child ?? const SizedBox.shrink()),
       ),
     );
   }

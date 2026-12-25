@@ -289,6 +289,9 @@ class _AppShellState extends ConsumerState<AppShell> {
   Future<void> _handleShellSystemBack(bool didPop) async {
     if (didPop) return;
     final authState = ref.read(authControllerProvider);
+    if (ref.read(appUpdatePromptProvider).isVisibleForAuth(authState)) {
+      return;
+    }
     final role = authState is AuthAuthenticated ? authState.user.role : null;
 
     if (AppBackHistory.isFrontPage(widget.location)) {
@@ -447,13 +450,9 @@ class _AppShellState extends ConsumerState<AppShell> {
 
     _syncNavigationHistory();
 
-    // Gate dialog update: shell ini hanya mount setelah startup
-    // mendarat di halaman authenticated, jadi dialog yang lahir di
-    // sini tidak bisa terbuang redirect startup.
-    return AppUpdateGate(
-      child: PopScope(
-        canPop: false,
-        onPopInvokedWithResult: (didPop, _) => _handleShellSystemBack(didPop),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) => _handleShellSystemBack(didPop),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final sizeClass = ResponsiveBreakpoints.ofWidth(constraints.maxWidth);
@@ -527,7 +526,6 @@ class _AppShellState extends ConsumerState<AppShell> {
             ),
           );
         },
-        ),
       ),
     );
   }

@@ -7,14 +7,11 @@ enum _UpdatePhase { idle, downloading, downloaded, permissionNeeded, error }
 
 /// Update card shown once per session when a newer Android build exists.
 ///
-/// This is a plain widget, NOT a Navigator route: [AppUpdateGate]
-/// renders it as an overlay inside the destination page's own widget
-/// tree. Every `showDialog` strategy failed on a real device
-/// (2026-12-25): the dialog route flashed over the splash and was
-/// discarded by the startup navigation chain before the dashboard
-/// landed, no matter when it was shown. An overlay in the page tree
-/// cannot be discarded that way; it exists exactly while the shell
-/// or login page exists.
+/// This is a plain widget, NOT a Navigator route: [AppUpdateOverlayHost]
+/// renders it as a permanent app-level overlay above `GoRouter`'s
+/// `Navigator` inside `MaterialApp.router(builder: ...)`. Navigation
+/// redirects cannot discard it, and authenticated (`AppShell`) and
+/// unauthenticated (`LoginPage`) flows share the exact same host.
 ///
 /// Optional updates can be postponed with "Nanti". Mandatory updates
 /// (backend flag, or installed version below the minimum supported)
