@@ -25,6 +25,20 @@ String? parseVersionJson(Object? data) {
   }
 }
 
+/// URL version.json web dengan query cache-buster berbasis waktu.
+///
+/// Tanpa ini browser bisa menyajikan version.json lama dari cache
+/// (Firebase Hosting memberi Cache-Control max-age=3600 secara
+/// bawaan), sehingga label versi tetap nomor lama sampai sejam
+/// setelah deploy. Query yang selalu berubah memaksa browser
+/// mengambil file terbaru; firebase.json juga kini mengirim
+/// Cache-Control no-cache untuk /version.json sebagai lapis kedua.
+Uri versionJsonUri({Uri? base, DateTime? now}) {
+  final resolved = (base ?? Uri.base).resolve('version.json');
+  final stamp = (now ?? DateTime.now()).millisecondsSinceEpoch;
+  return resolved.replace(queryParameters: {'v': '$stamp'});
+}
+
 /// Nomor versi aplikasi yang terpasang/ter-build, tanpa nomor build.
 ///
 /// Di Android ini versionName dari PackageInfo. Di web, version.json
@@ -38,7 +52,7 @@ final appVersionProvider = FutureProvider<String?>((ref) async {
   try {
     if (kIsWeb) {
       final response = await Dio().getUri<Object?>(
-        Uri.base.resolve('version.json'),
+        versionJsonUri(),
         options: Options(responseType: ResponseType.json),
       );
       return parseVersionJson(response.data);
