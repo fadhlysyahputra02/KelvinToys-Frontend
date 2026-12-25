@@ -73,12 +73,12 @@ class _KelvinToysAppState extends ConsumerState<KelvinToysApp>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _backDispatcher = _RootDoubleBackDispatcher(
-      currentLocation: () => ref
-          .read(appRouterProvider)
-          .routerDelegate
-          .currentConfiguration
-          .uri
-          .path,
+      // router.state.uri adalah lokasi teratas yang sebenarnya.
+      // currentConfiguration.uri tertinggal di halaman induk setelah
+      // context.push halaman dalam (mis. /admin/barang saat Tambah
+      // Barang terbuka), sehingga back halaman dalam salah dianggap
+      // halaman depan dan memunculkan snackbar keluar.
+      currentLocation: () => ref.read(appRouterProvider).state.uri.path,
       shouldIntercept: () {
         // Dialog/bottom sheet terbuka di root navigator: back harus
         // menutupnya dulu, bukan prompt keluar.
