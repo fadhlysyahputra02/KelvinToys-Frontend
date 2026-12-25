@@ -13,6 +13,7 @@ import '../features/app_update/data/app_update_service.dart';
 import '../features/app_update/presentation/app_update_gate.dart';
 import '../features/auth/presentation/auth_controller.dart';
 import '../features/notifications/presentation/notifications_controller.dart';
+import 'back_navigation.dart';
 import 'router.dart';
 
 class KelvinToysApp extends ConsumerStatefulWidget {
@@ -22,15 +23,75 @@ class KelvinToysApp extends ConsumerStatefulWidget {
   ConsumerState<KelvinToysApp> createState() => _KelvinToysAppState();
 }
 
+/// Intercept system back at the root, before the Navigator pop
+/// disposition runs. PopScope inside the shell route alone is not
+/// reliable after navigating between top-level pages: the nested
+/// shell Navigator can resolve the back press itself, so the shell
+/// handler never runs and the app exits without the prompt.
+/// Front pages always get the double-back prompt here; everything
+/// else (inner pages, dialogs, form guards, update overlay)
+/// delegates to the normal router handling.
+class _RootDoubleBackDispatcher extends RootBackButtonDispatcher {
+  _RootDoubleBackDispatcher({
+    required this.currentLocation,
+    required this.shouldIntercept,
+    required this.clock,
+    required this.onExit,
+  });
+
+  final String Function() currentLocation;
+  final bool Function() shouldIntercept;
+  final DateTime Function() clock;
+  final Future<void> Function() onExit;
+
+  final DoubleBackExitTracker _tracker = DoubleBackExitTracker();
+  String? _lastLocation;
+
+  @override
+  Future<bool> didPopRoute() async {
+    final location = currentLocation();
+    if (location != _lastLocation) {
+      _lastLocation = location;
+      _tracker.reset();
+    }
+    if (!AppBackHistory.isFrontPage(location) || !shouldIntercept()) {
+      return super.didPopRoute();
+    }
+    await _tracker.handleRootBack(now: clock, onExit: onExit);
+    return true;
+  }
+}
+
 class _KelvinToysAppState extends ConsumerState<KelvinToysApp>
     with WidgetsBindingObserver {
   StreamSubscription<ConnectionNoticeEvent>? _connNoticeSub;
   ProviderSubscription<AuthState>? _authSub;
+  late final _RootDoubleBackDispatcher _backDispatcher;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _backDispatcher = _RootDoubleBackDispatcher(
+      currentLocation: () => ref
+          .read(appRouterProvider)
+          .routerDelegate
+          .currentConfiguration
+          .uri
+          .path,
+      shouldIntercept: () {
+        // Dialog/bottom sheet terbuka di root navigator: back harus
+        // menutupnya dulu, bukan prompt keluar.
+        if (rootNavigatorKey.currentState?.canPop() ?? false) {
+          return false;
+        }
+        // Overlay update menahan back lebih dulu.
+        final authState = ref.read(authControllerProvider);
+        return !ref.read(appUpdatePromptProvider).isVisibleForAuth(authState);
+      },
+      clock: () => ref.read(backExitClockProvider)(),
+      onExit: () => ref.read(appExitActionProvider)(),
+    );
 
     _connNoticeSub = ref
         .read(connectionNoticeStreamProvider)
@@ -131,7 +192,10 @@ class _KelvinToysAppState extends ConsumerState<KelvinToysApp>
         debugShowCheckedModeBanner: false,
         scaffoldMessengerKey: rootScaffoldMessengerKey,
         theme: AppTheme.light(),
-        routerConfig: router,
+        routeInformationProvider: router.routeInformationProvider,
+        routeInformationParser: router.routeInformationParser,
+        routerDelegate: router.routerDelegate,
+        backButtonDispatcher: _backDispatcher,
         builder: (context, child) =>
             AppUpdateOverlayHost(child: child ?? const SizedBox.shrink()),
       ),

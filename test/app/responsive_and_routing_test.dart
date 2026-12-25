@@ -29,6 +29,8 @@ import 'package:kelvin_toys/features/sales/data/sales_repository.dart';
 import 'package:kelvin_toys/features/sales/domain/sale.dart';
 import 'package:kelvin_toys/features/sales_management/data/sales_management_repository.dart';
 import 'package:kelvin_toys/features/sales_management/domain/sales_page_result.dart';
+import 'package:kelvin_toys/features/warehouse/data/warehouse_repository.dart';
+import 'package:kelvin_toys/features/warehouse/domain/warehouse_models.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 class _FakeAuthRepo implements AuthRepository {
@@ -416,6 +418,47 @@ const _adminUser = UserAccount(
   isActive: true,
 );
 
+const _warehouseUser = UserAccount(
+  id: 3,
+  name: 'Petugas Gudang',
+  username: 'gudang',
+  role: UserRole.warehouse,
+  isActive: true,
+);
+
+class _FakeWarehouseRepo extends Fake implements WarehouseRepository {
+  @override
+  Future<WarehousePageResult<WarehouseChecklistSummary>> fetchChecklists({
+    String status = 'pending',
+    String? search,
+    int page = 1,
+    int perPage = 25,
+  }) async => const WarehousePageResult(
+    items: <WarehouseChecklistSummary>[],
+    pagination: PaginationMeta(
+      currentPage: 1,
+      perPage: 25,
+      total: 0,
+      lastPage: 1,
+    ),
+  );
+
+  @override
+  Future<WarehousePageResult<WarehouseProduct>> fetchProducts({
+    String? search,
+    int page = 1,
+    int perPage = 25,
+  }) async => const WarehousePageResult(
+    items: <WarehouseProduct>[],
+    pagination: PaginationMeta(
+      currentPage: 1,
+      perPage: 25,
+      total: 0,
+      lastPage: 1,
+    ),
+  );
+}
+
 const _salesUser = UserAccount(
   id: 2,
   name: 'Budi Sales',
@@ -453,6 +496,7 @@ Widget _buildTestApp({
         ),
       ),
       authRepositoryProvider.overrideWithValue(authRepo),
+      warehouseRepositoryProvider.overrideWithValue(_FakeWarehouseRepo()),
       customersRepositoryProvider.overrideWithValue(
         customersRepo ?? _FakeCustomersRepo(),
       ),
@@ -1007,6 +1051,191 @@ void main() {
         expect(exitCalls, 1);
       },
     );
+
+    testWidgets('Gudang: back pertama selalu snackbar di semua halaman utama, '
+        'termasuk setelah pindah halaman lalu kembali Beranda', (tester) async {
+      AppSnackBar.resetDeduplicationForTest();
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      var exitCalls = 0;
+      var currentTime = DateTime.utc(2026, 12, 26, 2, 26, 0);
+      AppSnackBar.nowProvider = () => currentTime;
+      addTearDown(() => AppSnackBar.nowProvider = DateTime.now);
+
+      await tester.pumpWidget(
+        _buildTestApp(
+          authRepo: _FakeAuthRepo(_warehouseUser),
+          backClock: () => currentTime,
+          exitAction: () async {
+            exitCalls++;
+          },
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+
+      final router = ProviderScope.containerOf(
+        tester.element(find.byType(KelvinToysApp)),
+      ).read(appRouterProvider);
+      expect(
+        router.routerDelegate.currentConfiguration.uri.path,
+        AppRoutes.warehouseHome,
+      );
+
+      Future<void> expectFirstBackShowsSnackbar(String path) async {
+        await tester.binding.handlePopRoute();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(
+          find.text('Tekan kembali sekali lagi untuk menutup aplikasi'),
+          findsOneWidget,
+          reason: path,
+        );
+        expect(router.routerDelegate.currentConfiguration.uri.path, path);
+        expect(exitCalls, 0, reason: path);
+        // Snackbar hilang dan jendela double-back lewat sebelum
+        // pindah halaman, seperti pemakaian nyata.
+        await tester.pump(const Duration(seconds: 3));
+        currentTime = currentTime.add(const Duration(seconds: 1));
+      }
+
+      // Awal buka Beranda: back pertama snackbar.
+      await expectFirstBackShowsSnackbar(AppRoutes.warehouseHome);
+
+      // Pindah Checklist: back pertama tetap snackbar, tidak keluar.
+      await tester.tap(find.text('Checklist').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(
+        router.routerDelegate.currentConfiguration.uri.path,
+        AppRoutes.warehouseChecklists,
+      );
+      await expectFirstBackShowsSnackbar(AppRoutes.warehouseChecklists);
+
+      // Halaman utama lain: Barang & Qty juga snackbar.
+      await tester.tap(find.text('Barang & Qty').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(
+        router.routerDelegate.currentConfiguration.uri.path,
+        AppRoutes.warehouseProducts,
+      );
+      await expectFirstBackShowsSnackbar(AppRoutes.warehouseProducts);
+
+      // Kembali Beranda: hitungan mulai lagi, back pertama snackbar,
+      // back kedua dalam jendela baru keluar.
+      await tester.tap(find.text('Beranda').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(
+        router.routerDelegate.currentConfiguration.uri.path,
+        AppRoutes.warehouseHome,
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        find.text('Tekan kembali sekali lagi untuk menutup aplikasi'),
+        findsOneWidget,
+      );
+      expect(exitCalls, 0);
+
+      currentTime = currentTime.add(const Duration(seconds: 1));
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(exitCalls, 1);
+    });
+
+    testWidgets('Sales: back pertama selalu snackbar di semua halaman utama, '
+        'termasuk setelah pindah halaman lalu kembali Beranda', (tester) async {
+      AppSnackBar.resetDeduplicationForTest();
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      var exitCalls = 0;
+      var currentTime = DateTime.utc(2026, 12, 26, 2, 30, 0);
+      AppSnackBar.nowProvider = () => currentTime;
+      addTearDown(() => AppSnackBar.nowProvider = DateTime.now);
+
+      await tester.pumpWidget(
+        _buildTestApp(
+          authRepo: _FakeAuthRepo(_salesUser),
+          backClock: () => currentTime,
+          exitAction: () async {
+            exitCalls++;
+          },
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+
+      final router = ProviderScope.containerOf(
+        tester.element(find.byType(KelvinToysApp)),
+      ).read(appRouterProvider);
+      expect(
+        router.routerDelegate.currentConfiguration.uri.path,
+        AppRoutes.salesHome,
+      );
+
+      Future<void> expectFirstBackShowsSnackbar(String path) async {
+        await tester.binding.handlePopRoute();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(
+          find.text('Tekan kembali sekali lagi untuk menutup aplikasi'),
+          findsOneWidget,
+          reason: path,
+        );
+        expect(router.routerDelegate.currentConfiguration.uri.path, path);
+        expect(exitCalls, 0, reason: path);
+        await tester.pump(const Duration(seconds: 3));
+        currentTime = currentTime.add(const Duration(seconds: 1));
+      }
+
+      await expectFirstBackShowsSnackbar(AppRoutes.salesHome);
+
+      await tester.tap(find.text('Pesanan').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(
+        router.routerDelegate.currentConfiguration.uri.path,
+        AppRoutes.salesOrders,
+      );
+      await expectFirstBackShowsSnackbar(AppRoutes.salesOrders);
+
+      await tester.tap(find.text('Pelanggan').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(
+        router.routerDelegate.currentConfiguration.uri.path,
+        AppRoutes.salesCustomers,
+      );
+      await expectFirstBackShowsSnackbar(AppRoutes.salesCustomers);
+
+      await tester.tap(find.text('Beranda').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(
+        router.routerDelegate.currentConfiguration.uri.path,
+        AppRoutes.salesHome,
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        find.text('Tekan kembali sekali lagi untuk menutup aplikasi'),
+        findsOneWidget,
+      );
+      expect(exitCalls, 0);
+
+      currentTime = currentTime.add(const Duration(seconds: 1));
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(exitCalls, 1);
+    });
 
     testWidgets(
       'LoginPage prompts double-back confirmation before closing app',
