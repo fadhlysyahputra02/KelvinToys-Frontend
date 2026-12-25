@@ -10,36 +10,45 @@ import 'app_update_dialog.dart';
 /// Session state for the in-app update prompt.
 ///
 /// The manifest is checked exactly once per session. The result is
-/// only *stored* here; showing the dialog is the job of
+/// only *stored* here; rendering the prompt is the job of
 /// [AppUpdateGate] widgets hosted by the destination pages
 /// themselves (the authenticated shell and the login page).
 ///
-/// Why page-hosted: three startup-timing strategies failed on a real
-/// device (2026-12-25). A dialog shown from the app root during
-/// startup — immediately, after auth settled, re-shown when
-/// discarded, or after a route-stability quiet period — was always
-/// discarded by the startup redirect chain on the authenticated
-/// path, flashing over the splash and never surviving to the
-/// dashboard. A gate that lives inside the destination page cannot
-/// be discarded by startup navigation, because it only exists once
-/// that page has already landed: with an active session the shell
-/// gate shows the dialog over the dashboard, without one the login
-/// gate shows it over the login page.
+/// Why an in-tree overlay and not a dialog route: every
+/// `showDialog` strategy failed on a real device (2026-12-25) with
+/// the same symptom — the dialog flashed over the splash/startup
+/// and was gone by the time the dashboard landed, surviving only
+/// on the login page after logout. Shown immediately, after auth
+/// settled, re-shown when discarded, after a route-stability quiet
+/// period, and finally hosted by the destination page: the
+/// Navigator route was discarded by this app's startup navigation
+/// chain every time, and widget tests never reproduced it.
+///
+/// So there is no route anymore. [AppUpdateGate] renders the
+/// prompt as an overlay (dark barrier + card) inside its own
+/// page's widget tree. Navigation cannot discard a widget that is
+/// part of the page: with an active session the shell gate shows
+/// it over the dashboard, without one the login gate shows it over
+/// the login page, and it stays until the user decides.
 class AppUpdatePrompt extends Notifier<AppUpdatePrompt> {
   @override
   AppUpdatePrompt build() => this;
 
   AppUpdateCheckResult? _result;
   bool _checkStarted = false;
-  bool _showing = false;
   bool _postponed = false;
 
+  /// The gate currently rendering the overlay, if any. Guards
+  /// against two gates (shell + login during a transition, or
+  /// nested pages) stacking two overlays.
+  Object? _owner;
+
   AppUpdateCheckResult? get result => _result;
-  bool get isShowing => _showing;
   bool get isPostponed => _postponed;
 
-  /// Whether a gate may show the dialog right now.
-  bool get canShow => _result != null && !_showing && !_postponed;
+  /// Whether [gate] should render the overlay right now.
+  bool isVisibleFor(Object gate) =>
+      _result != null && !_postponed && _owner == gate;
 
   /// Checks the manifest once per session and stores the result.
   /// Safe to call from the app root and from every gate; only the
@@ -52,18 +61,32 @@ class AppUpdatePrompt extends Notifier<AppUpdatePrompt> {
     if (_result != null) ref.notifyListeners();
   }
 
-  /// Atomically claims the right to show the dialog, so two gates
-  /// (shell + login during a transition, or nested pages) can never
-  /// stack two dialogs.
-  bool claimShow() {
-    if (!canShow) return false;
-    _showing = true;
+  /// Atomically claims overlay ownership for [gate]. Returns true
+  /// when this gate may render the overlay.
+  bool claim(Object gate) {
+    if (_result == null || _postponed) return false;
+    if (_owner != null && _owner != gate) return false;
+    _owner = gate;
     return true;
   }
 
-  void releaseShow({required bool postponedByUser}) {
-    _showing = false;
-    if (postponedByUser) _postponed = true;
+  /// The owning gate unmounted (e.g. logout): free ownership so
+  /// the next page's gate renders the overlay there instead.
+  void release(Object gate) {
+    if (_owner != gate) return;
+    _owner = null;
+    // Called from a gate's dispose(): notifying synchronously would
+    // mark the unmounting gate's own watcher dirty. Defer so the
+    // next page's gate rebuilds on the following microtask.
+    scheduleMicrotask(() {
+      if (ref.mounted) ref.notifyListeners();
+    });
+  }
+
+  /// The user tapped "Nanti": hide for the rest of the session.
+  void postpone() {
+    _postponed = true;
+    _owner = null;
     ref.notifyListeners();
   }
 }
@@ -71,17 +94,14 @@ class AppUpdatePrompt extends Notifier<AppUpdatePrompt> {
 final appUpdatePromptProvider =
     NotifierProvider<AppUpdatePrompt, AppUpdatePrompt>(AppUpdatePrompt.new);
 
-/// Hosts the update dialog for one destination page.
+/// Hosts the update overlay for one destination page.
 ///
-/// Wrap the authenticated shell and the login page with this. When
-/// the page mounts (or the stored check result arrives while it is
-/// mounted), the dialog is shown from this page's own context after
-/// the frame, i.e. after the page is already on screen — startup
-/// redirects are finished by construction, so nothing can discard
-/// it. If navigation later discards the dialog before the user
-/// decides (e.g. logout to the login page), the next page's gate
-/// shows it again; once the user taps "Nanti" it never reappears
-/// this session.
+/// Wrap the authenticated shell and the login page with this. The
+/// overlay is a [Stack] layer over [child] in this page's own
+/// widget tree — not a Navigator route — so startup navigation
+/// cannot discard it. It appears as soon as this page is mounted
+/// and the stored check result is available, and stays until the
+/// user taps "Nanti" (never again this session) or installs.
 class AppUpdateGate extends ConsumerStatefulWidget {
   const AppUpdateGate({required this.child, super.key});
 
@@ -92,62 +112,62 @@ class AppUpdateGate extends ConsumerStatefulWidget {
 }
 
 class _AppUpdateGateState extends ConsumerState<AppUpdateGate> {
-  bool _scheduled = false;
+  // Saved so dispose() can release ownership without touching ref
+  // on an unmounting widget.
+  late final AppUpdatePrompt _prompt;
 
   @override
   void initState() {
     super.initState();
-    _scheduleShow();
-  }
-
-  @override
-  void didUpdateWidget(covariant AppUpdateGate oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // Shell child changed (user navigated inside the shell): if a
-    // dialog was discarded by that navigation, offer it again here.
-    _scheduleShow();
-  }
-
-  void _scheduleShow() {
-    if (_scheduled) return;
-    _scheduled = true;
+    _prompt = ref.read(appUpdatePromptProvider);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _scheduled = false;
-      if (mounted) unawaited(_maybeShow());
+      if (!mounted) return;
+      unawaited(
+        ref
+            .read(appUpdatePromptProvider)
+            .ensureChecked(ref.read(appUpdateServiceProvider)),
+      );
     });
   }
 
-  Future<void> _maybeShow() async {
-    final prompt = ref.read(appUpdatePromptProvider);
-    final service = ref.read(appUpdateServiceProvider);
-    await prompt.ensureChecked(service);
-    if (!mounted || !prompt.claimShow()) return;
-
-    var postponedByUser = false;
-    try {
-      postponedByUser = await showAppUpdateDialog(
-        context,
-        result: prompt.result!,
-        actions: service,
-      );
-    } finally {
-      prompt.releaseShow(postponedByUser: postponedByUser);
-    }
-
-    // Completed without the user deciding: navigation discarded the
-    // dialog while this page stayed alive. Offer it again on the
-    // next frame. If this gate unmounted instead (logout), the
-    // login page's gate takes over.
-    if (!postponedByUser && mounted) _scheduleShow();
+  @override
+  void dispose() {
+    // Free overlay ownership so the next page's gate (e.g. login
+    // after logout) can render it there.
+    _prompt.release(this);
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    // The check result may arrive after this page mounted; show the
-    // dialog then, still from this page.
-    ref.listen<AppUpdatePrompt>(appUpdatePromptProvider, (previous, next) {
-      if (next.canShow) _scheduleShow();
-    });
-    return widget.child;
+    final prompt = ref.watch(appUpdatePromptProvider);
+    // Claim during build only records ownership; the first gate to
+    // build with a result wins, and the overlay is part of this
+    // same frame — no route, no post-frame dialog to discard.
+    final show = prompt.claim(this) && prompt.isVisibleFor(this);
+    if (!show) return widget.child;
+
+    return Stack(
+      children: [
+        widget.child,
+        Positioned.fill(
+          child: ColoredBox(
+            color: Colors.black54,
+            child: SafeArea(
+              child: Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(24),
+                  child: AppUpdateDialog(
+                    result: prompt.result!,
+                    actions: ref.read(appUpdateServiceProvider),
+                    onPostpone: prompt.postpone,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }

@@ -5,7 +5,16 @@ import '../domain/app_update_manifest.dart';
 
 enum _UpdatePhase { idle, downloading, downloaded, permissionNeeded, error }
 
-/// Dialog shown once per session when a newer Android build exists.
+/// Update card shown once per session when a newer Android build exists.
+///
+/// This is a plain widget, NOT a Navigator route: [AppUpdateGate]
+/// renders it as an overlay inside the destination page's own widget
+/// tree. Every `showDialog` strategy failed on a real device
+/// (2026-12-25): the dialog route flashed over the splash and was
+/// discarded by the startup navigation chain before the dashboard
+/// landed, no matter when it was shown. An overlay in the page tree
+/// cannot be discarded that way; it exists exactly while the shell
+/// or login page exists.
 ///
 /// Optional updates can be postponed with "Nanti". Mandatory updates
 /// (backend flag, or installed version below the minimum supported)
@@ -17,10 +26,15 @@ class AppUpdateDialog extends StatefulWidget {
     super.key,
     required this.result,
     required this.actions,
+    required this.onPostpone,
   });
 
   final AppUpdateCheckResult result;
   final AppUpdateActions actions;
+
+  /// Called when the user taps "Nanti". The gate hides the overlay
+  /// and remembers the postponement for the rest of the session.
+  final VoidCallback onPostpone;
 
   @override
   State<AppUpdateDialog> createState() => _AppUpdateDialogState();
@@ -147,9 +161,10 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
     final theme = Theme.of(context);
     final notes = _manifest.releaseNotes;
     return PopScope(
-      // Mandatory updates and an in-flight download cannot be
-      // dismissed with the back button.
-      canPop: !_isMandatory && !_isDownloading,
+      // The overlay is not a route; the back button must not pop
+      // the page underneath it. "Nanti" is the explicit way out
+      // (absent for mandatory updates).
+      canPop: false,
       child: AlertDialog(
         icon: const Icon(Icons.system_update_alt_rounded, size: 36),
         title: Text(
@@ -249,7 +264,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
       return <Widget>[
         if (!_isMandatory)
           TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
+            onPressed: widget.onPostpone,
             child: const Text('Nanti'),
           ),
         OutlinedButton(
@@ -265,7 +280,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
     return <Widget>[
       if (!_isMandatory)
         TextButton(
-          onPressed: () => Navigator.of(context).pop(true),
+          onPressed: widget.onPostpone,
           child: const Text('Nanti'),
         ),
       FilledButton.icon(
@@ -283,29 +298,4 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
       ),
     ];
   }
-}
-
-/// Shows [AppUpdateDialog] for [result].
-///
-/// Returns true only when the user explicitly postpones with "Nanti".
-/// A null/false completion means the route was discarded underneath
-/// us (the startup redirect replaces the whole go_router stack, dialog
-/// included, because the dialog lives on that same root navigator) and
-/// the caller should show it again once navigation settles. The barrier
-/// is therefore not dismissible: an outside tap must not be mistaken
-/// for, or mask, that discard. Optional updates keep their explicit
-/// "Nanti" button; mandatory updates have no dismissal at all.
-Future<bool> showAppUpdateDialog(
-  BuildContext context, {
-  required AppUpdateCheckResult result,
-  required AppUpdateActions actions,
-}) async {
-  final postponed = await showDialog<bool>(
-    context: context,
-    useRootNavigator: true,
-    barrierDismissible: false,
-    builder: (dialogContext) =>
-        AppUpdateDialog(result: result, actions: actions),
-  );
-  return postponed ?? false;
 }
