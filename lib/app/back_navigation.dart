@@ -45,7 +45,7 @@ class DoubleBackExitTracker {
     AppSnackBar.showInfo(
       'Tekan kembali sekali lagi untuk menutup aplikasi',
       dedupeKey: 'exit_app_prompt',
-      cooldown: const Duration(milliseconds: 300),
+      cooldown: Duration.zero,
       duration: const Duration(seconds: 2),
       icon: Icons.exit_to_app_rounded,
     );
