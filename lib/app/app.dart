@@ -27,6 +27,12 @@ class _KelvinToysAppState extends ConsumerState<KelvinToysApp>
   StreamSubscription<ConnectionNoticeEvent>? _connNoticeSub;
   ProviderSubscription<AuthState>? _authSub;
 
+  /// Completes when the auth state first settles (authenticated,
+  /// unauthenticated, or restore failed). The update dialog waits for
+  /// this: shown during splash it is discarded by the redirect to the
+  /// dashboard/login that follows the auth restore.
+  final Completer<void> _authSettled = Completer<void>();
+
   @override
   void initState() {
     super.initState();
@@ -46,6 +52,7 @@ class _KelvinToysAppState extends ConsumerState<KelvinToysApp>
           .checkOnce(
             contextProvider: () => rootNavigatorKey.currentContext,
             service: ref.read(appUpdateServiceProvider),
+            readyToShow: _authSettled.future,
           );
     });
 
@@ -53,6 +60,9 @@ class _KelvinToysAppState extends ConsumerState<KelvinToysApp>
       previous,
       next,
     ) {
+      if (next is! AuthInitializing && !_authSettled.isCompleted) {
+        _authSettled.complete();
+      }
       final prevUserId = previous is AuthAuthenticated
           ? previous.user.id
           : null;
@@ -61,7 +71,7 @@ class _KelvinToysAppState extends ConsumerState<KelvinToysApp>
           (prevUserId != null && prevUserId != nextUserId)) {
         AppSnackBar.clearAll();
       }
-    });
+    }, fireImmediately: true);
   }
 
   void _onConnectionNotice(ConnectionNoticeEvent event) {
