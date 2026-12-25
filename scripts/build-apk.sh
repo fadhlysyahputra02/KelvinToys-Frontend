@@ -2,20 +2,20 @@
 # Build APK release Kelvin Toys per environment dan taruh hasilnya di
 # folder sendiri supaya APK dev dan production tidak pernah tertukar:
 #
-#   ./scripts/build-apk.sh dev         -> build/app/outputs/flutter-apk/apps-dev/
-#   ./scripts/build-apk.sh production  -> build/app/outputs/flutter-apk/app-production/
+#   ./scripts/build-apk.sh dev         -> build/apps-dev/
+#   ./scripts/build-apk.sh production  -> build/app-production/
 #
 # Di dalam folder tujuan ada APK split-per-abi (armeabi-v7a + arm64-v8a)
 # plus salinan bernama "kelvintoys testing v<versi>.apk" (dev) atau
-# "kelvintoys v<versi>.apk" (production) dari varian armeabi-v7a.
+# "kelvintoys v<versi>.apk" (production) dari varian arm64-v8a (64-bit).
 # Di akhir script mencetak isi folder, SHA-256, dan ukuran byte kedua APK
 # split untuk diisi ke manifest update in-app (docs/update-in-app.md).
 set -euo pipefail
 
 usage() {
   echo "Pemakaian: ./scripts/build-apk.sh dev|production" >&2
-  echo "  dev         build dengan config/development.json -> build/app/outputs/flutter-apk/apps-dev/" >&2
-  echo "  production  build dengan config/production.json  -> build/app/outputs/flutter-apk/app-production/" >&2
+  echo "  dev         build dengan config/development.json -> build/apps-dev/" >&2
+  echo "  production  build dengan config/production.json  -> build/app-production/" >&2
 }
 
 if [ "$#" -ne 1 ]; then
@@ -26,12 +26,12 @@ fi
 case "$1" in
   dev)
     config_file="config/development.json"
-    output_dir="build/app/outputs/flutter-apk/apps-dev"
+    output_dir="build/apps-dev"
     named_prefix="kelvintoys testing"
     ;;
   production)
     config_file="config/production.json"
-    output_dir="build/app/outputs/flutter-apk/app-production"
+    output_dir="build/app-production"
     named_prefix="kelvintoys"
     ;;
   *)
@@ -74,7 +74,7 @@ done
 mkdir -p "$output_dir"
 cp "$build_dir/$armeabi_apk" "$output_dir/$armeabi_apk"
 cp "$build_dir/$arm64_apk" "$output_dir/$arm64_apk"
-cp "$build_dir/$armeabi_apk" "$output_dir/$named_prefix v$version.apk"
+cp "$build_dir/$arm64_apk" "$output_dir/$named_prefix v$version.apk"
 
 echo
 echo "APK $1 versi $version ada di $output_dir/:"
