@@ -95,11 +95,14 @@ Widget _host(AppUpdateCheckResult result, _FakeActions actions) {
               Positioned.fill(
                 child: ColoredBox(
                   color: Colors.black54,
-                  child: Center(
-                    child: AppUpdateDialog(
-                      result: result,
-                      actions: actions,
-                      onPostpone: () => setState(() => visible = false),
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(24),
+                    child: Center(
+                      child: AppUpdateDialog(
+                        result: result,
+                        actions: actions,
+                        onPostpone: () => setState(() => visible = false),
+                      ),
                     ),
                   ),
                 ),
@@ -122,6 +125,9 @@ void main() {
     expect(find.text('Pembaruan Tersedia'), findsOneWidget);
     expect(find.textContaining('versi 1.0.2'), findsOneWidget);
     expect(find.textContaining('versi 1.0.1'), findsOneWidget);
+    expect(find.text('Terpasang'), findsOneWidget);
+    expect(find.text('Terbaru'), findsOneWidget);
+    expect(find.textContaining('Ukuran unduhan'), findsOneWidget);
     expect(find.text('Catatan rilis'), findsOneWidget);
     expect(find.text('- Perbaikan cetak struk'), findsOneWidget);
     expect(find.text('Nanti'), findsOneWidget);
@@ -193,12 +199,16 @@ void main() {
     expect(find.text('Buka Pengaturan'), findsOneWidget);
     expect(find.text('Lanjutkan'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('Buka Pengaturan'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Buka Pengaturan'));
     await tester.pumpAndSettle();
     expect(actions.openSettingsCalls, 1);
 
     // Setelah izin diberikan, Lanjutkan meneruskan unduhan.
     actions.canInstall = true;
+    await tester.ensureVisible(find.text('Lanjutkan'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Lanjutkan'));
     await tester.pumpAndSettle();
     expect(actions.downloadCalls, 1);

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -145,7 +146,7 @@ class AppUpdateOverlayHost extends ConsumerWidget {
           Positioned.fill(
             child: Stack(
               children: [
-                const ModalBarrier(dismissible: false, color: Colors.black54),
+                const Positioned.fill(child: _UpdateBarrier()),
                 SafeArea(
                   child: Center(
                     child: SingleChildScrollView(
@@ -164,6 +165,32 @@ class AppUpdateOverlayHost extends ConsumerWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// Halus: latar halaman di belakang overlay diburamkan dan digelapkan
+/// gradien biru tua, supaya kartu update terasa terangkat. Murni visual;
+/// mekanisme host overlay terpusat tidak berubah.
+class _UpdateBarrier extends StatelessWidget {
+  const _UpdateBarrier();
+
+  @override
+  Widget build(BuildContext context) {
+    return BackdropFilter(
+      filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              const Color(0xFF172554).withValues(alpha: 0.48),
+              Colors.black.withValues(alpha: 0.58),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
