@@ -144,4 +144,100 @@ void main() {
     expect(service.checkCalls, 1);
     expect(find.text('Pembaruan Tersedia'), findsNothing);
   });
+
+  testWidgets(
+    'sudah login: dialog terbuang redirect dashboard tampil lagi dan bertahan',
+    (tester) async {
+      final navigatorKey = GlobalKey<NavigatorState>();
+      final checker = AppUpdateChecker();
+      final service = _FakeService(_result());
+      final authSettled = Completer<void>();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: navigatorKey,
+          home: const Scaffold(body: Center(child: Text('Splash'))),
+        ),
+      );
+
+      unawaited(
+        checker.checkOnce(
+          contextProvider: () => navigatorKey.currentContext,
+          service: service,
+          readyToShow: authSettled.future,
+        ),
+      );
+      await tester.pump();
+
+      // Session aktif: auth selesai lebih dulu, dialog tampil, lalu
+      // redirect go_router mengganti seluruh stack ke dashboard dan
+      // membuang route dialog (perilaku perangkat nyata 1.0.4).
+      authSettled.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Pembaruan Tersedia'), findsOneWidget);
+
+      unawaited(
+        navigatorKey.currentState!.pushAndRemoveUntil(
+          MaterialPageRoute<void>(
+            builder: (_) =>
+                const Scaffold(body: Center(child: Text('Dashboard'))),
+          ),
+          (route) => false,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Dialog harus kembali di atas dashboard tanpa logout.
+      expect(find.text('Dashboard'), findsOneWidget);
+      expect(find.text('Pembaruan Tersedia'), findsOneWidget);
+
+      await tester.tap(find.text('Nanti'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pembaruan Tersedia'), findsNothing);
+      expect(service.checkCalls, 1);
+    },
+  );
+
+  testWidgets('belum login: dialog tampil bertahan di halaman login', (
+    tester,
+  ) async {
+    final navigatorKey = GlobalKey<NavigatorState>();
+    final checker = AppUpdateChecker();
+    final service = _FakeService(_result());
+    final authSettled = Completer<void>();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navigatorKey,
+        home: const Scaffold(body: Center(child: Text('Splash'))),
+      ),
+    );
+
+    unawaited(
+      checker.checkOnce(
+        contextProvider: () => navigatorKey.currentContext,
+        service: service,
+        readyToShow: authSettled.future,
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Pembaruan Tersedia'), findsNothing);
+
+    unawaited(
+      navigatorKey.currentState!.pushReplacement(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Center(child: Text('Login'))),
+        ),
+      ),
+    );
+    authSettled.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Login'), findsOneWidget);
+    expect(find.text('Pembaruan Tersedia'), findsOneWidget);
+
+    await tester.tap(find.text('Nanti'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pembaruan Tersedia'), findsNothing);
+  });
 }
