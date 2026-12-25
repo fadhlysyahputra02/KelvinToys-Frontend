@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +17,9 @@ class _FakeActions implements AppUpdateActions {
   int openSettingsCalls = 0;
   AppUpdateException? downloadError;
 
+  /// When set, download stays in the downloading phase until completed.
+  Completer<String>? downloadGate;
+
   @override
   Future<bool> canInstallPackages() async => canInstall;
 
@@ -29,7 +34,9 @@ class _FakeActions implements AppUpdateActions {
     void Function(double? progress)? onProgress,
   }) async {
     downloadCalls++;
-    onProgress?.call(0.5);
+    onProgress?.call(0.49);
+    final gate = downloadGate;
+    if (gate != null) return gate.future;
     final error = downloadError;
     if (error != null) throw error;
     onProgress?.call(1.0);
@@ -46,12 +53,15 @@ AppUpdateCheckResult _result({
   bool mandatory = false,
   int minSupported = 2,
   int installed = 2,
+  String installedName = '1.0.1',
+  int latestCode = 3,
+  String latestName = '1.0.2',
 }) {
   final manifest = AppUpdateManifest.fromJson(<String, dynamic>{
     'update_available': true,
     'platform': 'android',
-    'latest_version_code': 3,
-    'latest_version_name': '1.0.2',
+    'latest_version_code': latestCode,
+    'latest_version_name': latestName,
     'min_supported_version_code': minSupported,
     'mandatory': mandatory,
     'release_notes': '- Perbaikan cetak struk',
@@ -69,7 +79,7 @@ AppUpdateCheckResult _result({
     download: manifest.downloads['arm64-v8a']!,
     installed: InstalledAppInfo(
       versionCode: installed,
-      versionName: '1.0.1',
+      versionName: installedName,
       supportedAbis: const <String>['arm64-v8a'],
       cacheDirectoryPath: '/cache',
     ),
@@ -123,8 +133,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Pembaruan Tersedia'), findsOneWidget);
-    expect(find.textContaining('versi 1.0.2'), findsOneWidget);
-    expect(find.textContaining('versi 1.0.1'), findsOneWidget);
+    expect(find.text('1.0.2'), findsOneWidget);
+    expect(find.text('1.0.1'), findsOneWidget);
     expect(find.text('Terpasang'), findsOneWidget);
     expect(find.text('Terbaru'), findsOneWidget);
     expect(find.textContaining('Ukuran unduhan'), findsOneWidget);
@@ -234,6 +244,68 @@ void main() {
     expect(find.text('Coba Lagi'), findsOneWidget);
     expect(actions.installCalls, 0);
   });
+
+  testWidgets(
+    'lebar 360: versi penuh simetris, unduhan persen tunggal font wajar',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final actions = _FakeActions()..downloadGate = Completer<String>();
+      await tester.pumpWidget(
+        _host(
+          _result(
+            installed: 16,
+            installedName: '1.0.15',
+            latestCode: 17,
+            latestName: '1.0.16',
+          ),
+          actions,
+        ),
+      );
+      await tester.tap(find.text('Buka'));
+      await tester.pumpAndSettle();
+
+      // Full numbers, no ellipsis, symmetric pills inside the screen.
+      expect(find.text('1.0.15'), findsOneWidget);
+      expect(find.text('1.0.16'), findsOneWidget);
+      expect(find.textContaining('…'), findsNothing);
+      final installedRect = tester.getRect(find.text('Terpasang'));
+      final latestRect = tester.getRect(find.text('Terbaru'));
+      expect(installedRect.center.dx, lessThan(180));
+      expect(latestRect.center.dx, greaterThan(180));
+      expect(
+        (180 - installedRect.center.dx) - (latestRect.center.dx - 180),
+        closeTo(0, 1),
+      );
+      expect(tester.takeException(), isNull);
+
+      await tester.ensureVisible(find.text('Unduh & Install'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Unduh & Install'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // Percent shown exactly once, label and percent at normal sizes.
+      expect(find.text('Mengunduh pembaruan…'), findsOneWidget);
+      expect(find.text('49%'), findsOneWidget);
+      expect(find.textContaining('49%'), findsOneWidget);
+      final label = tester.widget<Text>(find.text('Mengunduh pembaruan…'));
+      final percent = tester.widget<Text>(find.text('49%'));
+      expect(label.style?.fontSize, lessThanOrEqualTo(16));
+      expect(percent.style?.fontSize, lessThanOrEqualTo(16));
+      expect(
+        tester.getSize(find.text('Mengunduh pembaruan…')).height,
+        lessThan(30),
+      );
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      actions.downloadGate!.complete('/cache/app-updates/kelvin-toys.apk');
+      await tester.pumpAndSettle();
+      expect(actions.installCalls, 1);
+    },
+  );
 
   test('prompt unsupported tidak mengecek endpoint', () async {
     final container = ProviderContainer();

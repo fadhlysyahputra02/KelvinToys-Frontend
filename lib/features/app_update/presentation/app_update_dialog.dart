@@ -52,18 +52,17 @@ class _AppUpdateDialogState extends State<AppUpdateDialog>
   bool get _isMandatory => widget.result.isMandatory;
   bool get _isDownloading => _phase == _UpdatePhase.downloading;
 
+  // Bare version numbers only ("1.0.15" → "1.0.16"): the pill captions
+  // already say Terpasang/Terbaru, and a "versi " prefix made the number
+  // ellipsize ("versi 1.0…") on narrow phones.
   String get _latestLabel {
     final name = _manifest.latestVersionName;
-    return name.isEmpty
-        ? 'versi ${_manifest.latestVersionCode}'
-        : 'versi $name';
+    return name.isEmpty ? '${_manifest.latestVersionCode}' : name;
   }
 
   String get _installedLabel {
     final name = widget.result.installed.versionName;
-    return name.isEmpty
-        ? 'versi ${widget.result.installed.versionCode}'
-        : 'versi $name';
+    return name.isEmpty ? '${widget.result.installed.versionCode}' : name;
   }
 
   String? get _sizeLabel {
@@ -187,271 +186,289 @@ class _AppUpdateDialogState extends State<AppUpdateDialog>
       // the page underneath it. "Nanti" is the explicit way out
       // (absent for mandatory updates).
       canPop: false,
-      child: FadeTransition(
-        opacity: _entrance,
-        child: ScaleTransition(
-          scale: Tween<double>(begin: 0.96, end: 1).animate(_entrance),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 440),
-            child: Container(
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [Colors.white, Color(0xFFFFFBF7), Color(0xFFFFF4EC)],
-                  stops: [0.0, 0.58, 1.0],
+      // The overlay host renders this card above the Navigator without a
+      // Material ancestor, so there is no ambient DefaultTextStyle: any
+      // Text whose style omits fontSize would inherit Flutter's giant
+      // fallback size. Pin a sane base style for the whole card.
+      child: DefaultTextStyle(
+        style:
+            theme.textTheme.bodyMedium ??
+            const TextStyle(fontSize: 14, color: AppTheme.inkText),
+        child: FadeTransition(
+          opacity: _entrance,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.96, end: 1).animate(_entrance),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Container(
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Colors.white,
+                      Color(0xFFFFFBF7),
+                      Color(0xFFFFF4EC),
+                    ],
+                    stops: [0.0, 0.58, 1.0],
+                  ),
+                  borderRadius: BorderRadius.circular(32),
+                  border: Border.all(color: const Color(0xFFF1E0D2)),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x33172554),
+                      blurRadius: 48,
+                      offset: Offset(0, 24),
+                    ),
+                    BoxShadow(
+                      color: Color(0x1F7C2D12),
+                      blurRadius: 22,
+                      offset: Offset(0, 10),
+                    ),
+                  ],
                 ),
-                borderRadius: BorderRadius.circular(32),
-                border: Border.all(color: const Color(0xFFF1E0D2)),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x33172554),
-                    blurRadius: 48,
-                    offset: Offset(0, 24),
-                  ),
-                  BoxShadow(
-                    color: Color(0x1F7C2D12),
-                    blurRadius: 22,
-                    offset: Offset(0, 10),
-                  ),
-                ],
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(32),
-                child: Stack(
-                  children: [
-                    const Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      child: SizedBox(
-                        height: 5,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [
-                                Color(0xFFE52C2C),
-                                AppTheme.accentOrange,
-                                Color(0xFF6A95DA),
-                              ],
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(32),
+                  child: Stack(
+                    children: [
+                      const Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        child: SizedBox(
+                          height: 5,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [
+                                  Color(0xFFE52C2C),
+                                  AppTheme.accentOrange,
+                                  Color(0xFF6A95DA),
+                                ],
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                    Positioned(
-                      top: -70,
-                      right: -54,
-                      child: _SoftCircle(
-                        size: 170,
-                        color: const Color(0xFF6A95DA).withValues(alpha: 0.10),
+                      Positioned(
+                        top: -70,
+                        right: -54,
+                        child: _SoftCircle(
+                          size: 170,
+                          color: const Color(
+                            0xFF6A95DA,
+                          ).withValues(alpha: 0.10),
+                        ),
                       ),
-                    ),
-                    Positioned(
-                      bottom: -84,
-                      left: -60,
-                      child: _SoftCircle(
-                        size: 180,
-                        color: const Color(0xFFE52C2C).withValues(alpha: 0.06),
+                      Positioned(
+                        bottom: -84,
+                        left: -60,
+                        child: _SoftCircle(
+                          size: 180,
+                          color: const Color(
+                            0xFFE52C2C,
+                          ).withValues(alpha: 0.06),
+                        ),
                       ),
-                    ),
-                    SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const Center(child: _UpdateIconBadge()),
-                          const SizedBox(height: 14),
-                          Text(
-                            _isMandatory
-                                ? 'Pembaruan Wajib Tersedia'
-                                : 'Pembaruan Tersedia',
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.headlineSmall?.copyWith(
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.5,
-                              color: AppTheme.inkText,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            'Versi terbaru Kelvin Toys siap dipasang '
-                            'tanpa keluar dari aplikasi.',
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: AppTheme.mutedText,
-                              height: 1.45,
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          _VersionJourney(
-                            installedLabel: _installedLabel,
-                            latestLabel: _latestLabel,
-                          ),
-                          if (_isMandatory) ...[
-                            const SizedBox(height: 16),
-                            const _StatusBox(
-                              icon: Icons.priority_high_rounded,
-                              message:
-                                  'Pembaruan ini wajib dipasang sebelum '
-                                  'aplikasi dilanjutkan dipakai.',
-                              foreground: Color(0xFF9A3412),
-                              background: Color(0xFFFFEDD5),
-                            ),
-                          ],
-                          if (notes.isNotEmpty) ...[
-                            const SizedBox(height: 16),
-                            Container(
-                              padding: const EdgeInsets.all(16),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.72),
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(
-                                  color: const Color(0xFFF0E2D5),
-                                ),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Color(0x0D7C2D12),
-                                    blurRadius: 16,
-                                    offset: Offset(0, 7),
-                                  ),
-                                ],
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Container(
-                                        width: 30,
-                                        height: 30,
-                                        decoration: BoxDecoration(
-                                          color: AppTheme.orangeSoftTint,
-                                          borderRadius: BorderRadius.circular(
-                                            10,
-                                          ),
-                                          border: Border.all(
-                                            color: AppTheme.orangeBorderTint,
-                                          ),
-                                        ),
-                                        child: const Icon(
-                                          Icons.auto_awesome_rounded,
-                                          size: 17,
-                                          color: AppTheme.deepOrange,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 10),
-                                      Text(
-                                        'Catatan rilis',
-                                        style: theme.textTheme.titleSmall
-                                            ?.copyWith(
-                                              fontWeight: FontWeight.w800,
-                                              color: AppTheme.inkText,
-                                            ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 10),
-                                  Text(
-                                    notes,
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      color: AppTheme.mutedText,
-                                      height: 1.5,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                          if (_sizeLabel != null &&
-                              _phase == _UpdatePhase.idle) ...[
+                      SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const Center(child: _UpdateIconBadge()),
                             const SizedBox(height: 14),
-                            Center(
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 7,
-                                ),
+                            Text(
+                              _isMandatory
+                                  ? 'Pembaruan Wajib Tersedia'
+                                  : 'Pembaruan Tersedia',
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.headlineSmall?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.5,
+                                color: AppTheme.inkText,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Versi terbaru Kelvin Toys siap dipasang '
+                              'tanpa keluar dari aplikasi.',
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: AppTheme.mutedText,
+                                height: 1.45,
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            _VersionJourney(
+                              installedLabel: _installedLabel,
+                              latestLabel: _latestLabel,
+                            ),
+                            if (_isMandatory) ...[
+                              const SizedBox(height: 16),
+                              const _StatusBox(
+                                icon: Icons.priority_high_rounded,
+                                message:
+                                    'Pembaruan ini wajib dipasang sebelum '
+                                    'aplikasi dilanjutkan dipakai.',
+                                foreground: Color(0xFF9A3412),
+                                background: Color(0xFFFFEDD5),
+                              ),
+                            ],
+                            if (notes.isNotEmpty) ...[
+                              const SizedBox(height: 16),
+                              Container(
+                                padding: const EdgeInsets.all(16),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFFEFF4FF),
-                                  borderRadius: BorderRadius.circular(999),
+                                  color: Colors.white.withValues(alpha: 0.72),
+                                  borderRadius: BorderRadius.circular(20),
                                   border: Border.all(
-                                    color: const Color(0xFFD7E4FA),
+                                    color: const Color(0xFFF0E2D5),
                                   ),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(
-                                      Icons.download_rounded,
-                                      size: 15,
-                                      color: Color(0xFF1E3A8A),
+                                  boxShadow: const [
+                                    BoxShadow(
+                                      color: Color(0x0D7C2D12),
+                                      blurRadius: 16,
+                                      offset: Offset(0, 7),
                                     ),
-                                    const SizedBox(width: 7),
-                                    Flexible(
-                                      child: Text(
-                                        _sizeLabel!,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.bodySmall
-                                            ?.copyWith(
-                                              color: const Color(0xFF1E3A8A),
-                                              fontWeight: FontWeight.w700,
+                                  ],
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Container(
+                                          width: 30,
+                                          height: 30,
+                                          decoration: BoxDecoration(
+                                            color: AppTheme.orangeSoftTint,
+                                            borderRadius: BorderRadius.circular(
+                                              10,
                                             ),
-                                      ),
+                                            border: Border.all(
+                                              color: AppTheme.orangeBorderTint,
+                                            ),
+                                          ),
+                                          child: const Icon(
+                                            Icons.auto_awesome_rounded,
+                                            size: 17,
+                                            color: AppTheme.deepOrange,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Text(
+                                          'Catatan rilis',
+                                          style: theme.textTheme.titleSmall
+                                              ?.copyWith(
+                                                fontWeight: FontWeight.w800,
+                                                color: AppTheme.inkText,
+                                              ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Text(
+                                      notes,
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                            color: AppTheme.mutedText,
+                                            height: 1.5,
+                                          ),
                                     ),
                                   ],
                                 ),
                               ),
-                            ),
+                            ],
+                            if (_sizeLabel != null &&
+                                _phase == _UpdatePhase.idle) ...[
+                              const SizedBox(height: 14),
+                              Center(
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 7,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFEFF4FF),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: const Color(0xFFD7E4FA),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(
+                                        Icons.download_rounded,
+                                        size: 15,
+                                        color: Color(0xFF1E3A8A),
+                                      ),
+                                      const SizedBox(width: 7),
+                                      Flexible(
+                                        child: Text(
+                                          _sizeLabel!,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
+                                                color: const Color(0xFF1E3A8A),
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                            if (_isDownloading) ...[
+                              const SizedBox(height: 20),
+                              _DownloadProgress(progress: _progress),
+                            ],
+                            if (_phase == _UpdatePhase.downloaded) ...[
+                              const SizedBox(height: 16),
+                              const _StatusBox(
+                                icon: Icons.verified_rounded,
+                                message:
+                                    'Unduhan selesai dan terverifikasi. Ketuk '
+                                    'Install, lalu konfirmasi pemasangan di '
+                                    'layar Android.',
+                                foreground: Color(0xFF0F766E),
+                                background: Color(0xFFCCFBF1),
+                              ),
+                            ],
+                            if (_phase == _UpdatePhase.permissionNeeded) ...[
+                              const SizedBox(height: 16),
+                              const _StatusBox(
+                                icon: Icons.admin_panel_settings_rounded,
+                                message:
+                                    'Android belum mengizinkan Kelvin Toys '
+                                    'memasang pembaruan. Ketuk Buka Pengaturan, '
+                                    'aktifkan izin "Install aplikasi tidak '
+                                    'dikenal" untuk Kelvin Toys, lalu kembali '
+                                    'dan ketuk Lanjutkan.',
+                                foreground: Color(0xFF1E3A8A),
+                                background: Color(0xFFDBEAFE),
+                              ),
+                            ],
+                            if (_phase == _UpdatePhase.error &&
+                                _errorMessage != null) ...[
+                              const SizedBox(height: 16),
+                              _StatusBox(
+                                icon: Icons.error_outline_rounded,
+                                message: _errorMessage!,
+                                foreground: theme.colorScheme.error,
+                                background: theme.colorScheme.errorContainer,
+                              ),
+                            ],
+                            const SizedBox(height: 22),
+                            _buildActions(context),
                           ],
-                          if (_isDownloading) ...[
-                            const SizedBox(height: 20),
-                            _DownloadProgress(progress: _progress),
-                          ],
-                          if (_phase == _UpdatePhase.downloaded) ...[
-                            const SizedBox(height: 16),
-                            const _StatusBox(
-                              icon: Icons.verified_rounded,
-                              message:
-                                  'Unduhan selesai dan terverifikasi. Ketuk '
-                                  'Install, lalu konfirmasi pemasangan di '
-                                  'layar Android.',
-                              foreground: Color(0xFF0F766E),
-                              background: Color(0xFFCCFBF1),
-                            ),
-                          ],
-                          if (_phase == _UpdatePhase.permissionNeeded) ...[
-                            const SizedBox(height: 16),
-                            const _StatusBox(
-                              icon: Icons.admin_panel_settings_rounded,
-                              message:
-                                  'Android belum mengizinkan Kelvin Toys '
-                                  'memasang pembaruan. Ketuk Buka Pengaturan, '
-                                  'aktifkan izin "Install aplikasi tidak '
-                                  'dikenal" untuk Kelvin Toys, lalu kembali '
-                                  'dan ketuk Lanjutkan.',
-                              foreground: Color(0xFF1E3A8A),
-                              background: Color(0xFFDBEAFE),
-                            ),
-                          ],
-                          if (_phase == _UpdatePhase.error &&
-                              _errorMessage != null) ...[
-                            const SizedBox(height: 16),
-                            _StatusBox(
-                              icon: Icons.error_outline_rounded,
-                              message: _errorMessage!,
-                              foreground: theme.colorScheme.error,
-                              background: theme.colorScheme.errorContainer,
-                            ),
-                          ],
-                          const SizedBox(height: 22),
-                          _buildActions(context),
-                        ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -780,14 +797,18 @@ class _VersionPill extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 3),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
-              color: highlighted ? AppTheme.deepOrange : AppTheme.inkText,
+          // Full version number, never ellipsized: shrink to fit instead.
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              maxLines: 1,
+              softWrap: false,
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: highlighted ? AppTheme.deepOrange : AppTheme.inkText,
+              ),
             ),
           ),
         ],
@@ -888,25 +909,29 @@ class _DownloadProgress extends StatelessWidget {
                 color: AppTheme.deepOrange,
               ),
               const SizedBox(width: 9),
-              Expanded(
+              const Expanded(
                 child: Text(
-                  percent == null
-                      ? 'Mengunduh pembaruan…'
-                      : 'Mengunduh pembaruan… $percent%',
-                  style: const TextStyle(
+                  'Mengunduh pembaruan…',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14.5,
                     fontWeight: FontWeight.w700,
                     color: AppTheme.inkText,
                   ),
                 ),
               ),
-              if (percent != null)
+              if (percent != null) ...[
+                const SizedBox(width: 10),
                 Text(
                   '$percent%',
                   style: const TextStyle(
+                    fontSize: 15,
                     fontWeight: FontWeight.w800,
                     color: AppTheme.deepOrange,
                   ),
                 ),
+              ],
             ],
           ),
           const SizedBox(height: 13),
