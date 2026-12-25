@@ -13,6 +13,7 @@ import '../../../core/utils/decimal_price.dart';
 import '../../../core/utils/idr_input_formatter.dart';
 import '../../../core/utils/idempotency_key.dart';
 import '../../../core/widgets/responsive_center_container.dart';
+import '../../../core/widgets/detail_label_value_row.dart';
 import '../../../core/widgets/responsive_layout.dart';
 import '../../auth/domain/user_account.dart';
 import '../../auth/presentation/auth_controller.dart';
@@ -340,11 +341,21 @@ class _ReturnDetailPageState extends ConsumerState<ReturnDetailPage> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Metode: ${_refundMethod.displayLabel}'),
+            DetailLabelValueRow(
+              label: 'Metode',
+              value: _refundMethod.displayLabel,
+            ),
             if (!DecimalPrice.isZero(cash))
-              Text('Tunai: ${DecimalPrice.formatIdr(cash)}'),
+              DetailLabelValueRow(
+                label: 'Tunai',
+                value: DecimalPrice.formatIdr(cash),
+              ),
             if (!DecimalPrice.isZero(transfer))
-              Text('Transfer: ${DecimalPrice.formatIdr(transfer)}'),
+              DetailLabelValueRow(
+                label: 'Transfer',
+                value: DecimalPrice.formatIdr(transfer),
+                bottomPadding: 0,
+              ),
             const SizedBox(height: 12),
             const Text(
               'Pastikan uang sudah dikembalikan kepada pelanggan. '
@@ -377,8 +388,7 @@ class _ReturnDetailPageState extends ConsumerState<ReturnDetailPage> {
     if (_refundCoordinator.hasUnreviewedServerDrift) {
       setState(() {
         _refundError = const ValidationFailure(
-          message:
-              'Data retur berubah di server sejak draft dibuat. Tandai sudah meninjau perubahan sebelum menyimpan pengembalian uang.',
+          message: 'Data retur berubah di server sejak draft dibuat. Tandai sudah meninjau perubahan sebelum menyimpan pengembalian uang.',
         );
       });
       return;
@@ -510,8 +520,7 @@ class _ReturnDetailPageState extends ConsumerState<ReturnDetailPage> {
     if (payloadItems.isEmpty) {
       setState(() {
         _inspectError = const ValidationFailure(
-          message:
-              'Masukkan minimal 1 pcs pada kolom Layak Jual atau Tidak Layak Jual.',
+          message: 'Masukkan minimal 1 pcs pada kolom Layak Jual atau Tidak Layak Jual.',
         );
       });
       return;
@@ -573,8 +582,7 @@ class _ReturnDetailPageState extends ConsumerState<ReturnDetailPage> {
     if (_inspectCoordinator.hasUnreviewedServerDrift) {
       setState(() {
         _inspectError = const ValidationFailure(
-          message:
-              'Versi data retur berubah di server sejak draft dibuat. Tandai sudah meninjau perubahan sebelum menyimpan pemeriksaan.',
+          message: 'Versi data retur berubah di server sejak draft dibuat. Tandai sudah meninjau perubahan sebelum menyimpan pemeriksaan.',
         );
       });
       return;
@@ -755,24 +763,40 @@ class _ReturnDetailPageState extends ConsumerState<ReturnDetailPage> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                Text('Pelanggan: ${r.customerName}'),
-                Text('Ref. Penjualan Asal: ${r.saleNumber}'),
+                DetailLabelValueRow(label: 'Pelanggan', value: r.customerName),
+                DetailLabelValueRow(
+                  label: 'Ref. Penjualan Asal',
+                  value: r.saleNumber,
+                ),
                 if (r.salesOwnerName != null)
-                  Text('Sales Asal: ${r.salesOwnerName}'),
+                  DetailLabelValueRow(
+                    label: 'Sales Asal',
+                    value: r.salesOwnerName!,
+                  ),
                 if (r.processedByName != null)
-                  Text('Admin Pemroses: ${r.processedByName}'),
-                Text('Alasan: ${r.reason}'),
-                if (r.notes != null) Text('Catatan: ${r.notes}'),
-                const SizedBox(height: 8),
-                Text(
-                  'Total Barang Diretur: ${r.totalReturnedPieces} pcs • '
-                  'Nominal Pengembalian Uang: ${DecimalPrice.formatIdr(r.refundDue)}',
-                  style: const TextStyle(fontWeight: FontWeight.w600),
+                  DetailLabelValueRow(
+                    label: 'Admin Pemroses',
+                    value: r.processedByName!,
+                  ),
+                DetailLabelValueRow(label: 'Alasan', value: r.reason),
+                if (r.notes != null)
+                  DetailLabelValueRow(label: 'Catatan', value: r.notes!),
+                DetailLabelValueRow(
+                  label: 'Total Barang Diretur',
+                  value: '${r.totalReturnedPieces} pcs',
+                ),
+                DetailLabelValueRow(
+                  label: 'Nominal Pengembalian Uang',
+                  value: DecimalPrice.formatIdr(r.refundDue),
+                  bottomPadding: isAdmin && r.costReversalTotal != null ? 5 : 0,
                 ),
                 if (isAdmin && r.costReversalTotal != null)
-                  Text(
-                    'Pengurang modal karena retur: ${DecimalPrice.formatIdr(r.costReversalTotal!)}',
-                    style: theme.textTheme.bodySmall,
+                  DetailLabelValueRow(
+                    label: 'Pengurang modal karena retur',
+                    value: DecimalPrice.formatIdr(r.costReversalTotal!),
+                    labelStyle: theme.textTheme.bodySmall,
+                    valueStyle: theme.textTheme.bodySmall,
+                    bottomPadding: 0,
                   ),
               ],
             ),
@@ -815,29 +839,44 @@ class _ReturnDetailPageState extends ConsumerState<ReturnDetailPage> {
             if (r.refundStatus == ReturnRefundStatus.notRequired)
               const Text('Tidak diperlukan pengembalian uang.')
             else if (r.refundStatus == ReturnRefundStatus.settled) ...[
-              Text(
-                'Nominal Pengembalian Uang: ${DecimalPrice.formatIdr(r.refundPaid)}',
-                style: const TextStyle(fontWeight: FontWeight.w600),
+              DetailLabelValueRow(
+                label: 'Nominal Pengembalian Uang',
+                value: DecimalPrice.formatIdr(r.refundPaid),
               ),
               if (r.refundMethod != null)
-                Text('Metode: ${r.refundMethod!.displayLabel}'),
+                DetailLabelValueRow(
+                  label: 'Metode',
+                  value: r.refundMethod!.displayLabel,
+                ),
               if (r.refundCashAmount != null &&
                   !DecimalPrice.isZero(r.refundCashAmount!))
-                Text('Tunai: ${DecimalPrice.formatIdr(r.refundCashAmount!)}'),
+                DetailLabelValueRow(
+                  label: 'Tunai',
+                  value: DecimalPrice.formatIdr(r.refundCashAmount!),
+                ),
               if (r.refundTransferAmount != null &&
                   !DecimalPrice.isZero(r.refundTransferAmount!))
-                Text(
-                  'Transfer: ${DecimalPrice.formatIdr(r.refundTransferAmount!)}',
+                DetailLabelValueRow(
+                  label: 'Transfer',
+                  value: DecimalPrice.formatIdr(r.refundTransferAmount!),
                 ),
               if (r.refundTransferReference != null)
-                Text('Referensi Transfer: ${r.refundTransferReference}'),
-              if (r.refundNotes != null) Text('Catatan: ${r.refundNotes}'),
-              const SizedBox(height: 6),
-              Text(
-                'Dicatat/dikonfirmasi admin: ${r.refundedByName ?? '-'}',
-                style: theme.textTheme.bodySmall?.copyWith(
+                DetailLabelValueRow(
+                  label: 'Referensi Transfer',
+                  value: r.refundTransferReference!,
+                ),
+              if (r.refundNotes != null)
+                DetailLabelValueRow(label: 'Catatan', value: r.refundNotes!),
+              DetailLabelValueRow(
+                label: 'Dicatat/dikonfirmasi admin',
+                value: r.refundedByName ?? '-',
+                labelStyle: theme.textTheme.bodySmall?.copyWith(
                   color: colorScheme.onSurfaceVariant,
                 ),
+                valueStyle: theme.textTheme.bodySmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+                bottomPadding: 0,
               ),
             ] else if (!isAdmin)
               Text(

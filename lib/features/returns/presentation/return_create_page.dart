@@ -15,6 +15,7 @@ import '../../../core/utils/decimal_price.dart';
 import '../../../core/utils/idempotency_key.dart';
 import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/responsive_center_container.dart';
+import '../../../core/widgets/detail_label_value_row.dart';
 import '../../../core/widgets/responsive_layout.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../data/returns_repository.dart';
@@ -289,8 +290,7 @@ class _ReturnCreatePageState extends ConsumerState<ReturnCreatePage> {
     if (_draftCoordinator.hasUnreviewedServerDrift) {
       setState(() {
         _submitError = const ValidationFailure(
-          message:
-              'Preview retur berubah di server sejak draft dibuat. Tandai sudah meninjau perubahan sebelum melanjutkan.',
+          message: 'Preview retur berubah di server sejak draft dibuat. Tandai sudah meninjau perubahan sebelum melanjutkan.',
         );
       });
       return;
@@ -331,11 +331,19 @@ class _ReturnCreatePageState extends ConsumerState<ReturnCreatePage> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Penjualan: ${_sale?.saleNumber ?? '-'}'),
-            Text('Total barang diretur: ${preview.totalReturnedPieces} pcs'),
-            Text(
-              'Total pengembalian uang bersih: ${DecimalPrice.formatIdr(preview.refundDue)}',
-              style: const TextStyle(fontWeight: FontWeight.bold),
+            DetailLabelValueRow(
+              label: 'Penjualan',
+              value: _sale?.saleNumber ?? '-',
+            ),
+            DetailLabelValueRow(
+              label: 'Total barang diretur',
+              value: '${preview.totalReturnedPieces} pcs',
+            ),
+            DetailLabelValueRow(
+              label: 'Total pengembalian uang bersih',
+              value: DecimalPrice.formatIdr(preview.refundDue),
+              valueStyle: const TextStyle(fontWeight: FontWeight.bold),
+              bottomPadding: 0,
             ),
             const SizedBox(height: 12),
             const Text(
@@ -570,14 +578,27 @@ class _ReturnCreatePageState extends ConsumerState<ReturnCreatePage> {
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Text('Pelanggan: ${sale.customerName}'),
+                  DetailLabelValueRow(
+                    label: 'Pelanggan',
+                    value: sale.customerName,
+                  ),
                   if (sale.salesOwnerName != null)
-                    Text('Sales Asal: ${sale.salesOwnerName}'),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Net Penjualan: ${DecimalPrice.formatIdr(sale.netSales)} • '
-                    'Sudah Diretur: ${DecimalPrice.formatIdr(sale.postedReturnValue)}',
-                    style: theme.textTheme.bodySmall,
+                    DetailLabelValueRow(
+                      label: 'Sales Asal',
+                      value: sale.salesOwnerName!,
+                    ),
+                  DetailLabelValueRow(
+                    label: 'Net Penjualan',
+                    value: DecimalPrice.formatIdr(sale.netSales),
+                    labelStyle: theme.textTheme.bodySmall,
+                    valueStyle: theme.textTheme.bodySmall,
+                  ),
+                  DetailLabelValueRow(
+                    label: 'Sudah Diretur',
+                    value: DecimalPrice.formatIdr(sale.postedReturnValue),
+                    labelStyle: theme.textTheme.bodySmall,
+                    valueStyle: theme.textTheme.bodySmall,
+                    bottomPadding: 0,
                   ),
                 ],
               ),

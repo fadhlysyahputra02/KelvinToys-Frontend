@@ -44,6 +44,7 @@ AppNotification _notif(
   String? title,
   bool read = false,
   String? targetPath = '/admin/pesanan/5',
+  DateTime? createdAt,
 }) {
   return AppNotification(
     id: id,
@@ -54,7 +55,7 @@ AppNotification _notif(
     targetId: 5,
     targetPath: targetPath,
     readAt: read ? DateTime(2026, 12, 20, 10) : null,
-    createdAt: DateTime.now().subtract(const Duration(minutes: 5)),
+    createdAt: createdAt ?? DateTime.now().subtract(const Duration(minutes: 5)),
   );
 }
 
@@ -295,6 +296,18 @@ Future<void> _settle() async {
 
 void main() {
   group('Kontrak API & parsing', () {
+    test('jam notifikasi tampil dalam WIB (Asia/Jakarta)', () {
+      expect(
+        notificationJakartaTimeLabel(DateTime.utc(2026, 12, 25, 13, 14)),
+        '25 Des 2026 • 20.14 WIB',
+      );
+      expect(
+        notificationJakartaTimeLabel(DateTime.utc(2026, 12, 25, 17, 5)),
+        '26 Des 2026 • 00.05 WIB',
+      );
+      expect(notificationJakartaTimeLabel(null), '');
+    });
+
     test(
       'repository membaca envelope daftar, unread-count, dan mark read',
       () async {
@@ -654,8 +667,14 @@ void main() {
 
     testWidgets('halaman daftar: penanda belum dibaca, klik membuka target, '
         'tandai semua dibaca', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       final repo = _FakeNotificationsRepo([
-        _notif(1, title: 'Belum dibaca satu'),
+        _notif(
+          1,
+          title: 'Belum dibaca satu',
+          createdAt: DateTime.utc(2026, 12, 25, 13, 14),
+        ),
         _notif(2, title: 'Sudah dibaca', read: true),
       ]);
       final router = GoRouter(
@@ -702,6 +721,27 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('1 notifikasi belum dibaca.'), findsOneWidget);
+      // Tiap card menampilkan jam WIB.
+      expect(find.text('25 Des 2026 • 20.14 WIB'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('notification-time-1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('notification-time-2')),
+        findsOneWidget,
+      );
+      // Tombol tandai semua di mobile selebar konten dan simetris:
+      // jarak kiri sama dengan jarak kanan, sejajar card di bawahnya.
+      final buttonRect = tester.getRect(
+        find.byKey(const ValueKey<String>('notifications-mark-all-read')),
+      );
+      final cardRect = tester.getRect(
+        find.byKey(const ValueKey<String>('notification-item-1')),
+      );
+      expect(buttonRect.left, cardRect.left);
+      expect(buttonRect.right, cardRect.right);
+      expect(buttonRect.height, greaterThanOrEqualTo(48));
 
       await tester.tap(
         find.byKey(const ValueKey<String>('notifications-mark-all-read')),

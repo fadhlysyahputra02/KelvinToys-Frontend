@@ -14,6 +14,7 @@ import '../../../core/utils/decimal_price.dart';
 import '../../../core/utils/idr_input_formatter.dart';
 import '../../../core/utils/idempotency_key.dart';
 import '../../../core/widgets/app_snackbar.dart';
+import '../../../core/widgets/detail_label_value_row.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
 import '../../inventory/presentation/inventory_products_controller.dart';
@@ -357,8 +358,7 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
             cashTendered: tendered ?? '0.00',
             cashApplied: '0.00',
             changeAmount: '0.00',
-            validationError:
-                'Nominal transfer melebihi atau sama dengan tagihan. Gunakan metode Transfer penuh atau kurangi nominal transfer.',
+            validationError: 'Nominal transfer melebihi atau sama dengan tagihan. Gunakan metode Transfer penuh atau kurangi nominal transfer.',
           );
         }
         final cashApplied = DecimalPrice.subtractDecimals(netTotal, transfer)!;
@@ -399,15 +399,13 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
     if (_isSubmitting || _isRefreshingPreview || p == null) return;
     if (_draftCoordinator.hasUnreviewedServerDrift) {
       setState(() {
-        _submitError =
-            'Data/preview pesanan berubah di server sejak draft dibuat. Tandai sudah meninjau perubahan sebelum finalisasi.';
+        _submitError = 'Data/preview pesanan berubah di server sejak draft dibuat. Tandai sudah meninjau perubahan sebelum finalisasi.';
       });
       return;
     }
     if (p.unsetCostItems.isNotEmpty) {
       setState(() {
-        _submitError =
-            'Modal barang belum ditetapkan. Tetapkan modal di menu Barang & Stok lalu muat ulang preview.';
+        _submitError = 'Modal barang belum ditetapkan. Tetapkan modal di menu Barang & Stok lalu muat ulang preview.';
       });
       return;
     }
@@ -733,8 +731,15 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
                     ],
                   ),
                   const SizedBox(height: 6),
-                  Text('Pelanggan: ${p.displayCustomerName}'),
-                  Text('Sales Pemilik: ${p.owner?.name ?? '-'}'),
+                  DetailLabelValueRow(
+                    label: 'Pelanggan',
+                    value: p.displayCustomerName,
+                  ),
+                  DetailLabelValueRow(
+                    label: 'Sales Pemilik',
+                    value: p.owner?.name ?? '-',
+                    bottomPadding: 0,
+                  ),
                 ],
               ),
             ),
@@ -881,8 +886,7 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
                                     decoration: const InputDecoration(
                                       labelText: 'Potongan total baris (Rp)',
                                       suffixIcon: FieldHelpIcon(
-                                        message:
-                                            'Potongan ini adalah diskon total untuk baris item tersebut, bukan potongan per pcs.',
+                                        message: 'Potongan ini adalah diskon total untuk baris item tersebut, bukan potongan per pcs.',
                                       ),
                                       border: OutlineInputBorder(),
                                       isDense: true,

@@ -9,6 +9,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_version_label.dart';
 import '../../../core/widgets/brand_logo.dart';
 import '../../app_update/presentation/app_update_gate.dart';
+import '../data/last_username_store.dart';
 import 'auth_controller.dart';
 
 class LoginPage extends ConsumerStatefulWidget {
@@ -36,6 +37,25 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     super.initState();
     _usernameFocusNode.addListener(_onFocusChanged);
     _passwordFocusNode.addListener(_onFocusChanged);
+    _prefillLastUsername();
+  }
+
+  /// Isi field username dengan username terakhir yang berhasil login
+  /// (mis. setelah logout). Password selalu kosong.
+  Future<void> _prefillLastUsername() async {
+    try {
+      final lastUsername = await ref
+          .read(lastUsernameStoreProvider)
+          .readLastUsername();
+      if (!mounted || lastUsername == null) return;
+      if (_usernameController.text.isNotEmpty) return;
+      _usernameController.value = TextEditingValue(
+        text: lastUsername,
+        selection: TextSelection.collapsed(offset: lastUsername.length),
+      );
+    } catch (_) {
+      // Penyimpanan lokal gagal dibaca: biarkan field kosong.
+    }
   }
 
   void _onFocusChanged() {
@@ -365,11 +385,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const Align(
-                          alignment: Alignment.centerLeft,
-                          child: _LoginBadge(),
-                        ),
-                        const SizedBox(height: 16),
                         Text(
                           'Selamat datang kembali',
                           style: theme.textTheme.headlineSmall?.copyWith(
@@ -378,15 +393,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                             color: AppTheme.inkText,
                           ),
                         ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Masuk untuk melanjutkan pengelolaan toko Anda.',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: AppTheme.mutedText,
-                            height: 1.45,
-                          ),
-                        ),
-                        const SizedBox(height: 26),
+                        const SizedBox(height: 24),
                         _PremiumField(
                           focused: _usernameFocusNode.hasFocus,
                           child: TextFormField(
@@ -606,47 +613,6 @@ class _PremiumField extends StatelessWidget {
               ],
       ),
       child: child,
-    );
-  }
-}
-
-class _LoginBadge extends StatelessWidget {
-  const _LoginBadge();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFFFFF1E6), Color(0xFFFFE7D6)],
-        ),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: AppTheme.orangeBorderTint),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x14EA580C),
-            blurRadius: 12,
-            offset: Offset(0, 5),
-          ),
-        ],
-      ),
-      child: const Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.storefront_rounded, size: 15, color: AppTheme.deepOrange),
-          SizedBox(width: 7),
-          Text(
-            'Akses toko',
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w700,
-              color: AppTheme.deepOrange,
-              letterSpacing: 0.2,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -913,9 +879,8 @@ class _BannerBox extends StatelessWidget {
           Expanded(
             child: Text(
               message,
-              style: Theme.of(
-                context,
-              ).textTheme.bodyMedium?.copyWith(color: foregroundColor),
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(color: foregroundColor),
             ),
           ),
         ],

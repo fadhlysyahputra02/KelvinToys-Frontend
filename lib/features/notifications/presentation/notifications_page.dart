@@ -89,6 +89,29 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     }
   }
 
+  Widget _markAllReadButton(NotificationsState state, {bool expand = false}) {
+    return OutlinedButton.icon(
+      key: const ValueKey<String>('notifications-mark-all-read'),
+      onPressed: state.unreadCount > 0 && !state.isMarkingAllRead
+          ? _markAllRead
+          : null,
+      style: OutlinedButton.styleFrom(
+        minimumSize: Size(expand ? double.infinity : 0, 48),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        textStyle: const TextStyle(fontWeight: FontWeight.w700),
+      ),
+      icon: state.isMarkingAllRead
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.done_all_rounded, size: 18),
+      label: const Text('Tandai Semua Dibaca'),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(notificationsControllerProvider);
@@ -96,6 +119,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     final role = auth is AuthAuthenticated ? auth.user.role : UserRole.sales;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final isWide = MediaQuery.sizeOf(context).width >= 1024;
 
     return Scaffold(
       body: SafeArea(
@@ -113,23 +137,14 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
                     : 'Semua notifikasi sudah dibaca.',
                 onBack: () => context.go(AppRoutes.homeFor(role)),
                 backTooltip: 'Kembali ke Beranda',
-                actions: [
-                  OutlinedButton.icon(
-                    key: const ValueKey<String>('notifications-mark-all-read'),
-                    onPressed: state.unreadCount > 0 && !state.isMarkingAllRead
-                        ? _markAllRead
-                        : null,
-                    icon: state.isMarkingAllRead
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.done_all_rounded, size: 18),
-                    label: const Text('Tandai Semua Dibaca'),
-                  ),
-                ],
+                actions: isWide ? [_markAllReadButton(state)] : const [],
               ),
+              if (!isWide) ...[
+                // Mobile/tablet: tombol selebar konten, simetris kiri-kanan
+                // sejajar card notifikasi di bawahnya.
+                _markAllReadButton(state, expand: true),
+                const SizedBox(height: 12),
+              ],
               if (state.isLoading && state.items.isNotEmpty)
                 const Padding(
                   padding: EdgeInsets.only(bottom: 10),
@@ -262,7 +277,7 @@ class _NotificationTile extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final unread = notification.isUnread;
-    final timeLabel = notificationRelativeTime(notification.createdAt);
+    final timeLabel = notificationJakartaTimeLabel(notification.createdAt);
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -309,32 +324,13 @@ class _NotificationTile extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              notification.title,
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: unread
-                                    ? FontWeight.w800
-                                    : FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          if (timeLabel.isNotEmpty) ...[
-                            const SizedBox(width: 8),
-                            Text(
-                              timeLabel,
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
-                                fontWeight: unread
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                        ],
+                      Text(
+                        notification.title,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: unread
+                              ? FontWeight.w800
+                              : FontWeight.w600,
+                        ),
                       ),
                       if (notification.body.isNotEmpty) ...[
                         const SizedBox(height: 3),
@@ -346,14 +342,44 @@ class _NotificationTile extends StatelessWidget {
                           ),
                         ),
                       ],
-                      if (unread) ...[
-                        const SizedBox(height: 6),
-                        Text(
-                          'Belum dibaca',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: AppTheme.deepOrange,
-                            fontWeight: FontWeight.w800,
-                          ),
+                      if (timeLabel.isNotEmpty || unread) ...[
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            if (timeLabel.isNotEmpty) ...[
+                              Icon(
+                                Icons.schedule_rounded,
+                                size: 14,
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                              const SizedBox(width: 5),
+                              Expanded(
+                                child: Text(
+                                  timeLabel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  key: ValueKey<String>(
+                                    'notification-time-${notification.id}',
+                                  ),
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: colorScheme.onSurfaceVariant,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                            if (timeLabel.isEmpty) const Spacer(),
+                            if (unread) ...[
+                              const SizedBox(width: 8),
+                              Text(
+                                'Belum dibaca',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: AppTheme.deepOrange,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ],
                     ],
