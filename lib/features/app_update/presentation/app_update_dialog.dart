@@ -294,6 +294,9 @@ Future<void> showAppUpdateDialog(
 }) {
   return showDialog<void>(
     context: context,
+    // Root navigator: page-level navigation underneath (redirects,
+    // tab switches) must not discard the update dialog.
+    useRootNavigator: true,
     barrierDismissible: !result.isMandatory,
     builder: (dialogContext) =>
         AppUpdateDialog(result: result, actions: actions),
