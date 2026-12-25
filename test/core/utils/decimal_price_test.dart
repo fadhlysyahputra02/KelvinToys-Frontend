@@ -25,9 +25,25 @@ void main() {
     });
 
     test('formats canonical decimals into Indonesian Rupiah display', () {
-      expect(DecimalPrice.formatIdr('45000.50'), 'Rp 45.000,50');
+      // Display has no decimals, rounded half-up to the nearest rupiah.
+      expect(DecimalPrice.formatIdr('45000.50'), 'Rp 45.001');
+      expect(DecimalPrice.formatIdr('45000.49'), 'Rp 45.000');
       expect(DecimalPrice.formatIdr('510000.00'), 'Rp 510.000');
-      expect(DecimalPrice.formatIdr('1250000.05'), 'Rp 1.250.000,05');
+      expect(DecimalPrice.formatIdr('1250000.05'), 'Rp 1.250.000');
+      expect(DecimalPrice.formatIdr('5210666.67'), 'Rp 5.210.667');
+      expect(DecimalPrice.formatIdr('619066.67'), 'Rp 619.067');
+      expect(DecimalPrice.formatIdr('0.00'), 'Rp 0');
+      expect(DecimalPrice.formatIdr('0.49'), 'Rp 0');
+      expect(DecimalPrice.formatIdr('0.50'), 'Rp 1');
+      expect(DecimalPrice.formatIdr('999999.99'), 'Rp 1.000.000');
+    });
+
+    test('formats signed decimals without decimals, zero has no minus', () {
+      expect(DecimalPrice.formatSignedIdr('-15000.50'), '-Rp 15.001');
+      expect(DecimalPrice.formatSignedIdr('-619066.67'), '-Rp 619.067');
+      expect(DecimalPrice.formatSignedIdr('63000.00'), 'Rp 63.000');
+      expect(DecimalPrice.formatSignedIdr('-0.49'), 'Rp 0');
+      expect(DecimalPrice.formatSignedIdr('0.00'), 'Rp 0');
     });
 
     test('formats canonical decimals for editing input', () {
