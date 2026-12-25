@@ -68,9 +68,16 @@ class AppUpdateService implements AppUpdateActions {
       final response = await _dio.getUri<dynamic>(uri);
       final data = response.data;
       if (data is! Map) return null;
-      final manifest = AppUpdateManifest.fromJson(
-        data.map((key, value) => MapEntry('$key', value)),
-      );
+      // Backend membungkus manifest dalam envelope ApiResponse
+      // {"success": true, "data": {...manifest...}}. Manifest telanjang
+      // tetap diterima agar kompatibel.
+      final envelope = data.map((key, value) => MapEntry('$key', value));
+      if (envelope['success'] == false) return null;
+      final inner = envelope['data'];
+      final manifestJson = inner is Map
+          ? inner.map((key, value) => MapEntry('$key', value))
+          : envelope;
+      final manifest = AppUpdateManifest.fromJson(manifestJson);
 
       if (manifest.platform.isNotEmpty && manifest.platform != 'android') {
         return null;

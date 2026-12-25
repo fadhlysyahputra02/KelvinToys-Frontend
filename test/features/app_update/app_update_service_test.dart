@@ -123,6 +123,44 @@ void main() {
       );
     });
 
+    test('respons terbungkus envelope backend terdeteksi update', () async {
+      // Bentuk persis GET /app-update backend: manifest di dalam "data".
+      final adapter = _FakeAdapter(
+        (_) => ResponseBody.fromString(
+          jsonEncode(<String, dynamic>{
+            'success': true,
+            'data': _manifest(),
+          }),
+          200,
+          headers: <String, List<String>>{
+            Headers.contentTypeHeader: <String>[Headers.jsonContentType],
+          },
+        ),
+      );
+      final result = await _service(adapter: adapter).checkForUpdate();
+
+      expect(result, isNotNull);
+      expect(result!.manifest.latestVersionCode, 3);
+      expect(result.manifest.latestVersionName, '1.0.2');
+      expect(result.download.abi, 'arm64-v8a');
+    });
+
+    test('envelope success false tidak menghasilkan dialog', () async {
+      final adapter = _FakeAdapter(
+        (_) => ResponseBody.fromString(
+          jsonEncode(<String, dynamic>{
+            'success': false,
+            'data': _manifest(),
+          }),
+          200,
+          headers: <String, List<String>>{
+            Headers.contentTypeHeader: <String>[Headers.jsonContentType],
+          },
+        ),
+      );
+      expect(await _service(adapter: adapter).checkForUpdate(), isNull);
+    });
+
     test('versi sama tidak menghasilkan dialog', () async {
       final adapter = _FakeAdapter(
         (_) => ResponseBody.fromString(
