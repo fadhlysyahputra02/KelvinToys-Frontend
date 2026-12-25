@@ -249,7 +249,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
       return <Widget>[
         if (!_isMandatory)
           TextButton(
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: () => Navigator.of(context).pop(true),
             child: const Text('Nanti'),
           ),
         OutlinedButton(
@@ -265,7 +265,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
     return <Widget>[
       if (!_isMandatory)
         TextButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: () => Navigator.of(context).pop(true),
           child: const Text('Nanti'),
         ),
       FilledButton.icon(
@@ -285,20 +285,27 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
   }
 }
 
-/// Shows [AppUpdateDialog] for [result]. Mandatory updates cannot be
-/// dismissed by tapping outside either.
-Future<void> showAppUpdateDialog(
+/// Shows [AppUpdateDialog] for [result].
+///
+/// Returns true only when the user explicitly postpones with "Nanti".
+/// A null/false completion means the route was discarded underneath
+/// us (the startup redirect replaces the whole go_router stack, dialog
+/// included, because the dialog lives on that same root navigator) and
+/// the caller should show it again once navigation settles. The barrier
+/// is therefore not dismissible: an outside tap must not be mistaken
+/// for, or mask, that discard. Optional updates keep their explicit
+/// "Nanti" button; mandatory updates have no dismissal at all.
+Future<bool> showAppUpdateDialog(
   BuildContext context, {
   required AppUpdateCheckResult result,
   required AppUpdateActions actions,
-}) {
-  return showDialog<void>(
+}) async {
+  final postponed = await showDialog<bool>(
     context: context,
-    // Root navigator: page-level navigation underneath (redirects,
-    // tab switches) must not discard the update dialog.
     useRootNavigator: true,
-    barrierDismissible: !result.isMandatory,
+    barrierDismissible: false,
     builder: (dialogContext) =>
         AppUpdateDialog(result: result, actions: actions),
   );
+  return postponed ?? false;
 }
