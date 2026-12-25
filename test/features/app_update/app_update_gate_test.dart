@@ -42,15 +42,15 @@ class _FakeService extends AppUpdateService {
   }
 }
 
-AppUpdateCheckResult _result() {
+AppUpdateCheckResult _result({bool mandatory = false}) {
   final manifest = AppUpdateManifest.fromJson(<String, dynamic>{
     'update_available': true,
     'platform': 'android',
-    'latest_version_code': 10,
-    'latest_version_name': '1.0.9',
+    'latest_version_code': 12,
+    'latest_version_name': '1.0.11',
     'min_supported_version_code': 0,
-    'mandatory': false,
-    'release_notes': 'Dialog update di dashboard bila sudah login.',
+    'mandatory': mandatory,
+    'release_notes': 'Overlay update di dashboard bila sudah login.',
     'published_at': '2026-12-25T18:20:00+07:00',
     'downloads': <String, dynamic>{
       'arm64-v8a': <String, dynamic>{
@@ -64,8 +64,8 @@ AppUpdateCheckResult _result() {
     manifest: manifest,
     download: manifest.downloads['arm64-v8a']!,
     installed: const InstalledAppInfo(
-      versionCode: 9,
-      versionName: '1.0.8',
+      versionCode: 11,
+      versionName: '1.0.10',
       supportedAbis: <String>['arm64-v8a'],
       cacheDirectoryPath: '/cache',
     ),
@@ -194,5 +194,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Login'), findsOneWidget);
     expect(find.text('Pembaruan Tersedia'), findsOneWidget);
+  });
+
+  testWidgets('mandatory: overlay tanpa Nanti di dashboard', (tester) async {
+    final service = _FakeService(_result(mandatory: true));
+    await _pumpApp(tester, service, _page('Dashboard'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pembaruan Wajib Tersedia'), findsOneWidget);
+    expect(find.text('Nanti'), findsNothing);
+    expect(find.text('Unduh & Install'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.text('Pembaruan Wajib Tersedia'), findsOneWidget);
   });
 }

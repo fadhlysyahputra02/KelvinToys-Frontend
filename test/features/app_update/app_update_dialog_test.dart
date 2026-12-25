@@ -75,16 +75,35 @@ AppUpdateCheckResult _result({
   );
 }
 
+/// Hosts the card as an in-tree overlay exactly like AppUpdateGate:
+/// Stack + dark barrier + card, no Navigator route.
 Widget _host(AppUpdateCheckResult result, _FakeActions actions) {
+  var visible = false;
   return MaterialApp(
-    home: Scaffold(
-      body: Builder(
-        builder: (context) => Center(
-          child: FilledButton(
-            onPressed: () =>
-                showAppUpdateDialog(context, result: result, actions: actions),
-            child: const Text('Buka'),
-          ),
+    home: StatefulBuilder(
+      builder: (context, setState) => Scaffold(
+        body: Stack(
+          children: [
+            Center(
+              child: FilledButton(
+                onPressed: () => setState(() => visible = true),
+                child: const Text('Buka'),
+              ),
+            ),
+            if (visible)
+              Positioned.fill(
+                child: ColoredBox(
+                  color: Colors.black54,
+                  child: Center(
+                    child: AppUpdateDialog(
+                      result: result,
+                      actions: actions,
+                      onPostpone: () => setState(() => visible = false),
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     ),
@@ -212,7 +231,8 @@ void main() {
     await prompt.ensureChecked(service);
     expect(service.checkCalls, 0);
     expect(prompt.result, isNull);
-    expect(prompt.canShow, isFalse);
+    expect(prompt.result, isNull);
+    expect(prompt.isPostponed, isFalse);
   });
 }
 
