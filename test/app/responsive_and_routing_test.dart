@@ -938,59 +938,72 @@ void main() {
             },
           ),
         );
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
 
         final router = ProviderScope.containerOf(
           tester.element(find.byType(KelvinToysApp)),
         ).read(appRouterProvider);
 
-        // Enter Pesanan then Pelanggan via standard context.go navigation
+        // Enter Pesanan then Pelanggan via standard context.go navigation.
+        // Keduanya halaman paling depan (destinasi utama shell).
         await tester.tap(find.text('Pesanan').first);
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
         expect(
           router.routerDelegate.currentConfiguration.uri.path,
           AppRoutes.adminOrders,
         );
 
         await tester.tap(find.text('Pelanggan').first);
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
         expect(
           router.routerDelegate.currentConfiguration.uri.path,
           AppRoutes.adminCustomers,
         );
 
-        // 1st Back -> returns to Pesanan (does NOT close app)
-        await tester.binding.handlePopRoute();
-        await tester.pumpAndSettle();
-        expect(
-          router.routerDelegate.currentConfiguration.uri.path,
-          AppRoutes.adminOrders,
-        );
-        expect(exitCalls, 0);
-
-        // 2nd Back -> returns to Beranda / front page (does NOT close app)
-        await tester.binding.handlePopRoute();
-        await tester.pumpAndSettle();
-        expect(
-          router.routerDelegate.currentConfiguration.uri.path,
-          AppRoutes.adminHome,
-        );
-        expect(exitCalls, 0);
-
-        // Back on front page (1st tap) -> shows confirmation prompt
+        // Back pertama di halaman depan Pelanggan -> snackbar, tidak
+        // keluar aplikasi dan tidak pindah halaman.
         await tester.binding.handlePopRoute();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
         expect(
-          find.text('Tekan sekali lagi untuk menutup aplikasi.'),
+          find.text('Tekan kembali sekali lagi untuk menutup aplikasi'),
           findsOneWidget,
+        );
+        expect(
+          router.routerDelegate.currentConfiguration.uri.path,
+          AppRoutes.adminCustomers,
         );
         expect(exitCalls, 0);
 
-        // Back on front page again within window -> exits app
+        // Back kedua dalam jendela 2 detik -> keluar aplikasi.
         currentTime = currentTime.add(const Duration(seconds: 1));
         await tester.binding.handlePopRoute();
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(exitCalls, 1);
+
+        // Halaman dalam/detail: back tetap kembali ke halaman
+        // sebelumnya, bukan konfirmasi keluar.
+        router.go(AppRoutes.adminCustomers);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        router.go('/admin/pelanggan/1');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(
+          router.routerDelegate.currentConfiguration.uri.path,
+          '/admin/pelanggan/1',
+        );
+        await tester.binding.handlePopRoute();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(
+          router.routerDelegate.currentConfiguration.uri.path,
+          AppRoutes.adminCustomers,
+        );
         expect(exitCalls, 1);
       },
     );
@@ -1021,7 +1034,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
         expect(
-          find.text('Tekan sekali lagi untuk menutup aplikasi.'),
+          find.text('Tekan kembali sekali lagi untuk menutup aplikasi'),
           findsOneWidget,
         );
         expect(exitCalls, 0);

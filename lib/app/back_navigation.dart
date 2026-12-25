@@ -19,7 +19,7 @@ final backExitClockProvider = Provider<DateTime Function()>((ref) {
 
 /// Tracks the two-step "press back again to exit" confirmation on root pages.
 class DoubleBackExitTracker {
-  DoubleBackExitTracker({this.window = const Duration(milliseconds: 2500)});
+  DoubleBackExitTracker({this.window = const Duration(seconds: 2)});
 
   final Duration window;
   DateTime? _lastAttemptAt;
@@ -43,10 +43,10 @@ class DoubleBackExitTracker {
     }
     _lastAttemptAt = current;
     AppSnackBar.showInfo(
-      'Tekan sekali lagi untuk menutup aplikasi.',
+      'Tekan kembali sekali lagi untuk menutup aplikasi',
       dedupeKey: 'exit_app_prompt',
       cooldown: const Duration(milliseconds: 300),
-      duration: const Duration(milliseconds: 2200),
+      duration: const Duration(seconds: 2),
       icon: Icons.exit_to_app_rounded,
     );
     return false;
@@ -128,11 +128,14 @@ class AppBackHistory {
     return fallbackParentFor(currentPath, role: role);
   }
 
+  /// Halaman paling depan: semua halaman utama shell (dashboard, barang,
+  /// pelanggan, pesanan, dan destinasi sidebar/bottom nav lainnya untuk
+  /// admin, sales, dan gudang) plus halaman login. Back di sini tidak
+  /// langsung keluar aplikasi, melainkan meminta konfirmasi tekan
+  /// kembali sekali lagi. Halaman dalam/detail/form bukan halaman
+  /// depan, sehingga back tetap kembali ke halaman sebelumnya.
   static bool isFrontPage(String path) {
-    return path == AppRoutes.adminHome ||
-        path == AppRoutes.salesHome ||
-        path == AppRoutes.warehouseHome ||
-        path == AppRoutes.login;
+    return path == AppRoutes.login || AppRoutes.isTopLevelLocation(path);
   }
 
   static String fallbackParentFor(String path, {UserRole? role}) {
