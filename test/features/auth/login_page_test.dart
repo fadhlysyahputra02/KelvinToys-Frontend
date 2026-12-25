@@ -62,11 +62,16 @@ void main() {
     expect(find.byType(BrandLogo), findsOneWidget);
     expect(find.text('Kelvin Toys'), findsOneWidget);
     expect(find.text('Selamat datang kembali'), findsOneWidget);
+    expect(find.text('Akses toko'), findsOneWidget);
     expect(find.widgetWithText(TextFormField, 'Username'), findsOneWidget);
     expect(find.widgetWithText(TextFormField, 'Password'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'Masuk'), findsOneWidget);
     expect(find.text('Versi 1.0.14'), findsOneWidget);
     expect(find.text('Periksa Koneksi Backend'), findsOneWidget);
+
+    // Fokus field premium tidak boleh overflow/error.
+    await tester.tap(find.widgetWithText(TextFormField, 'Username'));
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
 
