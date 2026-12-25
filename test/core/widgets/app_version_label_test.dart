@@ -107,6 +107,26 @@ void main() {
     expect(parseVersionJson(null), isNull);
   });
 
+  test('versionJsonUri memuat cache-buster berbasis waktu', () {
+    final now = DateTime.fromMillisecondsSinceEpoch(1766640000000);
+    final uri = versionJsonUri(
+      base: Uri.parse('https://dev.kelvintoys.web.id/masuk'),
+      now: now,
+    );
+    expect(uri.scheme, 'https');
+    expect(uri.host, 'dev.kelvintoys.web.id');
+    expect(uri.path, '/version.json');
+    expect(uri.queryParameters['v'], '1766640000000');
+
+    // Waktu berbeda menghasilkan URL berbeda, jadi cache lama
+    // version.json tidak pernah dipakai ulang setelah deploy.
+    final later = versionJsonUri(
+      base: Uri.parse('https://dev.kelvintoys.web.id/masuk'),
+      now: now.add(const Duration(minutes: 1)),
+    );
+    expect(later, isNot(uri));
+  });
+
   testWidgets('label versi tersembunyi bila versi gagal dibaca', (
     tester,
   ) async {
