@@ -4,7 +4,7 @@ import 'package:kelvin_toys/core/config/app_config.dart';
 import 'package:kelvin_toys/features/app_update/data/app_update_service.dart';
 import 'package:kelvin_toys/features/app_update/platform/platform_app_update_delegate.dart';
 import 'package:kelvin_toys/features/app_update/domain/app_update_manifest.dart';
-import 'package:kelvin_toys/features/app_update/presentation/app_update_checker.dart';
+import 'package:kelvin_toys/features/app_update/presentation/app_update_gate.dart';
 import 'package:kelvin_toys/features/app_update/presentation/app_update_dialog.dart';
 
 class _FakeActions implements AppUpdateActions {
@@ -205,29 +205,14 @@ void main() {
     expect(actions.installCalls, 0);
   });
 
-  test('checker hanya mengecek sekali per sesi', () async {
-    final checker = AppUpdateChecker();
-    var contextCalls = 0;
-    // Service tidak didukung di test host (bukan Android), jadi tidak
-    // ada dialog; yang diuji adalah penanda sekali-per-sesi.
+  test('prompt hanya mengecek sekali per sesi', () async {
+    final prompt = AppUpdatePrompt();
     final service = _UnsupportedService();
-    await checker.checkOnce(
-      contextProvider: () {
-        contextCalls++;
-        return null;
-      },
-      service: service,
-    );
-    await checker.checkOnce(
-      contextProvider: () {
-        contextCalls++;
-        return null;
-      },
-      service: service,
-    );
-    expect(checker.hasChecked, isTrue);
+    await prompt.ensureChecked(service);
+    await prompt.ensureChecked(service);
     expect(service.checkCalls, 0);
-    expect(contextCalls, 0);
+    expect(prompt.result, isNull);
+    expect(prompt.canShow, isFalse);
   });
 }
 

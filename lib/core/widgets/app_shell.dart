@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../app/back_navigation.dart';
 import '../../app/routes.dart';
+import '../../features/app_update/presentation/app_update_gate.dart';
 import '../../features/auth/domain/user_account.dart';
 import '../../features/auth/presentation/auth_controller.dart';
 import '../../features/notifications/presentation/notification_bell_button.dart';
@@ -446,9 +447,13 @@ class _AppShellState extends ConsumerState<AppShell> {
 
     _syncNavigationHistory();
 
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) => _handleShellSystemBack(didPop),
+    // Gate dialog update: shell ini hanya mount setelah startup
+    // mendarat di halaman authenticated, jadi dialog yang lahir di
+    // sini tidak bisa terbuang redirect startup.
+    return AppUpdateGate(
+      child: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) => _handleShellSystemBack(didPop),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final sizeClass = ResponsiveBreakpoints.ofWidth(constraints.maxWidth);
@@ -522,6 +527,7 @@ class _AppShellState extends ConsumerState<AppShell> {
             ),
           );
         },
+        ),
       ),
     );
   }

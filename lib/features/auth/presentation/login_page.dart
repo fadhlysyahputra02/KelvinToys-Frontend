@@ -9,6 +9,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_version_label.dart';
 import '../../../core/widgets/brand_logo.dart';
 import '../../../core/widgets/responsive_center_container.dart';
+import '../../app_update/presentation/app_update_gate.dart';
 import 'auth_controller.dart';
 
 class LoginPage extends ConsumerStatefulWidget {
@@ -91,8 +92,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    return PopScope(
-      canPop: false,
+    // Gate dialog update untuk keadaan tanpa session login.
+    return AppUpdateGate(
+      child: PopScope(
+        canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
         await _doubleBackTracker.handleRootBack(
@@ -268,6 +271,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               ),
             ),
           ),
+        ),
         ),
       ),
     );
