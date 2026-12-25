@@ -89,18 +89,18 @@ class DecimalPrice {
   }
 
   /// Formats a canonical backend decimal string (`"45000.50"`) into Indonesian
-  /// display format (`"Rp 45.000,50"` or `"Rp 510.000"` when `.00`).
+  /// display format without decimals, rounded half-up to the nearest rupiah
+  /// (`"Rp 45.001"`, `"5210666.67"` -> `"Rp 5.210.667"`, `"0.00"` -> `"Rp 0"`).
+  ///
+  /// Display only: the stored/API value keeps its exact 2-decimal precision.
   static String formatIdr(String canonicalDecimal) {
     final normalized = parseBackendDecimal(canonicalDecimal);
     if (normalized == null) return canonicalDecimal;
 
     final parts = normalized.split('.');
-    final intGrouped = _groupThousands(parts[0]);
-    final decPart = parts[1];
-    if (decPart == '00') {
-      return 'Rp $intGrouped';
-    }
-    return 'Rp $intGrouped,$decPart';
+    final cents = BigInt.parse('${parts[0]}${parts[1]}');
+    final roundedRupiah = (cents + BigInt.from(50)) ~/ BigInt.from(100);
+    return 'Rp ${_groupThousands(roundedRupiah.toString())}';
   }
 
   /// Formats a canonical backend decimal string for editing in an Indonesian
@@ -190,14 +190,17 @@ class DecimalPrice {
   }
 
   /// Formats a signed canonical backend decimal string (`"-15000.50"`) into
-  /// Indonesian display format (`"-Rp 15.000,50"` or `"-Rp 15.000"`).
+  /// Indonesian display format without decimals, rounded half-up to the
+  /// nearest rupiah (`"-Rp 15.001"`, `"-619066.67"` -> `"-Rp 619.067"`).
+  /// Values that round to zero display as `"Rp 0"` without a minus sign.
   static String formatSignedIdr(String canonicalDecimal) {
     final normalized = parseSignedBackendDecimal(canonicalDecimal);
     if (normalized == null) return canonicalDecimal;
     final isNeg = normalized.startsWith('-');
     final unsigned = isNeg ? normalized.substring(1) : normalized;
     final formatted = formatIdr(unsigned);
-    return isNeg ? '-$formatted' : formatted;
+    if (!isNeg || formatted == 'Rp 0') return formatted;
+    return '-$formatted';
   }
 
   static bool isNegative(String canonicalDecimal) {

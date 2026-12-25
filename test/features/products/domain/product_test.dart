@@ -22,7 +22,7 @@ void main() {
       expect(product.sellingPricePiece, '47500.25');
       expect(product.sellingPriceBox, '510000.00');
       expect(product.version, 3);
-      expect(product.formattedPricePiece, 'Rp 47.500,25');
+      expect(product.formattedPricePiece, 'Rp 47.500');
       expect(product.formattedPriceBox, 'Rp 510.000');
     });
 
