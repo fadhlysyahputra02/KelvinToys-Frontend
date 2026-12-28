@@ -50,7 +50,11 @@ Map<String, dynamic> _combinedTransferJson() => <String, dynamic>{
   'type': 'transfer',
   'label': 'Transfer stok',
   'quantity': 9,
+  // Payload nyata backend PR #17 tanpa filter lokasi: total tetap
+  // sehingga quantity_delta 0; qty pindahan ada di quantity.
+  'quantity_delta': 0,
   'direction': null,
+  'reason': 'Pindahan stok ke gudang luar',
   'movement_ids': <int>[20, 21],
   'from_location': <String, dynamic>{
     'id': 1,
@@ -239,6 +243,12 @@ void main() {
       expect(movement.direction, isNull);
       expect(movement.movementIds, <int>[20, 21]);
       expect(movement.quantityDelta, 9);
+      expect(movement.eventQuantity, 9);
+      expect(
+        movement.narrativeLabel,
+        'gudang1 memindahkan sebanyak 9 pcs dari Store ke '
+        'Gudang Luar 1, sisa Store 60 pcs, Gudang Luar 1 jadi 9 pcs.',
+      );
     });
 
     testWidgets('tampil satu kartu dengan tanggal jam WIB lengkap', (
@@ -249,9 +259,15 @@ void main() {
       ]);
 
       expect(
-        find.text('Dipindahkan 9 pcs dari Store ke Gudang Luar 1'),
+        find.text(
+          'gudang1 memindahkan sebanyak 9 pcs dari Store ke '
+          'Gudang Luar 1, sisa Store 60 pcs, Gudang Luar 1 jadi 9 pcs.',
+        ),
         findsOneWidget,
       );
+      expect(find.text('9 pcs dipindahkan'), findsOneWidget);
+      expect(find.text('Transfer Stok'), findsOneWidget);
+      expect(find.text('Store → Gudang Luar 1'), findsWidgets);
       expect(
         find.text(
           'Store 69→60 pcs • Gudang Luar 1 0→9 pcs • Total tetap 69 pcs',
@@ -261,7 +277,8 @@ void main() {
       expect(find.text('Gudang Satu (gudang1)'), findsOneWidget);
       expect(find.text('28 Desember 2026 • 22.54 WIB'), findsOneWidget);
       expect(find.text('TRF-20261228-001'), findsOneWidget);
-      expect(find.text('9 pcs'), findsOneWidget);
+      expect(find.text('Pindahan stok ke gudang luar'), findsOneWidget);
+      expect(find.textContaining('+0'), findsNothing);
       expect(find.textContaining('Transfer Masuk'), findsNothing);
       expect(find.textContaining('Transfer Keluar'), findsNothing);
       expect(find.textContaining('+9'), findsNothing);
@@ -319,7 +336,10 @@ void main() {
 
       expect(find.textContaining('DUMMY-005'), findsOneWidget);
       expect(
-        find.text('Dipindahkan 9 pcs dari Store ke Gudang Luar 1'),
+        find.text(
+          'gudang1 memindahkan sebanyak 9 pcs dari Store ke '
+          'Gudang Luar 1, sisa Store 60 pcs, Gudang Luar 1 jadi 9 pcs.',
+        ),
         findsOneWidget,
       );
       expect(find.text('28 Desember 2026 • 22.54 WIB'), findsOneWidget);
@@ -355,8 +375,14 @@ void main() {
     ) async {
       await _pumpPage(tester, [StockMovement.fromJson(_returnJson())]);
 
-      // Label Indonesia backend tampil persis.
-      expect(find.text('Retur layak jual masuk stok'), findsOneWidget);
+      // Narasi event konsisten: label Indonesia + arah + sisa lokasi.
+      expect(
+        find.text(
+          'Retur layak jual masuk stok: stok bertambah 2 pcs di Store, '
+          'sisa Store 62 pcs.',
+        ),
+        findsOneWidget,
+      );
       expect(find.textContaining('return_inspection'), findsNothing);
       expect(find.text('Store'), findsWidgets);
       expect(find.text('Admin Utama (admin)'), findsOneWidget);
