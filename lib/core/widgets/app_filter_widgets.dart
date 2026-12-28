@@ -207,6 +207,111 @@ class AppFilterDropdown<T> extends StatelessWidget {
   }
 }
 
+/// Dropdown dengan kolom pencarian di atasnya untuk daftar opsi panjang,
+/// misalnya katalog barang. Mengetik menyaring opsi secara realtime
+/// berdasarkan label (kode/nama); hasil kosong menampilkan pesan dan
+/// melaporkan pilihan `null` lewat [onChanged] agar tombol simpan bisa
+/// dinonaktifkan pemanggil.
+class AppSearchableDropdown<T> extends StatefulWidget {
+  const AppSearchableDropdown({
+    required this.label,
+    required this.value,
+    required this.options,
+    required this.onChanged,
+    this.searchHint = 'Ketik untuk mencari',
+    this.emptyMessage = 'Tidak ada pilihan yang cocok.',
+    super.key,
+  });
+
+  final String label;
+  final T? value;
+  final List<AppFilterOption<T>> options;
+  final ValueChanged<T?> onChanged;
+  final String searchHint;
+  final String emptyMessage;
+
+  @override
+  State<AppSearchableDropdown<T>> createState() =>
+      _AppSearchableDropdownState<T>();
+}
+
+class _AppSearchableDropdownState<T> extends State<AppSearchableDropdown<T>> {
+  final _searchController = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  List<AppFilterOption<T>> get _filtered {
+    final query = _query.trim().toLowerCase();
+    if (query.isEmpty) return widget.options;
+    return [
+      for (final option in widget.options)
+        if (option.label.toLowerCase().contains(query)) option,
+    ];
+  }
+
+  void _handleQueryChanged(String query) {
+    setState(() => _query = query);
+    final filtered = _filtered;
+    final stillVisible = filtered.any((option) => option.value == widget.value);
+    if (!stillVisible) {
+      widget.onChanged(filtered.isEmpty ? null : filtered.first.value);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final filtered = _filtered;
+    final effectiveValue = filtered.any((o) => o.value == widget.value)
+        ? widget.value
+        : (filtered.isEmpty ? null : filtered.first.value);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AppSearchField(
+          controller: _searchController,
+          hintText: widget.searchHint,
+          onChanged: _handleQueryChanged,
+        ),
+        const SizedBox(height: 10),
+        if (filtered.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(
+              widget.emptyMessage,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: AppTheme.mutedText,
+              ),
+            ),
+          )
+        else ...[
+          AppFilterDropdown<T>(
+            label: widget.label,
+            value: effectiveValue as T,
+            options: filtered,
+            onChanged: widget.onChanged,
+          ),
+          if (_query.trim().isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              '${filtered.length} barang cocok',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AppTheme.mutedText,
+              ),
+            ),
+          ],
+        ],
+      ],
+    );
+  }
+}
+
 /// Responsive container for a search field plus filter controls.
 ///
 /// Compact widths stack the search full-width with the filters below it;

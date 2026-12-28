@@ -902,7 +902,7 @@ class _AddExternalProductDialogState
   final _formKey = GlobalKey<FormState>();
   final _qtyController = TextEditingController(text: '0');
   final _reasonController = TextEditingController();
-  late int _productId = widget.catalog.first.id;
+  late int? _productId = widget.catalog.first.id;
   bool _isSubmitting = false;
   String? _formError;
 
@@ -914,6 +914,8 @@ class _AddExternalProductDialogState
   }
 
   Future<void> _submit() async {
+    final productId = _productId;
+    if (productId == null) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
     setState(() {
       _isSubmitting = true;
@@ -923,7 +925,7 @@ class _AddExternalProductDialogState
       await ref
           .read(stockLocationsRepositoryProvider)
           .addExternalWarehouseProduct(
-            productId: _productId,
+            productId: productId,
             quantityPieces: int.parse(_qtyController.text.trim()),
             reason: _reasonController.text.trim(),
           );
@@ -957,9 +959,11 @@ class _AddExternalProductDialogState
                   'utama.',
                 ),
                 const SizedBox(height: 16),
-                AppFilterDropdown<int>(
+                AppSearchableDropdown<int>(
                   label: 'Barang',
                   value: _productId,
+                  searchHint: 'Cari kode atau nama barang',
+                  emptyMessage: 'Barang tidak ditemukan. Coba kata kunci lain.',
                   options: [
                     for (final product in widget.catalog)
                       AppFilterOption<int>(
@@ -1016,7 +1020,7 @@ class _AddExternalProductDialogState
           child: const Text('Batal'),
         ),
         FilledButton(
-          onPressed: _isSubmitting ? null : _submit,
+          onPressed: _isSubmitting || _productId == null ? null : _submit,
           child: Text(_isSubmitting ? 'Menyimpan...' : 'Simpan Barang'),
         ),
       ],
