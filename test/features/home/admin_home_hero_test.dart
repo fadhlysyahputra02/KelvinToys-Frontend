@@ -76,7 +76,7 @@ void main() {
       find.text('kelvintoys testing • Username: kelvintoystesting'),
       findsOneWidget,
     );
-    expect(find.text('Administrator'), findsOneWidget);
+    expect(find.text('Admin Utama'), findsOneWidget);
     expect(find.text('Penjualan 7 Hari Terakhir'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -97,7 +97,7 @@ void main() {
     await _pumpHome(tester, size: const Size(360, 740), user: longUser);
 
     expect(find.text('Selamat datang kembali'), findsOneWidget);
-    expect(find.text('Administrator'), findsOneWidget);
+    expect(find.text('Admin Utama'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

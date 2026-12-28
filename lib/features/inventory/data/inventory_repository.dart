@@ -47,6 +47,11 @@ abstract interface class InventoryRepository {
 
   Future<StockReceipt> fetchReceiptDetail(int id);
 
+  /// Riwayat pergerakan stok Admin Utama
+  /// (`GET /admin/inventory/movements`). Filter kontrak final:
+  /// `product_id`, `stock_location_id`, `movement_type`,
+  /// `date_from`, `date_to`. [search] kode/nama barang dikirim juga
+  /// dan disaring di klien.
   Future<StockMovementPageResult> fetchMovements({
     int page = 1,
     int perPage = 25,
@@ -55,6 +60,23 @@ abstract interface class InventoryRepository {
     StockBucket? stockBucket,
     String? dateFrom,
     String? dateTo,
+    String? movementTypeValue,
+    int? stockLocationId,
+    String? search,
+  });
+
+  /// Riwayat pergerakan stok gudang luar Admin Gudang
+  /// (`GET /admin-gudang/stock-movements`), filter sama seperti
+  /// [fetchMovements]; backend membatasi ke lokasi pengguna.
+  Future<StockMovementPageResult> fetchAdminGudangMovements({
+    int page = 1,
+    int perPage = 25,
+    int? productId,
+    String? dateFrom,
+    String? dateTo,
+    String? movementTypeValue,
+    int? stockLocationId,
+    String? search,
   });
 
   Future<StockOperationSubmitResult> submitStockConditionOperation({
@@ -118,6 +140,8 @@ class ApiInventoryRepository implements InventoryRepository {
   static const String restockEndpoint = '/admin/inventory/restock';
   static const String receiptsEndpoint = '/admin/inventory/receipts';
   static const String movementsEndpoint = '/admin/inventory/movements';
+  static const String adminGudangMovementsEndpoint =
+      '/admin-gudang/stock-movements';
   static const String operationsEndpoint = '/admin/inventory/operations';
 
   final ApiClient _apiClient;
@@ -263,19 +287,75 @@ class ApiInventoryRepository implements InventoryRepository {
     StockBucket? stockBucket,
     String? dateFrom,
     String? dateTo,
+    String? movementTypeValue,
+    int? stockLocationId,
+    String? search,
+  }) {
+    return _fetchMovements(
+      movementsEndpoint,
+      page: page,
+      perPage: perPage,
+      productId: productId,
+      movementType: movementTypeValue ?? movementType?.apiValue,
+      stockBucket: stockBucket,
+      dateFrom: dateFrom,
+      dateTo: dateTo,
+      stockLocationId: stockLocationId,
+      search: search,
+    );
+  }
+
+  @override
+  Future<StockMovementPageResult> fetchAdminGudangMovements({
+    int page = 1,
+    int perPage = 25,
+    int? productId,
+    String? dateFrom,
+    String? dateTo,
+    String? movementTypeValue,
+    int? stockLocationId,
+    String? search,
+  }) {
+    return _fetchMovements(
+      adminGudangMovementsEndpoint,
+      page: page,
+      perPage: perPage,
+      productId: productId,
+      movementType: movementTypeValue,
+      dateFrom: dateFrom,
+      dateTo: dateTo,
+      stockLocationId: stockLocationId,
+      search: search,
+    );
+  }
+
+  Future<StockMovementPageResult> _fetchMovements(
+    String endpoint, {
+    required int page,
+    required int perPage,
+    int? productId,
+    String? movementType,
+    StockBucket? stockBucket,
+    String? dateFrom,
+    String? dateTo,
+    int? stockLocationId,
+    String? search,
   }) async {
     final json = await _apiClient.get(
-      movementsEndpoint,
+      endpoint,
       queryParameters: <String, dynamic>{
         'page': page,
         'per_page': perPage,
         if (productId != null) 'product_id': productId,
-        if (movementType != null) 'movement_type': movementType.apiValue,
+        if (movementType != null && movementType.trim().isNotEmpty)
+          'movement_type': movementType.trim(),
         if (stockBucket != null) 'stock_bucket': stockBucket.apiValue,
         if (dateFrom != null && dateFrom.trim().isNotEmpty)
           'date_from': dateFrom.trim(),
         if (dateTo != null && dateTo.trim().isNotEmpty)
           'date_to': dateTo.trim(),
+        if (stockLocationId != null) 'stock_location_id': stockLocationId,
+        if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
       },
     );
     return StockMovementPageResult.fromJson(json);

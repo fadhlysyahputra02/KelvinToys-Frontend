@@ -411,7 +411,7 @@ void main() {
 
   group('repository gudang luar', () {
     test(
-      'CRUD lokasi + user admin_gudang mengirim kontrak yang benar',
+      'CRUD lokasi + transfer + barang admin_gudang kontrak yang benar',
       () async {
         final client = _CapturingApiClient();
         final repo = ApiStockLocationsRepository(apiClient: client);
@@ -433,16 +433,19 @@ void main() {
         await repo.updateStockLocation(id: 2, name: 'A Baru');
         expect(client.calls.last, 'PATCH /admin/stock-locations/2');
 
-        await repo.createWarehouseAdminUser(
-          name: 'Admin Luar A',
-          username: 'luar_a',
-          password: 'password-awal',
-          isActive: true,
-          stockLocationId: 2,
+        final transfer = await repo.transferStockToExternalWarehouse(
+          productId: 100,
+          destinationStockLocationId: 2,
+          quantityPieces: 12,
+          reason: 'Stok gudang luar menipis',
         );
-        expect(client.calls.last, 'POST /admin/warehouse-users');
-        expect(client.lastData?['role'], 'admin_gudang');
-        expect(client.lastData?['stock_location_id'], 2);
+        expect(client.calls.last, 'POST /admin/inventory/transfers');
+        expect(client.lastData?['product_id'], 100);
+        expect(client.lastData?['to_stock_location_id'], 2);
+        expect(client.lastData?['quantity_pieces'], 12);
+        expect(client.lastData?['reason'], 'Stok gudang luar menipis');
+        expect(client.lastData?['idempotency_key'], isA<String>());
+        expect(transfer.message, isNotEmpty);
 
         await repo.addExternalWarehouseProduct(
           productId: 100,
@@ -746,39 +749,6 @@ class _CapturingApiClient extends ApiClient {
 
 class _FakeWarehouseRepository implements WarehouseRepository {
   @override
-  Future<WarehousePageResult<WarehouseProduct>> fetchProducts({
-    String? search,
-    int page = 1,
-    int perPage = 25,
-  }) async {
-    return const WarehousePageResult<WarehouseProduct>(
-      items: <WarehouseProduct>[
-        WarehouseProduct(
-          id: 1,
-          itemCode: 'KT-001',
-          name: 'Boneka',
-          piecesPerBox: 12,
-          sellableStock: 5,
-          reservedStock: 0,
-          tempReservedStock: 0,
-          availableStock: 5,
-          unsellableStock: 0,
-          isActive: true,
-          version: 1,
-          stockLocationId: 2,
-          stockLocationName: 'A',
-        ),
-      ],
-      pagination: PaginationMeta(
-        currentPage: 1,
-        perPage: 25,
-        total: 1,
-        lastPage: 1,
-      ),
-    );
-  }
-
-  @override
   Future<WarehouseChecklistDetail> fetchChecklistDetail(int orderId) async {
     WarehouseChecklistItem item(int qty) => WarehouseChecklistItem(
       id: 11,
@@ -840,24 +810,6 @@ class _FakeStockLocationsRepository implements StockLocationsRepository {
         StockLocation(id: 2, name: 'A', type: StockLocationType.external),
         StockLocation(id: 3, name: 'B', type: StockLocationType.external),
       ];
-
-  @override
-  Future<({List<UserAccount> items, PaginationMeta pagination})>
-  fetchWarehouseAdminUsers({
-    String? search,
-    int page = 1,
-    int perPage = 25,
-  }) async {
-    return (
-      items: const <UserAccount>[_warehouseAdminUser],
-      pagination: const PaginationMeta(
-        currentPage: 1,
-        perPage: 25,
-        total: 1,
-        lastPage: 1,
-      ),
-    );
-  }
 
   @override
   Future<

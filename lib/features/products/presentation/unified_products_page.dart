@@ -374,7 +374,7 @@ class _UnifiedProductsPageState extends ConsumerState<UnifiedProductsPage>
                 LayoutBuilder(
                   builder: (context, constraints) {
                     if (constraints.maxWidth >= 820) {
-                      return _UnifiedProductsTable(
+                      return UnifiedProductsTable(
                         items: state.items,
                         isAdmin: isAdmin,
                         onOpenDetail: (product) async {
@@ -486,11 +486,19 @@ class _UnifiedProductsPageState extends ConsumerState<UnifiedProductsPage>
   }
 }
 
-class _UnifiedProductsTable extends StatelessWidget {
-  const _UnifiedProductsTable({
+/// Tabel Barang & Stok layar lebar (web full-width).
+///
+/// Tinggi baris dihitung dari rincian lokasi stok terbanyak
+/// (Store + gudang luar + Total) supaya isi kolom Lokasi Stok
+/// tampil penuh dan tidak overlap dengan baris item berikutnya.
+/// Tabel direntangkan selebar area konten; bila kolomnya lebih
+/// lebar dari layar, tabel tetap bisa digeser horizontal.
+class UnifiedProductsTable extends StatelessWidget {
+  const UnifiedProductsTable({
     required this.items,
     required this.isAdmin,
     required this.onOpenDetail,
+    super.key,
   });
 
   final List<InventoryProduct> items;
@@ -500,69 +508,96 @@ class _UnifiedProductsTable extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final textScale = MediaQuery.textScalerOf(context).scale(12) / 12;
+    var maxBreakdownHeight = 0.0;
+    if (isAdmin) {
+      for (final item in items) {
+        if (item.stockLocations.isEmpty) continue;
+        final height = StockLocationBreakdown(
+          locations: item.stockLocations,
+        ).heightForTextScale(textScale);
+        if (height > maxBreakdownHeight) maxBreakdownHeight = height;
+      }
+    }
+    // Napas vertikal 12 atas + 12 bawah di sekitar rincian lokasi;
+    // baris tanpa rincian tetap setinggi baris tabel biasa.
+    final rowHeight = maxBreakdownHeight + 24 > 56
+        ? maxBreakdownHeight + 24
+        : 56.0;
     return Card(
       clipBehavior: Clip.antiAlias,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: DataTable(
-          showCheckboxColumn: false,
-          columns: [
-            const DataColumn(label: Text('Kode')),
-            const DataColumn(label: Text('Nama')),
-            const DataColumn(label: Text('Isi/Dus')),
-            const DataColumn(label: Text('Stok Layak Jual')),
-            const DataColumn(label: Text('Dibooking')),
-            const DataColumn(label: Text('Ditahan')),
-            const DataColumn(label: Text('Tersedia')),
-            if (isAdmin) const DataColumn(label: Text('Lokasi Stok')),
-            if (isAdmin) const DataColumn(label: Text('Modal/Pcs')),
-            const DataColumn(label: Text('Harga Pcs')),
-            const DataColumn(label: Text('Harga Dus')),
-            if (isAdmin) const DataColumn(label: Text('Status')),
-          ],
-          rows: items
-              .map(
-                (p) => DataRow(
-                  onSelectChanged: (_) => onOpenDetail(p),
-                  cells: [
-                    DataCell(
-                      Text(
-                        p.itemCode,
-                        style: TextStyle(
-                          color: colorScheme.primary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    DataCell(Text(p.name)),
-                    DataCell(Text('${p.piecesPerBox} pcs')),
-                    DataCell(Text('${p.sellableStock} pcs')),
-                    DataCell(Text('${p.reservedStock} pcs')),
-                    DataCell(Text('${p.tempReservedStock} pcs')),
-                    DataCell(Text('${p.effectiveAvailableStock} pcs')),
-                    if (isAdmin)
-                      DataCell(
-                        p.stockLocations.isEmpty
-                            ? const Text('Store')
-                            : StockLocationBreakdown(
-                                locations: p.stockLocations,
-                                totalAvailablePieces: p.effectiveAvailableStock,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minWidth: constraints.maxWidth),
+              child: DataTable(
+                showCheckboxColumn: false,
+                headingRowHeight: 48,
+                dataRowMinHeight: rowHeight,
+                dataRowMaxHeight: rowHeight,
+                columns: [
+                  const DataColumn(label: Text('Kode')),
+                  const DataColumn(label: Text('Nama')),
+                  const DataColumn(label: Text('Isi/Dus')),
+                  const DataColumn(label: Text('Stok Layak Jual')),
+                  const DataColumn(label: Text('Dibooking')),
+                  const DataColumn(label: Text('Ditahan')),
+                  const DataColumn(label: Text('Tersedia')),
+                  if (isAdmin) const DataColumn(label: Text('Lokasi Stok')),
+                  if (isAdmin) const DataColumn(label: Text('Modal/Pcs')),
+                  const DataColumn(label: Text('Harga Pcs')),
+                  const DataColumn(label: Text('Harga Dus')),
+                  if (isAdmin) const DataColumn(label: Text('Status')),
+                ],
+                rows: items
+                    .map(
+                      (p) => DataRow(
+                        onSelectChanged: (_) => onOpenDetail(p),
+                        cells: [
+                          DataCell(
+                            Text(
+                              p.itemCode,
+                              style: TextStyle(
+                                color: colorScheme.primary,
+                                fontWeight: FontWeight.w600,
                               ),
+                            ),
+                          ),
+                          DataCell(Text(p.name)),
+                          DataCell(Text('${p.piecesPerBox} pcs')),
+                          DataCell(Text('${p.sellableStock} pcs')),
+                          DataCell(Text('${p.reservedStock} pcs')),
+                          DataCell(Text('${p.tempReservedStock} pcs')),
+                          DataCell(Text('${p.effectiveAvailableStock} pcs')),
+                          if (isAdmin)
+                            DataCell(
+                              p.stockLocations.isEmpty
+                                  ? const Text('Store')
+                                  : StockLocationBreakdown(
+                                      locations: p.stockLocations,
+                                      totalAvailablePieces:
+                                          p.effectiveAvailableStock,
+                                    ),
+                            ),
+                          if (isAdmin) DataCell(Text(p.formattedLatestCost)),
+                          DataCell(Text(p.formattedPricePiece)),
+                          DataCell(Text(p.formattedPriceBox)),
+                          if (isAdmin)
+                            DataCell(
+                              p.isActive
+                                  ? StatusBadge.active(colorScheme)
+                                  : StatusBadge.inactive(colorScheme),
+                            ),
+                        ],
                       ),
-                    if (isAdmin) DataCell(Text(p.formattedLatestCost)),
-                    DataCell(Text(p.formattedPricePiece)),
-                    DataCell(Text(p.formattedPriceBox)),
-                    if (isAdmin)
-                      DataCell(
-                        p.isActive
-                            ? StatusBadge.active(colorScheme)
-                            : StatusBadge.inactive(colorScheme),
-                      ),
-                  ],
-                ),
-              )
-              .toList(),
-        ),
+                    )
+                    .toList(),
+              ),
+            ),
+          );
+        },
       ),
     );
   }

@@ -12,7 +12,9 @@ import '../../sales_management/domain/sales_page_result.dart';
 /// - `PATCH/DELETE /admin/employees/{id}`
 /// - `POST /admin/employees/{id}/reset-password`
 /// - body create `{name, username, password, accesses, stock_location_id?}`
-///   dengan `accesses` subset `["sales", "warehouse", "admin_gudang"]`;
+///   dengan `accesses` subset `["sales", "admin_gudang"]` (akses
+///   gudang store lama `warehouse` sudah dihapus; respons lama yang
+///   masih memuatnya dipetakan ke `admin_gudang` belum terikat);
 ///   `admin_gudang` wajib `stock_location_id` gudang luar.
 /// - user payload memuat `accesses`, `role` lama, dan
 ///   `stock_location_id` untuk admin_gudang.

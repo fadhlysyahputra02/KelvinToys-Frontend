@@ -44,7 +44,9 @@ class _FakeEmployeesRepository implements EmployeesRepository {
       username: 'budi_sales',
       role: UserRole.sales,
       isActive: true,
-      accesses: <UserAccess>{UserAccess.sales, UserAccess.warehouse},
+      accesses: <UserAccess>{UserAccess.sales, UserAccess.warehouseAdmin},
+      stockLocationId: 2,
+      stockLocationName: 'A',
     ),
   ];
 
@@ -226,7 +228,7 @@ void main() {
         expect(find.text('Halaman 1 dari 1 (1 akun)'), findsOneWidget);
         // Label akses multi tampil di card.
         expect(find.text('Sales'), findsWidgets);
-        expect(find.text('Gudang'), findsWidgets);
+        expect(find.text('Admin Gudang'), findsWidgets);
 
         // Toggle status requires confirmation
         await tester.tap(find.text('Nonaktifkan'));

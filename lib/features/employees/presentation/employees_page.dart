@@ -16,10 +16,9 @@ import 'employees_controller.dart';
 
 /// Satu halaman Akun Karyawan untuk admin utama.
 ///
-/// Menggantikan halaman create Sales/Gudang/Admin Gudang terpisah:
-/// daftar semua akun karyawan beserta label aksesnya, satu form
-/// nama/username/password + checklist akses Sales/Gudang/Admin Gudang
-/// (Admin Gudang wajib memilih gudang luar), edit tambah/kurangi
+/// Daftar semua akun karyawan beserta label aksesnya, satu form
+/// nama/username/password + checklist akses Sales dan/atau Admin
+/// Gudang (Admin Gudang wajib memilih gudang luar), edit tambah/kurangi
 /// akses, reset password, aktif/nonaktif, dan hapus.
 class EmployeesPage extends ConsumerStatefulWidget {
   const EmployeesPage({
@@ -306,8 +305,8 @@ class _EmployeesPageState extends ConsumerState<EmployeesPage> {
               PageHeader(
                 title: 'Akun Karyawan',
                 subtitle:
-                    'Satu akun bisa punya akses Sales, Gudang, dan/atau '
-                    'Admin Gudang sekaligus.',
+                    'Satu akun bisa punya akses Sales dan/atau Admin '
+                    'Gudang sekaligus.',
                 onBack: () => context.go(AppRoutes.adminHome),
                 backTooltip: 'Kembali ke Beranda Admin',
                 actions: [
@@ -624,16 +623,6 @@ class _EmployeeFormDialogState extends State<_EmployeeFormDialog> {
                   value: _accesses.contains(UserAccess.sales),
                   onChanged: (checked) =>
                       _toggleAccess(UserAccess.sales, checked),
-                ),
-                CheckboxListTile(
-                  key: const ValueKey('employee-access-warehouse'),
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  title: const Text('Gudang'),
-                  subtitle: const Text('Checklist dan qty gudang store'),
-                  value: _accesses.contains(UserAccess.warehouse),
-                  onChanged: (checked) =>
-                      _toggleAccess(UserAccess.warehouse, checked),
                 ),
                 CheckboxListTile(
                   key: const ValueKey('employee-access-admin-gudang'),

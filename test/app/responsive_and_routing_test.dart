@@ -29,6 +29,8 @@ import 'package:kelvin_toys/features/sales/data/sales_repository.dart';
 import 'package:kelvin_toys/features/sales/domain/sale.dart';
 import 'package:kelvin_toys/features/sales_management/data/sales_management_repository.dart';
 import 'package:kelvin_toys/features/sales_management/domain/sales_page_result.dart';
+import 'package:kelvin_toys/features/stock_locations/data/stock_locations_repository.dart';
+import 'package:kelvin_toys/features/stock_locations/domain/stock_location.dart';
 import 'package:kelvin_toys/features/warehouse/data/warehouse_repository.dart';
 import 'package:kelvin_toys/features/warehouse/domain/warehouse_models.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -420,10 +422,12 @@ const _adminUser = UserAccount(
 
 const _warehouseUser = UserAccount(
   id: 3,
-  name: 'Petugas Gudang',
-  username: 'gudang',
-  role: UserRole.warehouse,
+  name: 'Admin Gudang A',
+  username: 'gudang_a',
+  role: UserRole.warehouseAdmin,
   isActive: true,
+  stockLocationId: 2,
+  stockLocationName: 'A',
 );
 
 class _FakeWarehouseRepo extends Fake implements WarehouseRepository {
@@ -457,21 +461,46 @@ class _FakeWarehouseRepo extends Fake implements WarehouseRepository {
         ),
         items: const <WarehouseChecklistItem>[],
       );
+}
+
+class _FakeStockLocationsRepo implements StockLocationsRepository {
+  @override
+  Future<List<StockLocation>> fetchStockLocations() async =>
+      const <StockLocation>[
+        StockLocation(id: 1, name: 'Store', type: StockLocationType.store),
+        StockLocation(id: 2, name: 'A', type: StockLocationType.external),
+      ];
 
   @override
-  Future<WarehousePageResult<WarehouseProduct>> fetchProducts({
+  Future<
+    ({
+      List<WarehouseProduct> items,
+      PaginationMeta pagination,
+      StockLocation? stockLocation,
+    })
+  >
+  fetchExternalWarehouseProducts({
     String? search,
+    bool? hasStock,
     int page = 1,
     int perPage = 25,
-  }) async => const WarehousePageResult(
-    items: <WarehouseProduct>[],
-    pagination: PaginationMeta(
+  }) async => (
+    items: const <WarehouseProduct>[],
+    pagination: const PaginationMeta(
       currentPage: 1,
       perPage: 25,
       total: 0,
       lastPage: 1,
     ),
+    stockLocation: const StockLocation(
+      id: 2,
+      name: 'A',
+      type: StockLocationType.external,
+    ),
   );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 const _salesUser = UserAccount(
@@ -512,6 +541,9 @@ Widget _buildTestApp({
       ),
       authRepositoryProvider.overrideWithValue(authRepo),
       warehouseRepositoryProvider.overrideWithValue(_FakeWarehouseRepo()),
+      stockLocationsRepositoryProvider.overrideWithValue(
+        _FakeStockLocationsRepo(),
+      ),
       customersRepositoryProvider.overrideWithValue(
         customersRepo ?? _FakeCustomersRepo(),
       ),
@@ -1128,8 +1160,8 @@ void main() {
       );
       await expectFirstBackShowsSnackbar(AppRoutes.warehouseChecklists);
 
-      // Halaman utama lain: Barang & Qty juga snackbar.
-      await tester.tap(find.text('Barang & Qty').last);
+      // Halaman utama lain: Barang Gudang Luar juga snackbar.
+      await tester.tap(find.text('Gudang Luar').last);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 600));
       expect(

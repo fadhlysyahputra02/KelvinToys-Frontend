@@ -202,20 +202,13 @@ class SalesHomePage extends ConsumerWidget {
                             'Cek barang pesanan terkonfirmasi/final di gudang.',
                         route: AppRoutes.warehouseChecklists,
                       ),
-                    if (user != null && user.hasWarehouseAccess)
-                      const _SalesMenuItem(
-                        icon: Icons.inventory_2_outlined,
-                        title: 'Barang & Qty Gudang',
-                        subtitle: 'Lihat stok store dan edit qty fisik saja.',
-                        route: AppRoutes.warehouseStoreProducts,
-                      ),
                     if (user != null && user.hasWarehouseAdminAccess)
                       const _SalesMenuItem(
                         icon: Icons.warehouse_outlined,
                         title: 'Barang Gudang Luar',
                         subtitle:
                             'Tambah, hapus, dan edit qty stok gudang luar Anda.',
-                        route: AppRoutes.warehouseExternalProducts,
+                        route: AppRoutes.warehouseProducts,
                       ),
                   ];
                   return Wrap(

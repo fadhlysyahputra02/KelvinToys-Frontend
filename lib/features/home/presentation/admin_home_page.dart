@@ -212,7 +212,7 @@ class _AdminHeroCard extends StatelessWidget {
     final storeName = (user?.storeName?.trim().isNotEmpty ?? false)
         ? user!.storeName!.trim()
         : 'Kelvin Toys';
-    final roleLabel = user?.role.displayLabel ?? 'Administrator';
+    final roleLabel = user?.role.displayLabel ?? 'Admin Utama';
 
     final badge = Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),

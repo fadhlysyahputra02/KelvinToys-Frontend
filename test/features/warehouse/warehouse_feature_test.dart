@@ -5,6 +5,9 @@ import 'package:kelvin_toys/app/routes.dart';
 import 'package:kelvin_toys/core/config/app_config.dart';
 import 'package:kelvin_toys/core/network/api_client.dart';
 import 'package:kelvin_toys/features/auth/domain/user_account.dart';
+import 'package:kelvin_toys/features/auth/presentation/auth_controller.dart';
+import 'package:kelvin_toys/features/stock_locations/data/stock_locations_repository.dart';
+import 'package:kelvin_toys/features/stock_locations/domain/stock_location.dart';
 import 'package:kelvin_toys/features/sales_management/domain/sales_page_result.dart';
 import 'package:kelvin_toys/features/warehouse/data/warehouse_repository.dart';
 import 'package:kelvin_toys/features/warehouse/domain/warehouse_models.dart';
@@ -12,24 +15,45 @@ import 'package:kelvin_toys/features/warehouse/presentation/warehouse_checklist_
 import 'package:kelvin_toys/features/warehouse/presentation/warehouse_home_page.dart';
 import 'package:kelvin_toys/features/warehouse/presentation/warehouse_products_page.dart';
 
+const _adminGudangUser = UserAccount(
+  id: 3,
+  name: 'Admin Gudang A',
+  username: 'gudang_a',
+  role: UserRole.warehouseAdmin,
+  isActive: true,
+  stockLocationId: 2,
+  stockLocationName: 'A',
+);
+
+class _FakeAuthController extends AuthController {
+  _FakeAuthController(this.user);
+
+  final UserAccount user;
+
+  @override
+  AuthState build() => AuthAuthenticated(user);
+}
+
 void main() {
-  group('role gudang', () {
-    test('role warehouse dikenali dari API', () {
-      expect(UserRole.fromApiValue('warehouse'), UserRole.warehouse);
-      expect(UserRole.warehouse.apiValue, 'warehouse');
-      expect(UserRole.warehouse.displayLabel, 'Gudang');
-      expect(AppRoutes.homeFor(UserRole.warehouse), '/gudang/home');
+  group('role admin gudang', () {
+    test('role warehouse lama dipetakan ke admin_gudang belum terikat', () {
+      expect(UserRole.fromApiValue('warehouse'), UserRole.warehouseAdmin);
+      expect(UserRole.warehouseAdmin.apiValue, 'admin_gudang');
+      expect(UserRole.warehouseAdmin.displayLabel, 'Admin Gudang');
+      expect(AppRoutes.homeFor(UserRole.warehouseAdmin), '/gudang/home');
       expect(
-        AppRoutes.notificationsFor(UserRole.warehouse),
+        AppRoutes.notificationsFor(UserRole.warehouseAdmin),
         '/gudang/notifikasi',
       );
+      expect(UserRole.values, hasLength(3));
+      expect(UserAccess.values, hasLength(2));
     });
 
     test('redirect internal dibatasi prefix role masing-masing', () {
       expect(
         AppRoutes.sanitizeInternalRedirect(
           '/gudang/checklist/7',
-          role: UserRole.warehouse,
+          role: UserRole.warehouseAdmin,
         ),
         '/gudang/checklist/7',
       );
@@ -48,18 +72,18 @@ void main() {
         ),
         '/admin/akun-karyawan',
       );
-      // Gudang tidak boleh diarahkan ke area admin/sales dan sebaliknya.
+      // Admin Gudang tidak boleh diarahkan ke area admin/sales.
       expect(
         AppRoutes.sanitizeInternalRedirect(
           '/admin/barang',
-          role: UserRole.warehouse,
+          role: UserRole.warehouseAdmin,
         ),
         isNull,
       );
       expect(
         AppRoutes.sanitizeInternalRedirect(
           '/sales/pesanan',
-          role: UserRole.warehouse,
+          role: UserRole.warehouseAdmin,
         ),
         isNull,
       );
@@ -133,41 +157,23 @@ void main() {
     });
   });
 
-  group('repository gudang', () {
-    test('adjust qty hanya mengirim field qty + alasan', () async {
+  group('repository checklist', () {
+    test('centang item mengirim lokasi kelompoknya', () async {
       final client = _CapturingApiClient();
       final repository = ApiWarehouseRepository(apiClient: client);
-      const product = WarehouseProduct(
-        id: 9,
-        itemCode: 'WH-009',
-        name: 'Mobil-mobilan',
-        piecesPerBox: 12,
-        sellableStock: 100,
-        reservedStock: 30,
-        tempReservedStock: 0,
-        availableStock: 70,
-        unsellableStock: 5,
-        isActive: true,
-        version: 3,
+
+      await repository.setItemChecked(
+        orderId: 7,
+        itemId: 11,
+        isChecked: true,
+        stockLocationId: 2,
       );
 
-      final updated = await repository.adjustQty(
-        product: product,
-        stockBucket: 'sellable',
-        countedPhysicalQty: 90,
-        reason: 'Hitung fisik gudang',
-      );
-
-      expect(client.calls, ['POST /warehouse/products/9/adjust-qty']);
-      final data = client.lastData!;
-      expect(data['counted_physical_qty'], 90);
-      expect(data['expected_version'], 3);
-      expect(data['expected_system_balance'], 100);
-      expect(data['reason'], 'Hitung fisik gudang');
-      expect(data.containsKey('name'), isFalse);
-      expect(data.containsKey('selling_price_piece'), isFalse);
-      expect(data.containsKey('latest_cost_piece'), isFalse);
-      expect(updated.sellableStock, 90);
+      expect(client.calls, ['PATCH /checklists/7/items/11']);
+      expect(client.lastData, <String, dynamic>{
+        'is_checked': true,
+        'stock_location_id': 2,
+      });
     });
   });
 
@@ -182,6 +188,9 @@ void main() {
         ProviderScope(
           overrides: [
             warehouseRepositoryProvider.overrideWithValue(repository),
+            authControllerProvider.overrideWith(
+              () => _FakeAuthController(_adminGudangUser),
+            ),
           ],
           child: const MaterialApp(
             home: Scaffold(body: WarehouseChecklistDetailPage(orderId: 7)),
@@ -195,7 +204,7 @@ void main() {
 
       final completeButton = find.widgetWithText(
         FilledButton,
-        'Centang semua item untuk menyelesaikan (0/2)',
+        'Centang semua item Stock Gudang Store untuk menyelesaikan (0/2)',
       );
       expect(completeButton, findsOneWidget);
       expect(tester.widget<FilledButton>(completeButton).onPressed, isNull);
@@ -209,13 +218,13 @@ void main() {
       await tester.pumpAndSettle();
       final readyButton = find.widgetWithText(
         FilledButton,
-        'Tandai Checklist Selesai',
+        'Tandai Checklist Stock Gudang Store Selesai',
       );
       expect(readyButton, findsOneWidget);
       expect(tester.widget<FilledButton>(readyButton).onPressed, isNotNull);
     });
 
-    testWidgets('mode pantau admin tidak bisa mencentang', (tester) async {
+    testWidgets('admin utama bisa checklist semua lokasi', (tester) async {
       final repository = _FakeWarehouseRepository();
       await tester.pumpWidget(
         ProviderScope(
@@ -224,20 +233,25 @@ void main() {
           ],
           child: const MaterialApp(
             home: Scaffold(
-              body: WarehouseChecklistDetailPage(orderId: 7, readOnly: true),
+              body: WarehouseChecklistDetailPage(orderId: 7, adminMode: true),
             ),
           ),
         ),
       );
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('Mode pantau admin'), findsOneWidget);
+      expect(
+        find.textContaining('Admin Utama bisa checklist semua lokasi'),
+        findsOneWidget,
+      );
       for (final checkbox in tester.widgetList<Checkbox>(
         find.byType(Checkbox),
       )) {
-        expect(checkbox.onChanged, isNull);
+        expect(checkbox.onChanged, isNotNull);
       }
-      expect(find.text('Tandai Checklist Selesai'), findsNothing);
+      await tester.tap(find.byType(Checkbox).first);
+      await tester.pumpAndSettle();
+      expect(repository.checkedItemIds, [11]);
     });
   });
 
@@ -259,7 +273,7 @@ void main() {
 
       for (final title in [
         'Checklist Pengambilan',
-        'Barang & Qty',
+        'Barang Gudang Luar',
         'Notifikasi',
       ]) {
         final card = find.ancestor(
@@ -303,13 +317,16 @@ void main() {
     });
   });
 
-  group('halaman barang gudang', () {
+  group('halaman barang gudang luar', () {
     testWidgets('tampil qty tanpa harga dan edit qty dus+pcs', (tester) async {
-      final repository = _FakeWarehouseRepository();
+      final repository = _FakeStockLocationsRepository();
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            warehouseRepositoryProvider.overrideWithValue(repository),
+            stockLocationsRepositoryProvider.overrideWithValue(repository),
+            authControllerProvider.overrideWith(
+              () => _FakeAuthController(_adminGudangUser),
+            ),
           ],
           child: const MaterialApp(
             home: Scaffold(body: WarehouseProductsPage()),
@@ -324,27 +341,23 @@ void main() {
 
       await tester.tap(find.text('Edit Qty'));
       await tester.pumpAndSettle();
-      expect(find.text('Edit Qty Barang'), findsOneWidget);
+      expect(find.text('Edit Qty Gudang Luar'), findsOneWidget);
 
       // Stok awal 30 pcs = 2 dus 6 pcs; ubah jadi 2 dus 0 pcs = 24 pcs.
       final piecesField = find.widgetWithText(TextField, 'Pcs (sisa)');
       await tester.enterText(piecesField, '0');
       await tester.pump();
-      expect(
-        find.textContaining('Total hasil hitung fisik: 24 pcs'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('Total qty baru: 24 pcs'), findsOneWidget);
 
       await tester.enterText(
-        find.widgetWithText(TextField, 'Alasan penyesuaian'),
-        'Hitung fisik gudang',
+        find.widgetWithText(TextField, 'Alasan (opsional)'),
+        'Hitung fisik gudang luar',
       );
       await tester.tap(find.text('Simpan Qty'));
       await tester.pumpAndSettle();
 
-      expect(repository.lastAdjustQty, 24);
-      expect(repository.lastAdjustBucket, 'sellable');
-      expect(repository.lastAdjustReason, 'Hitung fisik gudang');
+      expect(repository.lastSetQty, 24);
+      expect(repository.lastSetQtyReason, 'Hitung fisik gudang luar');
     });
 
     testWidgets(
@@ -352,14 +365,17 @@ void main() {
       (tester) async {
         await tester.binding.setSurfaceSize(const Size(360, 800));
         addTearDown(() => tester.binding.setSurfaceSize(null));
-        final repository = _FakeWarehouseRepository()
+        final repository = _FakeStockLocationsRepository()
           ..productsPage = 2
           ..productsLastPage = 3
           ..productsTotal = 56;
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
-              warehouseRepositoryProvider.overrideWithValue(repository),
+              stockLocationsRepositoryProvider.overrideWithValue(repository),
+              authControllerProvider.overrideWith(
+                () => _FakeAuthController(_adminGudangUser),
+              ),
             ],
             child: const MaterialApp(
               home: Scaffold(body: WarehouseProductsPage()),
@@ -390,9 +406,9 @@ void main() {
 
         // Empat tile stok sama lebar (grid 2 kolom sejajar).
         for (final label in [
-          'Layak jual',
-          'Dibooking',
+          'Stok fisik',
           'Tersedia',
+          'Reservasi',
           'Tidak layak jual',
         ]) {
           expect(find.text(label), findsOneWidget);
@@ -413,44 +429,52 @@ class _CapturingApiClient extends ApiClient {
   final List<String> calls = <String>[];
   Map<String, dynamic>? lastData;
 
+  Map<String, dynamic> get _checklistEnvelope => <String, dynamic>{
+    'success': true,
+    'data': <String, dynamic>{
+      'checklist_detail': <String, dynamic>{
+        'order_id': 7,
+        'order_number': 'ORD-7',
+        'order_status': 'confirmed',
+        'customer_name_snapshot': 'Toko Pelanggan',
+        'checklist': <String, dynamic>{
+          'id': 1,
+          'status': 'in_progress',
+          'total_items': 1,
+          'checked_items': 1,
+        },
+        'items': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 11,
+            'product_id': 5,
+            'item_code_snapshot': 'WH-001',
+            'product_name_snapshot': 'Boneka',
+            'input_quantity': 1,
+            'input_unit': 'pcs',
+            'snapshot_pieces_per_box': 12,
+            'total_pieces': 1,
+            'is_checked': true,
+          },
+        ],
+      },
+    },
+  };
+
   @override
-  Future<dynamic> post(
+  Future<dynamic> patch(
     String endpoint, {
     Object? data,
     bool notifyAuthFailure = true,
   }) async {
-    calls.add('POST $endpoint');
+    calls.add('PATCH $endpoint');
     lastData = data as Map<String, dynamic>?;
-    return <String, dynamic>{
-      'success': true,
-      'data': <String, dynamic>{
-        'product': <String, dynamic>{
-          'id': 9,
-          'item_code': 'WH-009',
-          'name': 'Mobil-mobilan',
-          'pieces_per_box': 12,
-          'sellable_stock': 90,
-          'reserved_stock': 30,
-          'temp_reserved_stock': 0,
-          'available_stock': 60,
-          'unsellable_stock': 5,
-          'is_active': true,
-          'version': 4,
-        },
-      },
-    };
+    return _checklistEnvelope;
   }
 }
 
 class _FakeWarehouseRepository implements WarehouseRepository {
   final Set<int> _checked = <int>{};
   final List<int> checkedItemIds = <int>[];
-  int? lastAdjustQty;
-  String? lastAdjustBucket;
-  String? lastAdjustReason;
-  int productsPage = 1;
-  int productsLastPage = 1;
-  int productsTotal = 1;
 
   WarehouseChecklistDetail _detail() {
     WarehouseChecklistItem item(int id, String code) {
@@ -465,7 +489,7 @@ class _FakeWarehouseRepository implements WarehouseRepository {
         totalPieces: 12,
         isChecked: _checked.contains(id),
         checkedBy: _checked.contains(id)
-            ? const WarehouseActorRef(id: 2, name: 'Gudang A')
+            ? const WarehouseActorRef(id: 3, name: 'Admin Gudang A')
             : null,
       );
     }
@@ -499,6 +523,7 @@ class _FakeWarehouseRepository implements WarehouseRepository {
     required int orderId,
     required int itemId,
     required bool isChecked,
+    int? stockLocationId,
   }) async {
     if (isChecked) {
       _checked.add(itemId);
@@ -538,98 +563,90 @@ class _FakeWarehouseRepository implements WarehouseRepository {
       ),
     );
   }
+}
+
+class _FakeStockLocationsRepository implements StockLocationsRepository {
+  int? lastSetQty;
+  String? lastSetQtyReason;
+  int productsPage = 1;
+  int productsLastPage = 1;
+  int productsTotal = 1;
+
+  static const _product = WarehouseProduct(
+    id: 1,
+    itemCode: 'WH-001',
+    name: 'Boneka',
+    piecesPerBox: 12,
+    sellableStock: 30,
+    physicalStock: 30,
+    reservedStock: 12,
+    tempReservedStock: 0,
+    availableStock: 18,
+    unsellableStock: 2,
+    isActive: true,
+    version: 1,
+    stockLocationId: 2,
+    stockLocationName: 'A',
+    inStockLocation: true,
+  );
 
   @override
-  Future<WarehousePageResult<WarehouseProduct>> fetchProducts({
+  Future<
+    ({
+      List<WarehouseProduct> items,
+      PaginationMeta pagination,
+      StockLocation? stockLocation,
+    })
+  >
+  fetchExternalWarehouseProducts({
     String? search,
+    bool? hasStock,
     int page = 1,
     int perPage = 25,
   }) async {
-    return WarehousePageResult(
-      items: const [
-        WarehouseProduct(
-          id: 1,
-          itemCode: 'WH-001',
-          name: 'Boneka',
-          piecesPerBox: 12,
-          sellableStock: 30,
-          reservedStock: 12,
-          tempReservedStock: 0,
-          availableStock: 18,
-          unsellableStock: 2,
-          isActive: true,
-          version: 1,
-        ),
-      ],
+    return (
+      items: const <WarehouseProduct>[_product],
       pagination: PaginationMeta(
         currentPage: productsPage,
-        perPage: 25,
+        perPage: perPage,
         total: productsTotal,
         lastPage: productsLastPage,
+      ),
+      stockLocation: const StockLocation(
+        id: 2,
+        name: 'A',
+        type: StockLocationType.external,
       ),
     );
   }
 
   @override
-  Future<WarehouseProduct> adjustQty({
-    required WarehouseProduct product,
-    required String stockBucket,
-    required int countedPhysicalQty,
-    required String reason,
+  Future<WarehouseProduct> setExternalWarehouseProductQty({
+    required int productId,
+    required int quantityPieces,
+    String? reason,
   }) async {
-    lastAdjustQty = countedPhysicalQty;
-    lastAdjustBucket = stockBucket;
-    lastAdjustReason = reason;
+    lastSetQty = quantityPieces;
+    lastSetQtyReason = reason;
     return WarehouseProduct(
-      id: product.id,
-      itemCode: product.itemCode,
-      name: product.name,
-      piecesPerBox: product.piecesPerBox,
-      sellableStock: countedPhysicalQty,
-      reservedStock: product.reservedStock,
-      tempReservedStock: product.tempReservedStock,
-      availableStock: countedPhysicalQty - product.reservedStock,
-      unsellableStock: product.unsellableStock,
+      id: _product.id,
+      itemCode: _product.itemCode,
+      name: _product.name,
+      piecesPerBox: _product.piecesPerBox,
+      sellableStock: quantityPieces,
+      physicalStock: quantityPieces,
+      reservedStock: _product.reservedStock,
+      tempReservedStock: 0,
+      availableStock: quantityPieces - _product.reservedStock,
+      unsellableStock: _product.unsellableStock,
       isActive: true,
-      version: product.version + 1,
+      version: _product.version + 1,
+      stockLocationId: 2,
+      stockLocationName: 'A',
+      inStockLocation: true,
     );
   }
 
   @override
-  Future<WarehousePageResult<UserAccount>> fetchWarehouseUsers({
-    String? search,
-    bool? isActive,
-    int page = 1,
-    int perPage = 15,
-  }) => throw UnimplementedError();
-
-  @override
-  Future<UserAccount> createWarehouseUser({
-    required String name,
-    required String username,
-    required String password,
-    required bool isActive,
-  }) => throw UnimplementedError();
-
-  @override
-  Future<UserAccount> updateWarehouseUserName({
-    required int id,
-    required String name,
-  }) => throw UnimplementedError();
-
-  @override
-  Future<UserAccount> updateWarehouseUserStatus({
-    required int id,
-    required bool isActive,
-  }) => throw UnimplementedError();
-
-  @override
-  Future<String> resetWarehouseUserPassword({
-    required int id,
-    required String password,
-  }) => throw UnimplementedError();
-
-  @override
-  Future<String> deleteWarehouseUser({required int id}) =>
-      throw UnimplementedError();
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

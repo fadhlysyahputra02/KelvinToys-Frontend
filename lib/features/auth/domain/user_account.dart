@@ -1,31 +1,34 @@
 import '../../../core/network/api_failure.dart';
 
+/// Role yang berlaku hanya tiga: Admin Utama, Sales, dan Admin Gudang.
+///
+/// Role gudang store lama (`warehouse`) sudah dihapus. Nilai API lama
+/// `warehouse` tetap diterima sebagai kompatibilitas dan diperlakukan
+/// sebagai Admin Gudang yang belum terikat gudang luar (lihat
+/// [UserAccount.isUnboundWarehouseAdmin]) sampai Admin Utama
+/// mengikatnya ke satu gudang luar di halaman Akun Karyawan.
 enum UserRole {
   administrator,
   sales,
-  warehouse,
 
-  /// Admin gudang luar: hanya stok + checklist gudang luarnya sendiri,
-  /// tanpa harga/modal/menu lain.
+  /// Admin gudang luar: hanya stok + checklist gudang luar yang
+  /// ditugaskan kepadanya, tanpa harga/modal/menu lain.
   warehouseAdmin;
 
   String get apiValue => switch (this) {
     UserRole.administrator => 'administrator',
     UserRole.sales => 'sales',
-    UserRole.warehouse => 'warehouse',
     UserRole.warehouseAdmin => 'admin_gudang',
   };
 
   String get displayLabel => switch (this) {
-    UserRole.administrator => 'Administrator',
+    UserRole.administrator => 'Admin Utama',
     UserRole.sales => 'Sales',
-    UserRole.warehouse => 'Gudang',
-    UserRole.warehouseAdmin => 'Admin Gudang Luar',
+    UserRole.warehouseAdmin => 'Admin Gudang',
   };
 
-  /// Role gudang (store maupun luar) memakai area `/gudang`.
-  bool get isWarehouseArea =>
-      this == UserRole.warehouse || this == UserRole.warehouseAdmin;
+  /// Admin Gudang memakai area `/gudang`.
+  bool get isWarehouseArea => this == UserRole.warehouseAdmin;
 
   static UserRole fromApiValue(dynamic value) {
     if (value is! String) {
@@ -36,7 +39,9 @@ enum UserRole {
     return switch (value.trim()) {
       'administrator' => UserRole.administrator,
       'sales' => UserRole.sales,
-      'warehouse' => UserRole.warehouse,
+      // Kompatibilitas API lama: role gudang store yang sudah dihapus
+      // diperlakukan sebagai Admin Gudang belum terikat gudang luar.
+      'warehouse' => UserRole.warehouseAdmin,
       'admin_gudang' => UserRole.warehouseAdmin,
       _ => throw const InvalidResponseFormatFailure(
         message: 'Role pengguna tidak dikenali oleh aplikasi.',
@@ -47,35 +52,34 @@ enum UserRole {
 
 /// Akses karyawan yang bisa digabung dalam satu akun.
 ///
-/// Satu akun karyawan dapat memiliki lebih dari satu akses (mis. Sales +
-/// Gudang) tanpa memilih role saat login; menu dan routing mengikuti
-/// gabungan aksesnya. Administrator utama bukan akses karyawan.
+/// Satu akun karyawan dapat memiliki lebih dari satu akses (Sales +
+/// Admin Gudang) tanpa memilih role saat login; menu dan routing
+/// mengikuti gabungan aksesnya. Admin Utama bukan akses karyawan.
+/// Akses gudang store lama (`warehouse`) sudah dihapus dan nilai API
+/// lamanya dipetakan ke Admin Gudang.
 enum UserAccess {
   sales,
-  warehouse,
   warehouseAdmin;
 
   String get apiValue => switch (this) {
     UserAccess.sales => 'sales',
-    UserAccess.warehouse => 'warehouse',
     UserAccess.warehouseAdmin => 'admin_gudang',
   };
 
   String get displayLabel => switch (this) {
     UserAccess.sales => 'Sales',
-    UserAccess.warehouse => 'Gudang',
     UserAccess.warehouseAdmin => 'Admin Gudang',
   };
 
-  /// Akses gudang (store maupun luar) memakai area `/gudang`.
-  bool get isWarehouseArea =>
-      this == UserAccess.warehouse || this == UserAccess.warehouseAdmin;
+  /// Akses Admin Gudang memakai area `/gudang`.
+  bool get isWarehouseArea => this == UserAccess.warehouseAdmin;
 
   static UserAccess? tryFromApiValue(dynamic value) {
     if (value is! String) return null;
     return switch (value.trim()) {
       'sales' => UserAccess.sales,
-      'warehouse' => UserAccess.warehouse,
+      // Kompatibilitas API lama, lihat [UserRole].
+      'warehouse' => UserAccess.warehouseAdmin,
       'admin_gudang' => UserAccess.warehouseAdmin,
       _ => null,
     };
@@ -86,7 +90,6 @@ enum UserAccess {
   static Set<UserAccess> fromRole(UserRole role) => switch (role) {
     UserRole.administrator => const <UserAccess>{},
     UserRole.sales => const <UserAccess>{UserAccess.sales},
-    UserRole.warehouse => const <UserAccess>{UserAccess.warehouse},
     UserRole.warehouseAdmin => const <UserAccess>{UserAccess.warehouseAdmin},
   };
 
@@ -118,6 +121,7 @@ class UserAccount {
     this.stockLocationId,
     this.stockLocationName,
     this.stockLocationType,
+    this.adminGudangUnbound,
     this.createdAt,
     this.updatedAt,
   }) : _accesses = accesses;
@@ -144,24 +148,29 @@ class UserAccount {
   bool hasAccess(UserAccess access) => accesses.contains(access);
 
   bool get hasSalesAccess => hasAccess(UserAccess.sales);
-  bool get hasWarehouseAccess => hasAccess(UserAccess.warehouse);
   bool get hasWarehouseAdminAccess => hasAccess(UserAccess.warehouseAdmin);
 
-  /// Punya akses area gudang (`/gudang`): Gudang dan/atau Admin Gudang.
-  bool get hasWarehouseAreaAccess =>
-      hasWarehouseAccess || hasWarehouseAdminAccess;
+  /// Punya akses area gudang (`/gudang`), yaitu akses Admin Gudang.
+  bool get hasWarehouseAreaAccess => hasWarehouseAdminAccess;
+
+  /// Admin Gudang yang belum terikat gudang luar, misalnya akun lama
+  /// role `warehouse` dari API lama. Ia belum ditugaskan checklist/
+  /// stok lokasi mana pun sampai Admin Utama mengikatnya.
+  bool get isUnboundWarehouseAdmin =>
+      hasWarehouseAdminAccess &&
+      (adminGudangUnbound ?? stockLocationId == null);
 
   bool get isMultiAccess => accesses.length > 1;
 
-  /// Label akses terurut tetap Sales, Gudang, Admin Gudang.
+  /// Label akses terurut tetap Sales, Admin Gudang.
   List<String> get accessLabels => <String>[
     for (final access in UserAccess.values)
       if (accesses.contains(access)) access.displayLabel,
   ];
 
-  /// `Sales + Gudang`; administrator tampil `Administrator`.
+  /// `Sales + Admin Gudang`; admin utama tampil `Admin Utama`.
   String get accessDisplayLabel =>
-      isAdministrator ? 'Administrator' : accessLabels.join(' + ');
+      isAdministrator ? 'Admin Utama' : accessLabels.join(' + ');
   final int? storeId;
   final String? storeName;
 
@@ -169,6 +178,11 @@ class UserAccount {
   final int? stockLocationId;
   final String? stockLocationName;
   final String? stockLocationType;
+
+  /// Flag eksplisit backend `admin_gudang_unbound`; `null` pada
+  /// payload lama (status belum terikat diturunkan dari
+  /// [stockLocationId]).
+  final bool? adminGudangUnbound;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -253,6 +267,9 @@ class UserAccount {
           rawLocationType is String && rawLocationType.trim().isNotEmpty
           ? rawLocationType.trim()
           : null,
+      adminGudangUnbound: json['admin_gudang_unbound'] is bool
+          ? json['admin_gudang_unbound'] as bool
+          : null,
       createdAt: _parseDateTime(json['created_at']),
       updatedAt: _parseDateTime(json['updated_at']),
     );
@@ -275,6 +292,7 @@ class UserAccount {
     int? stockLocationId,
     String? stockLocationName,
     String? stockLocationType,
+    bool? adminGudangUnbound,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -290,6 +308,7 @@ class UserAccount {
       stockLocationId: stockLocationId ?? this.stockLocationId,
       stockLocationName: stockLocationName ?? this.stockLocationName,
       stockLocationType: stockLocationType ?? this.stockLocationType,
+      adminGudangUnbound: adminGudangUnbound ?? this.adminGudangUnbound,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );

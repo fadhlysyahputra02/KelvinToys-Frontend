@@ -11,20 +11,18 @@ import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../stock_locations/data/stock_locations_repository.dart';
-import '../data/warehouse_repository.dart';
 import '../domain/warehouse_models.dart';
 
-/// Daftar barang gudang: lihat qty dan sesuaikan qty saja.
+/// Daftar barang gudang luar yang ditugaskan ke Admin Gudang:
+/// tambah barang katalog, hapus baris stok, dan edit qty saja.
 /// Nama/kode/harga/modal/status tidak bisa diubah dari sini.
 ///
-/// [externalMode] memilih gudang luar (`true`, akses Admin Gudang)
-/// atau gudang store (`false`, akses Gudang) untuk akun yang punya
-/// kedua akses; `null` menurunkan dari akses akun (Admin Gudang saja
-/// atau Sales + Admin Gudang berarti gudang luar).
+/// Stok gudang luar adalah pindahan dari Store, bukan stok baru:
+/// tambah barang / naikkan qty mengambil dari stok Store tersedia,
+/// turunkan qty / hapus baris mengembalikan qty-nya ke Store.
+/// Total stok barang tidak berubah karena aksi-aksi ini.
 class WarehouseProductsPage extends ConsumerStatefulWidget {
-  const WarehouseProductsPage({this.externalMode, super.key});
-
-  final bool? externalMode;
+  const WarehouseProductsPage({super.key});
 
   @override
   ConsumerState<WarehouseProductsPage> createState() =>
@@ -57,49 +55,26 @@ class _WarehouseProductsPageState extends ConsumerState<WarehouseProductsPage> {
     super.dispose();
   }
 
-  bool get _isWarehouseAdmin {
-    if (widget.externalMode != null) return widget.externalMode!;
-    final auth = ref.read(authControllerProvider);
-    if (auth is! AuthAuthenticated) return false;
-    // Admin Gudang tanpa akses Gudang store (termasuk Sales + Admin
-    // Gudang dan akun lama admin_gudang) mengelola gudang luarnya.
-    return auth.user.hasWarehouseAdminAccess && !auth.user.hasWarehouseAccess;
-  }
-
   Future<void> _load({int page = 1}) async {
     setState(() {
       _isLoading = true;
       _error = null;
     });
     try {
-      if (_isWarehouseAdmin) {
-        // Kontrak admin_gudang: /admin-gudang/products qty lokasi ini.
-        final result = await ref
-            .read(stockLocationsRepositoryProvider)
-            .fetchExternalWarehouseProducts(
-              search: _searchController.text,
-              page: page,
-              perPage: 100,
-            );
-        if (!mounted) return;
-        setState(() {
-          _items = result.items.where((i) => i.inStockLocation).toList();
-          _catalogNotInLocation = result.items
-              .where((i) => !i.inStockLocation)
-              .toList();
-          _page = result.pagination.currentPage;
-          _lastPage = result.pagination.lastPage;
-          _total = _items.length;
-          _isLoading = false;
-        });
-        return;
-      }
+      // Kontrak admin_gudang: /admin-gudang/products qty lokasi ini.
       final result = await ref
-          .read(warehouseRepositoryProvider)
-          .fetchProducts(search: _searchController.text, page: page);
+          .read(stockLocationsRepositoryProvider)
+          .fetchExternalWarehouseProducts(
+            search: _searchController.text,
+            page: page,
+            perPage: 100,
+          );
       if (!mounted) return;
       setState(() {
-        _items = result.items;
+        _items = result.items.where((i) => i.inStockLocation).toList();
+        _catalogNotInLocation = result.items
+            .where((i) => !i.inStockLocation)
+            .toList();
         _page = result.pagination.currentPage;
         _lastPage = result.pagination.lastPage;
         _total = result.pagination.total;
@@ -117,9 +92,7 @@ class _WarehouseProductsPageState extends ConsumerState<WarehouseProductsPage> {
   Future<void> _editQty(WarehouseProduct product) async {
     final updated = await showDialog<WarehouseProduct>(
       context: context,
-      builder: (context) => _isWarehouseAdmin
-          ? _SetExternalQtyDialog(product: product)
-          : _AdjustQtyDialog(product: product),
+      builder: (context) => _SetExternalQtyDialog(product: product),
     );
     if (updated == null || !mounted) return;
     setState(() {
@@ -146,7 +119,9 @@ class _WarehouseProductsPageState extends ConsumerState<WarehouseProductsPage> {
           _AddExternalProductDialog(catalog: _catalogNotInLocation),
     );
     if (created == true && mounted) {
-      AppSnackBar.showSuccess('Barang ditambahkan ke gudang luar ini.');
+      AppSnackBar.showSuccess(
+        'Barang dipindahkan dari Store ke gudang luar ini.',
+      );
       await _load();
     }
   }
@@ -157,9 +132,12 @@ class _WarehouseProductsPageState extends ConsumerState<WarehouseProductsPage> {
       builder: (context) => AlertDialog(
         title: const Text('Hapus Barang dari Gudang Luar?'),
         content: Text(
-          'Stok barang ${product.itemCode} — ${product.name} akan '
-          'dihapus dari gudang luar ini saja (barang katalog dan stok '
-          'lokasi lain tetap ada). Riwayat transaksi tetap tampil.',
+          'Barang ${product.itemCode} — ${product.name} akan dihapus '
+          'dari gudang luar ini dan qty-nya (${product.sellableStock} '
+          'pcs) dikembalikan ke Store'
+          '${product.storeAvailablePieces == null ? '' : ', sehingga stok Store tersedia diperkirakan menjadi ${product.storeAvailablePieces! + product.sellableStock} pcs'}. '
+          'Barang katalog dan stok lokasi lain tetap ada, riwayat '
+          'transaksi tetap tampil.',
         ),
         actions: [
           TextButton(
@@ -195,7 +173,7 @@ class _WarehouseProductsPageState extends ConsumerState<WarehouseProductsPage> {
     final theme = Theme.of(context);
     final authState = ref.watch(authControllerProvider);
     final user = authState is AuthAuthenticated ? authState.user : null;
-    final isWarehouseAdmin = _isWarehouseAdmin;
+    final isUnbound = user?.isUnboundWarehouseAdmin ?? false;
     return ResponsiveCenterContainer(
       maxWidth: 1440,
       onRefresh: () => _load(page: _page),
@@ -203,33 +181,33 @@ class _WarehouseProductsPageState extends ConsumerState<WarehouseProductsPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            isWarehouseAdmin
-                ? 'Barang & Qty Gudang Luar'
-                      '${user?.stockLocationName != null ? ' ${user!.stockLocationName}' : ''}'
-                : 'Barang & Qty Gudang',
+            'Barang & Qty Gudang Luar'
+            '${user?.stockLocationName != null ? ' ${user!.stockLocationName}' : ''}',
             style: theme.textTheme.headlineSmall?.copyWith(
               fontWeight: FontWeight.bold,
             ),
           ),
           const SizedBox(height: 4),
           Text(
-            isWarehouseAdmin
-                ? 'Hanya stok gudang luar ini yang tampil. Tambah, hapus, '
-                      'dan edit qty saja — tanpa harga/modal.'
-                : 'Hanya qty fisik yang bisa diubah, dengan alasan dan tercatat '
-                      'di riwayat stok untuk admin.',
+            isUnbound
+                ? 'Akun Admin Gudang ini belum terikat gudang luar. '
+                      'Hubungi Admin Utama agar diikat ke satu gudang '
+                      'luar; sebelum itu stok dan checklist lokasi '
+                      'mana pun belum bisa dikelola.'
+                : 'Stok gudang luar = pindahan dari Store: '
+                      'tambah/naik mengambil dari Store, turun/hapus '
+                      'kembali ke Store. Tanpa harga/modal.',
             style: theme.textTheme.bodyMedium?.copyWith(
-              color: AppTheme.mutedText,
+              color: isUnbound ? theme.colorScheme.error : AppTheme.mutedText,
+              fontWeight: isUnbound ? FontWeight.w600 : null,
             ),
           ),
-          if (isWarehouseAdmin) ...[
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: _addProduct,
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('Tambah Barang'),
-            ),
-          ],
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: isUnbound ? null : _addProduct,
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('Tambah Barang'),
+          ),
           const SizedBox(height: 16),
           AppFilterBar(
             search: AppSearchField(
@@ -276,10 +254,8 @@ class _WarehouseProductsPageState extends ConsumerState<WarehouseProductsPage> {
             for (final product in _items) ...[
               _WarehouseProductCard(
                 product: product,
-                onEditQty: () => _editQty(product),
-                onDelete: isWarehouseAdmin
-                    ? () => _deleteProduct(product)
-                    : null,
+                onEditQty: isUnbound ? null : () => _editQty(product),
+                onDelete: isUnbound ? null : () => _deleteProduct(product),
               ),
               const SizedBox(height: 12),
             ],
@@ -415,15 +391,17 @@ class _WarehouseProductCard extends StatelessWidget {
   });
 
   final WarehouseProduct product;
-  final VoidCallback onEditQty;
 
-  /// Hanya admin_gudang yang boleh menghapus barang gudang luarnya.
+  /// `null` bila akun belum terikat gudang luar.
+  final VoidCallback? onEditQty;
+
+  /// Hanya admin_gudang terikat yang boleh menghapus barangnya.
   final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final reservedTotal = product.reservedStock + product.tempReservedStock;
+    final reservedTotal = product.totalReservedStock;
     return Container(
       decoration: BoxDecoration(
         gradient: const LinearGradient(
@@ -522,22 +500,22 @@ class _WarehouseProductCard extends StatelessWidget {
               builder: (context, constraints) {
                 final tiles = <Widget>[
                   _StockTile(
-                    icon: Icons.check_circle_outline_rounded,
-                    label: 'Layak jual',
+                    icon: Icons.inventory_2_outlined,
+                    label: 'Stok fisik',
                     value:
-                        '${product.formatQty(product.sellableStock)} '
-                        '(${product.sellableStock} pcs)',
+                        '${product.formatQty(product.physicalStock)} '
+                        '(${product.physicalStock} pcs)',
                     highlight: true,
                   ),
                   _StockTile(
-                    icon: Icons.bookmark_border_rounded,
-                    label: 'Dibooking',
-                    value: '$reservedTotal pcs',
-                  ),
-                  _StockTile(
-                    icon: Icons.inventory_outlined,
+                    icon: Icons.check_circle_outline_rounded,
                     label: 'Tersedia',
                     value: '${product.availableStock} pcs',
+                  ),
+                  _StockTile(
+                    icon: Icons.bookmark_border_rounded,
+                    label: 'Reservasi',
+                    value: '$reservedTotal pcs',
                   ),
                   _StockTile(
                     icon: Icons.block_outlined,
@@ -678,215 +656,64 @@ class _StockTile extends StatelessWidget {
   }
 }
 
-class _AdjustQtyDialog extends ConsumerStatefulWidget {
-  const _AdjustQtyDialog({required this.product});
+/// Kotak keterangan pindahan stok Store <-> gudang luar di dialog
+/// tambah/edit qty. [isError] untuk pesan validasi melebihi stok
+/// Store tersedia.
+class _StoreTransferInfo extends StatelessWidget {
+  const _StoreTransferInfo({required this.lines, this.isError = false});
 
-  final WarehouseProduct product;
-
-  @override
-  ConsumerState<_AdjustQtyDialog> createState() => _AdjustQtyDialogState();
-}
-
-class _AdjustQtyDialogState extends ConsumerState<_AdjustQtyDialog> {
-  String _bucket = 'sellable';
-  late final TextEditingController _boxesController;
-  late final TextEditingController _piecesController;
-  final TextEditingController _reasonController = TextEditingController();
-  bool _isSubmitting = false;
-  String? _formError;
-
-  int get _currentQty => _bucket == 'unsellable'
-      ? widget.product.unsellableStock
-      : widget.product.sellableStock;
-
-  int get _countedQty {
-    final boxes = int.tryParse(_boxesController.text.trim()) ?? 0;
-    final pieces = int.tryParse(_piecesController.text.trim()) ?? 0;
-    return boxes * widget.product.piecesPerBox + pieces;
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _boxesController = TextEditingController();
-    _piecesController = TextEditingController();
-    _prefillFromCurrent();
-  }
-
-  void _prefillFromCurrent() {
-    final qty = _currentQty;
-    final perBox = widget.product.piecesPerBox;
-    _boxesController.text = perBox > 1 ? '${qty ~/ perBox}' : '0';
-    _piecesController.text = perBox > 1 ? '${qty % perBox}' : '$qty';
-  }
-
-  @override
-  void dispose() {
-    _boxesController.dispose();
-    _piecesController.dispose();
-    _reasonController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _submit() async {
-    final reason = _reasonController.text.trim();
-    if (reason.length < 3) {
-      setState(() => _formError = 'Alasan penyesuaian wajib diisi.');
-      return;
-    }
-    if (_boxesController.text.trim().isEmpty &&
-        _piecesController.text.trim().isEmpty) {
-      setState(() => _formError = 'Qty hasil hitung fisik wajib diisi.');
-      return;
-    }
-
-    setState(() {
-      _isSubmitting = true;
-      _formError = null;
-    });
-    try {
-      final updated = await ref
-          .read(warehouseRepositoryProvider)
-          .adjustQty(
-            product: widget.product,
-            stockBucket: _bucket,
-            countedPhysicalQty: _countedQty,
-            reason: reason,
-          );
-      if (!mounted) return;
-      Navigator.of(context).pop(updated);
-    } on ApiFailure catch (failure) {
-      if (!mounted) return;
-      setState(() {
-        _isSubmitting = false;
-        _formError = failure.message;
-      });
-    }
-  }
+  final List<String> lines;
+  final bool isError;
 
   @override
   Widget build(BuildContext context) {
-    final product = widget.product;
-    final reservedTotal = product.reservedStock + product.tempReservedStock;
-
-    return AlertDialog(
-      title: const Text('Edit Qty Barang'),
-      content: SizedBox(
-        width: 440,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                '${product.itemCode} — ${product.name}',
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Isi dus ${product.piecesPerBox} pcs. Qty di sistem saat ini: '
-                'layak jual ${product.sellableStock} pcs, tidak layak jual '
-                '${product.unsellableStock} pcs'
-                '${reservedTotal > 0 ? ', dibooking $reservedTotal pcs (qty layak jual tidak boleh di bawah itu)' : ''}.',
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(color: AppTheme.mutedText),
-              ),
-              const SizedBox(height: 16),
-              AppFilterDropdown<String>(
-                label: 'Jenis stok',
-                value: _bucket,
-                options: const [
-                  AppFilterOption(value: 'sellable', label: 'Layak jual'),
-                  AppFilterOption(
-                    value: 'unsellable',
-                    label: 'Tidak layak jual',
-                  ),
-                ],
-                onChanged: (value) {
-                  setState(() {
-                    _bucket = value;
-                    _prefillFromCurrent();
-                  });
-                },
-              ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _boxesController,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      decoration: const InputDecoration(
-                        labelText: 'Dus',
-                        suffixText: 'dus',
-                      ),
-                      onChanged: (_) => setState(() {}),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextField(
-                      controller: _piecesController,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      decoration: const InputDecoration(
-                        labelText: 'Pcs (sisa)',
-                        suffixText: 'pcs',
-                      ),
-                      onChanged: (_) => setState(() {}),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Total hasil hitung fisik: $_countedQty pcs '
-                '(${product.formatQty(_countedQty)}), '
-                'selisih ${_countedQty - _currentQty >= 0 ? '+' : ''}'
-                '${_countedQty - _currentQty} pcs dari sistem.',
-                style: Theme.of(
-                  context,
-                ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _reasonController,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'Alasan penyesuaian',
-                  hintText: 'Mis. hitung fisik gudang, selisih ditemukan...',
-                ),
-              ),
-              if (_formError != null) ...[
-                const SizedBox(height: 12),
-                Text(
-                  _formError!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ],
-            ],
-          ),
+    final theme = Theme.of(context);
+    final color = isError ? theme.colorScheme.error : AppTheme.deepOrange;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isError
+            ? theme.colorScheme.errorContainer
+            : AppTheme.orangeSoftTint,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isError ? theme.colorScheme.error : AppTheme.orangeBorderTint,
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: _isSubmitting ? null : () => Navigator.of(context).pop(),
-          child: const Text('Batal'),
-        ),
-        FilledButton(
-          onPressed: _isSubmitting ? null : _submit,
-          child: Text(_isSubmitting ? 'Menyimpan...' : 'Simpan Qty'),
-        ),
-      ],
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            isError ? Icons.error_outline : Icons.swap_horiz_rounded,
+            size: 18,
+            color: color,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var i = 0; i < lines.length; i++) ...[
+                  if (i > 0) const SizedBox(height: 4),
+                  Text(
+                    lines[i],
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: isError
+                          ? theme.colorScheme.onErrorContainer
+                          : AppTheme.inkText,
+                      fontWeight: i == 0 ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
 
-/// Tambah barang katalog yang belum ada di gudang luar ini
-/// (POST /admin-gudang/products {product_id, quantity_pieces}).
-/// Sengaja tanpa field harga/modal/nama/kode baru.
 class _AddExternalProductDialog extends ConsumerStatefulWidget {
   const _AddExternalProductDialog({required this.catalog});
 
@@ -905,6 +732,23 @@ class _AddExternalProductDialogState
   late int? _productId = widget.catalog.first.id;
   bool _isSubmitting = false;
   String? _formError;
+
+  WarehouseProduct? get _selectedProduct {
+    for (final product in widget.catalog) {
+      if (product.id == _productId) return product;
+    }
+    return null;
+  }
+
+  int? get _qty => int.tryParse(_qtyController.text.trim());
+
+  /// Qty pindahan tidak boleh melebihi stok Store tersedia bila
+  /// angka itu dikirim API; bila belum dikirim, server yang menolak.
+  bool get _exceedsStoreStock {
+    final storeAvailable = _selectedProduct?.storeAvailablePieces;
+    final qty = _qty;
+    return storeAvailable != null && qty != null && qty > storeAvailable;
+  }
 
   @override
   void dispose() {
@@ -942,6 +786,9 @@ class _AddExternalProductDialogState
 
   @override
   Widget build(BuildContext context) {
+    final product = _selectedProduct;
+    final storeAvailable = product?.storeAvailablePieces;
+    final qty = _qty;
     return AlertDialog(
       title: const Text('Tambah Barang ke Gudang Luar'),
       content: SizedBox(
@@ -955,7 +802,9 @@ class _AddExternalProductDialogState
               children: [
                 const Text(
                   'Pilih barang katalog yang belum ada di gudang luar '
-                  'ini, lalu isi qty awalnya. Harga jual diatur admin '
+                  'ini. Qty yang diisi dipindahkan dari stok Store ke '
+                  'gudang luar ini, bukan stok baru, jadi total stok '
+                  'barang tidak bertambah. Harga jual diatur admin '
                   'utama.',
                 ),
                 const SizedBox(height: 16),
@@ -965,10 +814,10 @@ class _AddExternalProductDialogState
                   searchHint: 'Cari kode atau nama barang',
                   emptyMessage: 'Barang tidak ditemukan. Coba kata kunci lain.',
                   options: [
-                    for (final product in widget.catalog)
+                    for (final item in widget.catalog)
                       AppFilterOption<int>(
-                        value: product.id,
-                        label: '${product.itemCode} — ${product.name}',
+                        value: item.id,
+                        label: '${item.itemCode} — ${item.name}',
                       ),
                   ],
                   onChanged: (value) => setState(() => _productId = value),
@@ -979,17 +828,50 @@ class _AddExternalProductDialogState
                   keyboardType: TextInputType.number,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   decoration: const InputDecoration(
-                    labelText: 'Qty Awal',
+                    labelText: 'Qty dipindahkan dari Store',
                     suffixText: 'pcs',
                     border: OutlineInputBorder(),
                   ),
+                  onChanged: (_) => setState(() {}),
                   validator: (value) {
                     final parsed = int.tryParse(value?.trim() ?? '');
-                    return parsed == null || parsed < 0
-                        ? 'Qty tidak valid.'
-                        : null;
+                    if (parsed == null || parsed < 0) {
+                      return 'Qty tidak valid.';
+                    }
+                    if (storeAvailable != null && parsed > storeAvailable) {
+                      return 'Qty melebihi stok Store tersedia '
+                          '($storeAvailable pcs). Kurangi qty yang '
+                          'dipindahkan dari Store.';
+                    }
+                    return null;
                   },
                 ),
+                const SizedBox(height: 12),
+                if (storeAvailable != null)
+                  _StoreTransferInfo(
+                    isError: _exceedsStoreStock,
+                    lines: [
+                      'Stok Store tersedia: $storeAvailable pcs.',
+                      if (_exceedsStoreStock)
+                        'Qty melebihi stok Store tersedia '
+                            '($storeAvailable pcs). Kurangi qty yang '
+                            'dipindahkan dari Store.'
+                      else if (qty != null)
+                        'Setelah disimpan, Store tersisa '
+                            '${storeAvailable - qty} pcs dan gudang luar '
+                            'ini berisi $qty pcs.',
+                    ],
+                  )
+                else
+                  const _StoreTransferInfo(
+                    lines: [
+                      'Qty dipindahkan dari Store.',
+                      'Stok Store tersedia belum dikirim server, jadi '
+                          'sisa Store belum bisa ditampilkan. Server '
+                          'akan menolak bila qty melebihi stok Store '
+                          'tersedia.',
+                    ],
+                  ),
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _reasonController,
@@ -1020,8 +902,10 @@ class _AddExternalProductDialogState
           child: const Text('Batal'),
         ),
         FilledButton(
-          onPressed: _isSubmitting || _productId == null ? null : _submit,
-          child: Text(_isSubmitting ? 'Menyimpan...' : 'Simpan Barang'),
+          onPressed: _isSubmitting || _productId == null || _exceedsStoreStock
+              ? null
+              : _submit,
+          child: Text(_isSubmitting ? 'Menyimpan...' : 'Pindahkan & Simpan'),
         ),
       ],
     );
@@ -1030,6 +914,10 @@ class _AddExternalProductDialogState
 
 /// Edit qty absolut admin_gudang
 /// (PATCH /admin-gudang/products/{id} {quantity_pieces, reason?}).
+///
+/// Semantiknya pindahan dari Store: qty naik mengambil selisihnya
+/// dari stok Store tersedia, qty turun mengembalikan selisihnya
+/// ke Store.
 class _SetExternalQtyDialog extends ConsumerStatefulWidget {
   const _SetExternalQtyDialog({required this.product});
 
@@ -1053,6 +941,21 @@ class _SetExternalQtyDialogState extends ConsumerState<_SetExternalQtyDialog> {
     return boxes * widget.product.piecesPerBox + pieces;
   }
 
+  /// Selisih terhadap qty gudang luar saat ini: positif diambil
+  /// dari Store, negatif dikembalikan ke Store.
+  int get _delta => _countedQty - widget.product.sellableStock;
+
+  int get _booked => widget.product.reservedStock + widget.product.heldPieces;
+
+  bool get _belowBooked => _countedQty < _booked;
+
+  bool get _exceedsStoreStock {
+    final storeAvailable = widget.product.storeAvailablePieces;
+    return _delta > 0 && storeAvailable != null && _delta > storeAvailable;
+  }
+
+  bool get _canSubmit => !_isSubmitting && !_belowBooked && !_exceedsStoreStock;
+
   @override
   void initState() {
     super.initState();
@@ -1075,6 +978,7 @@ class _SetExternalQtyDialogState extends ConsumerState<_SetExternalQtyDialog> {
   }
 
   Future<void> _submit() async {
+    if (!_canSubmit) return;
     setState(() {
       _isSubmitting = true;
       _formError = null;
@@ -1098,10 +1002,56 @@ class _SetExternalQtyDialogState extends ConsumerState<_SetExternalQtyDialog> {
     }
   }
 
+  List<String> get _transferLines {
+    final storeAvailable = widget.product.storeAvailablePieces;
+    final delta = _delta;
+    if (_belowBooked) {
+      return [
+        'Qty baru tidak boleh di bawah qty yang dibooking/ditahan '
+            '($_booked pcs) di gudang luar ini.',
+      ];
+    }
+    if (delta == 0) {
+      return [
+        if (storeAvailable != null) 'Stok Store tersedia: $storeAvailable pcs.',
+        'Qty tidak berubah, stok Store juga tidak berubah.',
+      ];
+    }
+    if (delta > 0) {
+      if (storeAvailable == null) {
+        return [
+          'Selisih $delta pcs akan diambil dari Store.',
+          'Stok Store tersedia belum dikirim server, jadi sisa '
+              'Store belum bisa ditampilkan. Server akan menolak '
+              'bila selisihnya melebihi stok Store tersedia.',
+        ];
+      }
+      if (_exceedsStoreStock) {
+        return [
+          'Stok Store tersedia: $storeAvailable pcs.',
+          'Selisih $delta pcs melebihi stok Store tersedia '
+              '($storeAvailable pcs). Kurangi qty baru agar '
+              'selisihnya tidak melebihi stok Store.',
+        ];
+      }
+      return [
+        'Stok Store tersedia: $storeAvailable pcs.',
+        'Selisih $delta pcs akan diambil dari Store. Perkiraan '
+            'sisa stok Store tersedia: ${storeAvailable - delta} pcs.',
+      ];
+    }
+    final returned = -delta;
+    return [
+      if (storeAvailable != null) 'Stok Store tersedia: $storeAvailable pcs.',
+      'Selisih $returned pcs akan dikembalikan ke Store.'
+          '${storeAvailable == null ? '' : ' Perkiraan stok Store tersedia menjadi ${storeAvailable + returned} pcs.'}',
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final product = widget.product;
-    final booked = product.reservedStock + product.heldPieces;
+    final booked = _booked;
     return AlertDialog(
       title: const Text('Edit Qty Gudang Luar'),
       content: SizedBox(
@@ -1119,7 +1069,10 @@ class _SetExternalQtyDialogState extends ConsumerState<_SetExternalQtyDialog> {
               Text(
                 'Qty di gudang luar ini saat ini: '
                 '${product.sellableStock} pcs'
-                '${booked > 0 ? ', dibooking/ditahan $booked pcs (qty tidak boleh di bawah itu)' : ''}.',
+                '${booked > 0 ? ', dibooking/ditahan $booked pcs (qty tidak boleh di bawah itu)' : ''}. '
+                'Qty gudang luar adalah pindahan dari Store: '
+                'menaikkan qty mengambil selisihnya dari Store, '
+                'menurunkan qty mengembalikan selisihnya ke Store.',
                 style: Theme.of(
                   context,
                 ).textTheme.bodySmall?.copyWith(color: AppTheme.mutedText),
@@ -1162,6 +1115,11 @@ class _SetExternalQtyDialogState extends ConsumerState<_SetExternalQtyDialog> {
                   context,
                 ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
               ),
+              const SizedBox(height: 12),
+              _StoreTransferInfo(
+                lines: _transferLines,
+                isError: _exceedsStoreStock || _belowBooked,
+              ),
               const SizedBox(height: 16),
               TextField(
                 controller: _reasonController,
@@ -1188,7 +1146,7 @@ class _SetExternalQtyDialogState extends ConsumerState<_SetExternalQtyDialog> {
           child: const Text('Batal'),
         ),
         FilledButton(
-          onPressed: _isSubmitting ? null : _submit,
+          onPressed: _canSubmit ? _submit : null,
           child: Text(_isSubmitting ? 'Menyimpan...' : 'Simpan Qty'),
         ),
       ],

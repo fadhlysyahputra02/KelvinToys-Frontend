@@ -30,7 +30,7 @@ class UserAccountCard extends StatelessWidget {
   /// karena formnya juga mengubah gabungan akses.
   final String editLabel;
 
-  /// Tampilkan chip label akses (Sales/Gudang/Admin Gudang) dan nama
+  /// Tampilkan chip label akses (Sales/Admin Gudang) dan nama
   /// gudang luar yang terikat, untuk akun multi-akses.
   final bool showAccesses;
 
@@ -95,13 +95,20 @@ class UserAccountCard extends StatelessWidget {
                         label: access.displayLabel,
                         icon: switch (access) {
                           UserAccess.sales => Icons.badge_outlined,
-                          UserAccess.warehouse => Icons.inventory_2_outlined,
                           UserAccess.warehouseAdmin => Icons.warehouse_outlined,
                         },
                         backgroundColor: colorScheme.surfaceContainerLow,
                         foregroundColor: colorScheme.onSurface,
                         borderColor: colorScheme.outlineVariant,
                       ),
+                  if (account.isUnboundWarehouseAdmin)
+                    StatusBadge(
+                      label: 'Belum terikat gudang luar',
+                      icon: Icons.link_off_outlined,
+                      backgroundColor: colorScheme.errorContainer,
+                      foregroundColor: colorScheme.onErrorContainer,
+                      borderColor: colorScheme.error.withValues(alpha: 0.35),
+                    ),
                   if (account.hasWarehouseAdminAccess &&
                       account.stockLocationName != null)
                     StatusBadge(

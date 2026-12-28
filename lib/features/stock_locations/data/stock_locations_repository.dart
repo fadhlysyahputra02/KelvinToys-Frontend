@@ -2,22 +2,33 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_failure.dart';
-import '../../auth/domain/user_account.dart';
+import '../../../core/utils/idempotency_key.dart';
 import '../../sales_management/domain/sales_page_result.dart';
 import '../../warehouse/domain/warehouse_models.dart';
 import '../domain/stock_location.dart';
+import '../domain/stock_transfer.dart';
 
-/// Gudang luar dalam satu store + akun `admin_gudang` terikat lokasi.
+/// Gudang luar dalam satu store, stok qty-only Admin Gudang, dan
+/// transfer Store ke gudang luar oleh Admin Utama. Akun Admin Gudang
+/// dikelola di halaman Akun Karyawan (`/admin/employees`).
 ///
-/// Kontrak backend:
+/// Kontrak backend (di bawah prefix `/api/v1` dari ApiClient):
 /// - `GET/POST /admin/stock-locations`, `PATCH/DELETE /admin/stock-locations/{id}`
-///   (di bawah prefix `/api/v1` dari ApiClient)
-/// - user `admin_gudang` dengan `stock_location_id`, dikelola lewat
-///   endpoint akun gudang yang sudah ada (`/admin/warehouse-users`)
-///   dengan field `role: admin_gudang` + `stock_location_id`
 /// - stok gudang luar admin_gudang lewat `/admin-gudang/products`
 ///   qty-only (tambah barang katalog, set qty absolut, hapus baris
 ///   stok lokasi itu); backend membatasi ke lokasi user yang login.
+///   Semantiknya pindahan dari Store: qty tambah/naik diambil dari
+///   stok Store tersedia, qty turun/hapus dikembalikan ke Store,
+///   total stok barang tidak berubah; server menolak selisih
+///   melebihi stok tersedia Store (`422
+///   INSUFFICIENT_AVAILABLE_STOCK`). Payload daftar diharapkan
+///   memuat `store_available_pieces` per item (frontend juga
+///   menerima alias/objek bersarang/entri Store di
+///   `stock_locations[]`, lihat WarehouseProduct.fromJson); bila
+///   belum dikirim, UI tidak menampilkan sisa Store dan server
+///   tetap penegak batas qty terhadap stok Store.
+/// - transfer `GET/POST /admin/inventory/transfers` (lihat
+///   [StockTransferResult]).
 abstract interface class StockLocationsRepository {
   Future<List<StockLocation>> fetchStockLocations();
 
@@ -35,35 +46,6 @@ abstract interface class StockLocationsRepository {
 
   Future<String> deleteStockLocation({required int id});
 
-  Future<({List<UserAccount> items, PaginationMeta pagination})>
-  fetchWarehouseAdminUsers({String? search, int page = 1, int perPage = 25});
-
-  Future<UserAccount> createWarehouseAdminUser({
-    required String name,
-    required String username,
-    required String password,
-    required bool isActive,
-    required int stockLocationId,
-  });
-
-  Future<UserAccount> updateWarehouseAdminUser({
-    required int id,
-    String? name,
-    int? stockLocationId,
-  });
-
-  Future<UserAccount> updateWarehouseAdminUserStatus({
-    required int id,
-    required bool isActive,
-  });
-
-  Future<String> resetWarehouseAdminUserPassword({
-    required int id,
-    required String password,
-  });
-
-  Future<String> deleteWarehouseAdminUser({required int id});
-
   /// Daftar barang katalog + qty gudang luar admin_gudang saja.
   /// Item dengan `inStockLocation == false` belum ada di gudang itu.
   Future<
@@ -80,22 +62,44 @@ abstract interface class StockLocationsRepository {
     int perPage = 25,
   });
 
-  /// Tambahkan barang katalog yang belum ada di gudang luar ini.
+  /// Tambahkan barang katalog yang belum ada di gudang luar ini;
+  /// [quantityPieces] dipindahkan dari stok Store tersedia.
   Future<WarehouseProduct> addExternalWarehouseProduct({
     required int productId,
     required int quantityPieces,
     String? reason,
   });
 
-  /// Set qty absolut barang di gudang luar ini.
+  /// Set qty absolut barang di gudang luar ini; selisih naik
+  /// diambil dari Store, selisih turun dikembalikan ke Store.
   Future<WarehouseProduct> setExternalWarehouseProductQty({
     required int productId,
     required int quantityPieces,
     String? reason,
   });
 
-  /// Hapus baris stok barang dari gudang luar ini.
+  /// Hapus baris stok barang dari gudang luar ini; qty-nya
+  /// dikembalikan ke Store.
   Future<String> deleteExternalWarehouseProduct({required int id});
+
+  /// Transfer item dari Store ke gudang luar tujuan (Admin Utama).
+  ///
+  /// Kontrak final: `POST /admin/inventory/transfers` body
+  /// `{product_id, to_stock_location_id, quantity_pieces, reason,
+  /// idempotency_key}`; backend menolak qty melebihi stok tersedia
+  /// di Store.
+  Future<StockTransferResult> transferStockToExternalWarehouse({
+    required int productId,
+    required int destinationStockLocationId,
+    required int quantityPieces,
+    required String reason,
+  });
+
+  /// Riwayat transfer terakhir (`GET /admin/inventory/transfers`).
+  Future<List<StockTransferRecord>> fetchStockTransfers({
+    int page = 1,
+    int perPage = 10,
+  });
 }
 
 class ApiStockLocationsRepository implements StockLocationsRepository {
@@ -168,108 +172,6 @@ class ApiStockLocationsRepository implements StockLocationsRepository {
   Future<String> deleteStockLocation({required int id}) async {
     final json = await _apiClient.delete('/admin/stock-locations/$id');
     return _message(json, 'Gudang luar berhasil dihapus.');
-  }
-
-  @override
-  Future<({List<UserAccount> items, PaginationMeta pagination})>
-  fetchWarehouseAdminUsers({
-    String? search,
-    int page = 1,
-    int perPage = 25,
-  }) async {
-    final json = await _apiClient.get(
-      '/admin/warehouse-users',
-      queryParameters: <String, dynamic>{
-        'role': 'admin_gudang',
-        'page': page,
-        'per_page': perPage,
-        if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
-      },
-    );
-    final data = _dataMap(json);
-    final rawItems = data['items'];
-    if (rawItems is! List) {
-      throw const InvalidResponseFormatFailure(
-        message: 'Format daftar admin gudang luar tidak sesuai kontrak.',
-      );
-    }
-    // Toleran bila backend belum memfilter role: saring di klien.
-    final users = rawItems
-        .map(UserAccount.fromJson)
-        .where((u) => u.role == UserRole.warehouseAdmin)
-        .toList();
-    return (
-      items: users,
-      pagination: PaginationMeta.fromJson(data['pagination']),
-    );
-  }
-
-  @override
-  Future<UserAccount> createWarehouseAdminUser({
-    required String name,
-    required String username,
-    required String password,
-    required bool isActive,
-    required int stockLocationId,
-  }) async {
-    final json = await _apiClient.post(
-      '/admin/warehouse-users',
-      data: <String, dynamic>{
-        'name': name.trim(),
-        'username': username.trim(),
-        'password': password,
-        'is_active': isActive,
-        'role': 'admin_gudang',
-        'stock_location_id': stockLocationId,
-      },
-    );
-    return UserAccount.fromJson(_dataMap(json)['user']);
-  }
-
-  @override
-  Future<UserAccount> updateWarehouseAdminUser({
-    required int id,
-    String? name,
-    int? stockLocationId,
-  }) async {
-    final json = await _apiClient.patch(
-      '/admin/warehouse-users/$id',
-      data: <String, dynamic>{
-        if (name != null) 'name': name.trim(),
-        if (stockLocationId != null) 'stock_location_id': stockLocationId,
-      },
-    );
-    return UserAccount.fromJson(_dataMap(json)['user']);
-  }
-
-  @override
-  Future<UserAccount> updateWarehouseAdminUserStatus({
-    required int id,
-    required bool isActive,
-  }) async {
-    final json = await _apiClient.patch(
-      '/admin/warehouse-users/$id/status',
-      data: <String, dynamic>{'is_active': isActive},
-    );
-    return UserAccount.fromJson(_dataMap(json)['user']);
-  }
-
-  @override
-  Future<String> resetWarehouseAdminUserPassword({
-    required int id,
-    required String password,
-  }) async {
-    final json = await _apiClient.post(
-      '/admin/warehouse-users/$id/reset-password',
-      data: <String, dynamic>{'password': password},
-    );
-    return _message(json, 'Password admin gudang luar berhasil direset.');
-  }
-
-  @override
-  Future<String> deleteWarehouseAdminUser({required int id}) async {
-    final json = await _apiClient.delete('/admin/warehouse-users/$id');
-    return _message(json, 'Akun admin gudang luar berhasil diproses.');
   }
 
   @override
@@ -348,6 +250,60 @@ class ApiStockLocationsRepository implements StockLocationsRepository {
   Future<String> deleteExternalWarehouseProduct({required int id}) async {
     final json = await _apiClient.delete('/admin-gudang/products/$id');
     return _message(json, 'Barang berhasil dihapus dari gudang luar.');
+  }
+
+  @override
+  Future<StockTransferResult> transferStockToExternalWarehouse({
+    required int productId,
+    required int destinationStockLocationId,
+    required int quantityPieces,
+    required String reason,
+  }) async {
+    final json = await _apiClient.post(
+      '/admin/inventory/transfers',
+      data: <String, dynamic>{
+        'product_id': productId,
+        'to_stock_location_id': destinationStockLocationId,
+        'quantity_pieces': quantityPieces,
+        'reason': reason.trim(),
+        'idempotency_key': IdempotencyKey.generateUuidV4(),
+      },
+    );
+    final data = _data(json);
+    final dataMap = data is Map<String, dynamic> ? data : null;
+    final transfer = dataMap?['transfer'];
+    final transferMap = transfer is Map<String, dynamic> ? transfer : null;
+    final rawId = transferMap?['id'] ?? dataMap?['id'];
+    return StockTransferResult(
+      message: _message(json, 'Transfer stok ke gudang luar berhasil dicatat.'),
+      transferId: rawId is int ? rawId : null,
+    );
+  }
+
+  @override
+  Future<List<StockTransferRecord>> fetchStockTransfers({
+    int page = 1,
+    int perPage = 10,
+  }) async {
+    final json = await _apiClient.get(
+      '/admin/inventory/transfers',
+      queryParameters: <String, dynamic>{'page': page, 'per_page': perPage},
+    );
+    final data = _data(json);
+    final raw = data is List
+        ? data
+        : (data is Map<String, dynamic>
+              ? (data['items'] ?? data['transfers'])
+              : null);
+    if (raw is! List) {
+      throw const InvalidResponseFormatFailure(
+        message: 'Format daftar transfer stok tidak sesuai kontrak.',
+      );
+    }
+    return raw
+        .map(StockTransferRecord.tryFromJson)
+        .whereType<StockTransferRecord>()
+        .toList();
   }
 
   StockLocation _locationResult(dynamic json) {

@@ -14,7 +14,7 @@ import '../../warehouse/data/warehouse_repository.dart';
 
 /// Beranda gabungan karyawan multi-akses.
 ///
-/// Menampilkan jalan pintas sesuai gabungan akses akun (Sales, Gudang,
+/// Menampilkan jalan pintas sesuai gabungan akses akun (Sales dan
 /// Admin Gudang) tanpa memilih role. Akun satu akses tetap memakai
 /// beranda areanya, tetapi halaman ini juga aman dibuka akun satu akses.
 class EmployeeHomePage extends ConsumerStatefulWidget {
@@ -152,8 +152,6 @@ class _EmployeeHomePageState extends ConsumerState<EmployeeHomePage> {
                                     label: access.displayLabel,
                                     icon: switch (access) {
                                       UserAccess.sales => Icons.badge_outlined,
-                                      UserAccess.warehouse =>
-                                        Icons.inventory_2_outlined,
                                       UserAccess.warehouseAdmin =>
                                         Icons.warehouse_outlined,
                                     },
@@ -221,11 +219,7 @@ class _EmployeeHomePageState extends ConsumerState<EmployeeHomePage> {
               if (user != null && user.hasWarehouseAreaAccess) ...[
                 const SizedBox(height: 24),
                 _SectionTitle(
-                  title: user.hasWarehouseAccess && user.hasWarehouseAdminAccess
-                      ? 'Gudang & Admin Gudang'
-                      : user.hasWarehouseAdminAccess
-                      ? 'Admin Gudang'
-                      : 'Gudang',
+                  title: 'Admin Gudang',
                   subtitle: _isLoadingChecklists
                       ? 'Memuat ringkasan checklist...'
                       : _pendingChecklistTotal != null
@@ -243,22 +237,15 @@ class _EmployeeHomePageState extends ConsumerState<EmployeeHomePage> {
                           : 'Pesanan terkonfirmasi/final yang siap dicek.',
                       route: AppRoutes.warehouseChecklists,
                     ),
-                    if (user.hasWarehouseAccess)
-                      const _Shortcut(
-                        icon: Icons.inventory_2_outlined,
-                        title: 'Barang & Qty Gudang',
-                        subtitle: 'Lihat stok store dan edit qty fisik saja.',
-                        route: AppRoutes.warehouseStoreProducts,
-                      ),
-                    if (user.hasWarehouseAdminAccess)
-                      _Shortcut(
-                        icon: Icons.warehouse_outlined,
-                        title: 'Barang Gudang Luar',
-                        subtitle:
-                            'Tambah, hapus, dan edit qty stok gudang luar'
-                            '${user.stockLocationName != null ? ' ${user.stockLocationName}' : ''} saja.',
-                        route: AppRoutes.warehouseExternalProducts,
-                      ),
+                    _Shortcut(
+                      icon: Icons.warehouse_outlined,
+                      title: 'Barang Gudang Luar',
+                      subtitle: user.isUnboundWarehouseAdmin
+                          ? 'Akun belum terikat gudang luar; hubungi Admin Utama.'
+                          : 'Tambah, hapus, dan edit qty stok gudang luar'
+                                '${user.stockLocationName != null ? ' ${user.stockLocationName}' : ''} saja.',
+                      route: AppRoutes.warehouseProducts,
+                    ),
                   ],
                 ),
               ],
