@@ -235,6 +235,14 @@ class WarehouseChecklistCard extends StatelessWidget {
                         summary.customerName,
                         style: theme.textTheme.bodyMedium,
                       ),
+                      if (summary.locations.isNotEmpty)
+                        Text(
+                          summary.locationLabels,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.primary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       Text(
                         [
                           if (summary.salesOwner != null)

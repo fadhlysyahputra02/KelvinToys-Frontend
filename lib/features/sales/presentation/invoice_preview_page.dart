@@ -16,6 +16,7 @@ import '../../printer/data/pdf_raster_escpos.dart';
 import '../../printer/presentation/printer_controller.dart';
 import '../../printer/presentation/printer_status_card.dart';
 import '../../printer/presentation/pdf_format_preview.dart';
+import '../../warehouse/data/warehouse_repository.dart';
 import '../data/sales_repository.dart';
 import '../domain/invoice.dart';
 import '../domain/warehouse_checklist.dart';
@@ -95,7 +96,7 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
   String? _renderError;
   ChecklistPageLimitException? _checklistLimitError;
   InvoiceData? _invoice;
-  WarehouseChecklistData? _checklist;
+  List<WarehouseChecklistData> _checklists = const <WarehouseChecklistData>[];
   PdfRenderOutput? _invoiceOutput;
   PdfRenderOutput? _checklistOutput;
   PdfRenderOutput? _combinedOutput;
@@ -130,7 +131,7 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
 
   void _clearSensitiveMemory() {
     _invoice = null;
-    _checklist = null;
+    _checklists = const <WarehouseChecklistData>[];
     _invoiceOutput = null;
     _checklistOutput = null;
     _combinedOutput = null;
@@ -205,7 +206,22 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
       final slices = invoiceRenderer.paginate(invoice);
       final invoiceOut = await invoiceRenderer.renderDetailed(invoice);
 
-      final checklist = WarehouseChecklistData.fromInvoice(invoice);
+      // Sale/invoice agregat tanpa rincian lokasi: checklist per
+      // lokasi diambil dari groups backend. Gagal/kosong -> fallback
+      // alokasi invoice / satu checklist store (data lama).
+      var checklists = WarehouseChecklistData.listFromInvoice(invoice);
+      try {
+        final detail = await ref
+            .read(warehouseRepositoryProvider)
+            .fetchChecklistDetail(invoice.orderId);
+        final fromGroups = WarehouseChecklistData.listFromGroups(
+          invoice,
+          detail.displayGroups,
+        );
+        if (fromGroups.isNotEmpty) checklists = fromGroups;
+      } catch (_) {
+        // Checklist groups tidak tersedia; struk konsumen tetap jalan.
+      }
       PdfRenderOutput? checklistOut;
       PdfRenderOutput? combinedOut;
       ChecklistPageLimitException? limitError;
@@ -213,11 +229,12 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
       try {
         checklistOut = await WarehouseChecklistPdfRenderer(
           config: _layoutConfig,
-        ).renderDetailed(checklist, allowSplit: _allowChecklistSplit);
+        ).renderManyDetailed(checklists, allowSplit: _allowChecklistSplit);
         combinedOut = await SalesPrintBundleRenderer(config: _layoutConfig)
             .renderCombinedDetailed(
               invoice,
               allowChecklistSplit: _allowChecklistSplit,
+              checklists: checklists,
             );
       } on ChecklistPageLimitException catch (e) {
         limitError = e;
@@ -231,7 +248,7 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
 
       setState(() {
         _invoice = invoice;
-        _checklist = checklist;
+        _checklists = checklists;
         _slices = slices;
         _invoiceOutput = invoiceOut;
         _checklistOutput = checklistOut;
@@ -313,8 +330,7 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
     SalesPrintDocumentMode mode,
   ) {
     final inv = _invoice;
-    final chk = _checklist;
-    if (inv == null || chk == null) return null;
+    if (inv == null || _checklists.isEmpty) return null;
 
     switch (mode) {
       case SalesPrintDocumentMode.combined:
@@ -332,7 +348,13 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
       case SalesPrintDocumentMode.checklistOnly:
         final out = _checklistOutput;
         if (out == null) return null;
-        return (bytes: out.bytes, filename: chk.safePdfFilename, output: out);
+        return (
+          bytes: out.bytes,
+          filename: _checklists.length == 1
+              ? _checklists.first.safePdfFilename
+              : 'checklist-per-lokasi-${inv.transactionReference.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '-')}.pdf',
+          output: out,
+        );
     }
   }
 
@@ -658,7 +680,17 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
 
   Widget _buildPreviewContent(ThemeData theme, ColorScheme colorScheme) {
     final inv = _invoice!;
-    final chk = _checklist!;
+    final checklistLabels = _checklists
+        .map((c) => c.receiptLocationLabel)
+        .join(' • ');
+    final checklistLineCount = _checklists.fold<int>(
+      0,
+      (sum, c) => sum + c.itemLineCount,
+    );
+    final checklistTotalPieces = _checklists.fold<int>(
+      0,
+      (sum, c) => sum + c.totalPieces,
+    );
     final activePayload = _payloadForMode(_previewMode);
     final invoicePageCount = _invoiceOutput?.pageFormats.length ?? 0;
     final checklistPageCount = _checklistOutput?.pageFormats.length ?? 0;
@@ -927,7 +959,8 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
                       detail: _checklistOutput == null
                           ? 'Melebihi batas tinggi satu halaman'
                           : '$checklistPageCount hal.${_allowChecklistSplit ? ' (dipisah sesuai persetujuan)' : ' memanjang'} • '
-                                '${chk.itemLineCount} baris (${chk.totalPieces} pcs) • Tanpa nominal uang',
+                                '${_checklists.length} struk lokasi: $checklistLabels • '
+                                '$checklistLineCount baris ($checklistTotalPieces pcs) • Tanpa nominal uang',
                       active:
                           _previewMode == SalesPrintDocumentMode.combined ||
                           _previewMode == SalesPrintDocumentMode.checklistOnly,

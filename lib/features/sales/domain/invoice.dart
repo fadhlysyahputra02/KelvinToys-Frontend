@@ -2,6 +2,7 @@ import '../../../core/network/api_failure.dart';
 import '../../../core/utils/decimal_price.dart';
 import '../../inventory/domain/stock_receipt.dart';
 import '../../orders/domain/order.dart';
+import '../../stock_locations/domain/stock_location.dart';
 import 'sale.dart';
 
 class InvoiceStore {
@@ -48,6 +49,7 @@ class InvoiceItem {
     required this.grossLineAmount,
     required this.discountAmount,
     required this.netLineAmount,
+    this.allocations = const <StockAllocation>[],
   });
 
   final int lineNumber;
@@ -61,6 +63,10 @@ class InvoiceItem {
   final String grossLineAmount;
   final String discountAmount;
   final String netLineAmount;
+
+  /// Alokasi per lokasi untuk checklist gudang terpisah. Struk konsumen
+  /// tetap satu agregat dan tidak menampilkan rincian ini.
+  final List<StockAllocation> allocations;
 
   factory InvoiceItem.fromJson(dynamic json) {
     if (json is! Map<String, dynamic>) {
@@ -107,6 +113,7 @@ class InvoiceItem {
       grossLineAmount: gross,
       discountAmount: discount,
       netLineAmount: net,
+      allocations: StockAllocation.listFromJson(json['allocations']),
     );
   }
 }

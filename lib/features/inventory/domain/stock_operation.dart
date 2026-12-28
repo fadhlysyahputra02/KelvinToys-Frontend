@@ -117,7 +117,7 @@ class StockOperationMovement {
     final balanceAfter = json['balance_after'];
 
     if (id is! int ||
-        productId is! int ||
+        (productId != null && productId is! int) ||
         movementType is! String ||
         movementType.trim().isEmpty ||
         quantityDelta is! int ||
@@ -130,7 +130,7 @@ class StockOperationMovement {
 
     return StockOperationMovement(
       id: id,
-      productId: productId,
+      productId: productId is int ? productId : 0,
       stockBucket: bucket,
       movementType: movementType.trim(),
       quantityDelta: quantityDelta,
@@ -220,7 +220,7 @@ class StockOperation {
     if (id is! int ||
         operationNumber is! String ||
         operationNumber.trim().isEmpty ||
-        productId is! int ||
+        (productId != null && productId is! int) ||
         reason is! String) {
       throw const InvalidResponseFormatFailure(
         message: 'Field operasi stok tidak sesuai kontrak.',
@@ -231,11 +231,15 @@ class StockOperation {
     final productCode =
         product is Map<String, dynamic> && product['item_code'] is String
         ? (product['item_code'] as String).trim()
-        : '#$productId';
+        : (json['item_code_snapshot'] is String
+              ? (json['item_code_snapshot'] as String).trim()
+              : '#$productId');
     final productName =
         product is Map<String, dynamic> && product['name'] is String
         ? (product['name'] as String).trim()
-        : 'Produk #$productId';
+        : (json['product_name_snapshot'] is String
+              ? (json['product_name_snapshot'] as String).trim()
+              : 'Produk #$productId');
 
     final actor = json['actor'];
     final actorName = actor is Map<String, dynamic> && actor['name'] is String
@@ -260,7 +264,7 @@ class StockOperation {
       id: id,
       operationNumber: operationNumber.trim(),
       operationType: operationType,
-      productId: productId,
+      productId: productId is int ? productId : 0,
       productCode: productCode,
       productName: productName,
       stockBucket: StockBucket.tryFromApiValue(json['stock_bucket']),

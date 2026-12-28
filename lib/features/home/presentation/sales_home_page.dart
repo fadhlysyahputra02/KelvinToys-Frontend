@@ -167,7 +167,7 @@ class SalesHomePage extends ConsumerWidget {
                             ],
                           ),
                           StatusBadge(
-                            label: user?.role.displayLabel ?? 'Sales',
+                            label: user?.accessDisplayLabel ?? 'Sales',
                             icon: Icons.badge_outlined,
                             backgroundColor: AppTheme.orangeSoftTint,
                             foregroundColor: AppTheme.deepOrange,
@@ -190,10 +190,38 @@ class SalesHomePage extends ConsumerWidget {
                   final cardWidth =
                       (width - (spacing * (columns - 1))) / columns;
 
+                  final menuItems = <_SalesMenuItem>[
+                    ..._menuItems,
+                    // Akun multi-akses: jalan pintas area gudang juga
+                    // tampil di beranda sales.
+                    if (user != null && user.hasWarehouseAreaAccess)
+                      const _SalesMenuItem(
+                        icon: Icons.checklist_rounded,
+                        title: 'Checklist Gudang',
+                        subtitle:
+                            'Cek barang pesanan terkonfirmasi/final di gudang.',
+                        route: AppRoutes.warehouseChecklists,
+                      ),
+                    if (user != null && user.hasWarehouseAccess)
+                      const _SalesMenuItem(
+                        icon: Icons.inventory_2_outlined,
+                        title: 'Barang & Qty Gudang',
+                        subtitle: 'Lihat stok store dan edit qty fisik saja.',
+                        route: AppRoutes.warehouseStoreProducts,
+                      ),
+                    if (user != null && user.hasWarehouseAdminAccess)
+                      const _SalesMenuItem(
+                        icon: Icons.warehouse_outlined,
+                        title: 'Barang Gudang Luar',
+                        subtitle:
+                            'Tambah, hapus, dan edit qty stok gudang luar Anda.',
+                        route: AppRoutes.warehouseExternalProducts,
+                      ),
+                  ];
                   return Wrap(
                     spacing: spacing,
                     runSpacing: spacing,
-                    children: _menuItems
+                    children: menuItems
                         .map(
                           (item) => SizedBox(
                             width: cardWidth,

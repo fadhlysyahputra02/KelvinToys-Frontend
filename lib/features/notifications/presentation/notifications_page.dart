@@ -43,8 +43,9 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
 
   Future<void> _openNotification(AppNotification notification) async {
     final auth = ref.read(authControllerProvider);
-    final role = auth is AuthAuthenticated ? auth.user.role : UserRole.sales;
-    final target = resolveNotificationTarget(notification, role: role);
+    final target = auth is AuthAuthenticated
+        ? resolveNotificationTargetForUser(notification, user: auth.user)
+        : resolveNotificationTarget(notification, role: UserRole.sales);
 
     if (target != null) {
       final canLeave = await ref
@@ -116,7 +117,9 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
   Widget build(BuildContext context) {
     final state = ref.watch(notificationsControllerProvider);
     final auth = ref.watch(authControllerProvider);
-    final role = auth is AuthAuthenticated ? auth.user.role : UserRole.sales;
+    final homePath = auth is AuthAuthenticated
+        ? AppRoutes.homeForUser(auth.user)
+        : AppRoutes.salesHome;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final isWide = MediaQuery.sizeOf(context).width >= 1024;
@@ -135,7 +138,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
                 subtitle: state.unreadCount > 0
                     ? '${state.unreadCount} notifikasi belum dibaca.'
                     : 'Semua notifikasi sudah dibaca.',
-                onBack: () => context.go(AppRoutes.homeFor(role)),
+                onBack: () => context.go(homePath),
                 backTooltip: 'Kembali ke Beranda',
                 actions: isWide ? [_markAllReadButton(state)] : const [],
               ),

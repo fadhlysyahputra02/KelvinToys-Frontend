@@ -67,7 +67,7 @@ class StockMovement {
     final actor = json['actor'];
 
     if (id is! int ||
-        productId is! int ||
+        (productId != null && productId is! int) ||
         rawMovementType is! String ||
         rawMovementType.trim().isEmpty ||
         quantityDelta is! int ||
@@ -81,10 +81,14 @@ class StockMovement {
     final code =
         product is Map<String, dynamic> && product['item_code'] is String
         ? (product['item_code'] as String).trim()
-        : '#$productId';
+        : (json['item_code_snapshot'] is String
+              ? (json['item_code_snapshot'] as String).trim()
+              : '#$productId');
     final name = product is Map<String, dynamic> && product['name'] is String
         ? (product['name'] as String).trim()
-        : 'Produk #$productId';
+        : (json['product_name_snapshot'] is String
+              ? (json['product_name_snapshot'] as String).trim()
+              : 'Produk #$productId');
 
     final actorName = actor is Map<String, dynamic> && actor['name'] is String
         ? (actor['name'] as String).trim()
@@ -96,7 +100,7 @@ class StockMovement {
 
     return StockMovement(
       id: id,
-      productId: productId,
+      productId: productId is int ? productId : 0,
       productCode: code,
       productName: name,
       movementType: rawMovementType.trim(),

@@ -17,6 +17,7 @@ class SalesPrintBundleRenderer {
     InvoiceData invoice, {
     bool allowChecklistSplit = false,
     bool compressPdf = true,
+    List<WarehouseChecklistData>? checklists,
   }) async {
     final baseFont = pw.Font.helvetica();
     final boldFont = pw.Font.helveticaBold();
@@ -26,10 +27,16 @@ class SalesPrintBundleRenderer {
       config: config,
     ).buildPages(invoice, theme: theme);
 
-    final checklist = WarehouseChecklistData.fromInvoice(invoice);
-    final checklistPages = await WarehouseChecklistPdfRenderer(
-      config: config,
-    ).buildPages(checklist, theme: theme, allowSplit: allowChecklistSplit);
+    // Struk konsumen tetap satu agregat; checklist gudang terpisah
+    // per lokasi (1 lokasi 1 struk, 2 lokasi 2 struk).
+    final effectiveChecklists =
+        checklists ?? WarehouseChecklistData.listFromInvoice(invoice);
+    final checklistPages = await WarehouseChecklistPdfRenderer(config: config)
+        .buildPagesForMany(
+          effectiveChecklists,
+          theme: theme,
+          allowSplit: allowChecklistSplit,
+        );
 
     final allPages = <RenderedPdfPage>[...invoicePages, ...checklistPages];
     final pageFormats = <PdfPageFormat>[];

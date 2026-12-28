@@ -199,7 +199,8 @@ class LocalDraftManager extends Notifier<LocalDraftIndexState> {
           if (!ref.mounted) return;
           continue;
         }
-        if (user.role == UserRole.sales &&
+        if (!user.isAdministrator &&
+            user.hasSalesAccess &&
             record.formType != DraftFormType.orderForm) {
           continue;
         }

@@ -84,14 +84,15 @@ class _WarehouseChecklistDetailPageState
     }
   }
 
-  Future<void> _complete() async {
+  Future<void> _complete(WarehouseChecklistLocationGroup group) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Tandai checklist selesai?'),
-        content: const Text(
-          'Pastikan semua barang sudah diambil dari gudang sesuai qty. '
-          'Checklist yang selesai masih bisa dibuka lagi bila perlu.',
+        content: Text(
+          'Pastikan semua barang ${group.label} sudah diambil sesuai '
+          'qty lokasi ini. Checklist lokasi lain tidak ikut selesai, '
+          'dan checklist ini masih bisa dibuka lagi bila perlu.',
         ),
         actions: [
           TextButton(
@@ -111,7 +112,10 @@ class _WarehouseChecklistDetailPageState
     try {
       final detail = await ref
           .read(warehouseRepositoryProvider)
-          .completeChecklist(widget.orderId);
+          .completeChecklist(
+            widget.orderId,
+            stockLocationId: group.location.id == 0 ? null : group.location.id,
+          );
       if (!mounted) return;
       setState(() => _detail = detail);
       AppSnackBar.showSuccess(
@@ -125,12 +129,15 @@ class _WarehouseChecklistDetailPageState
     }
   }
 
-  Future<void> _reopen() async {
+  Future<void> _reopen(WarehouseChecklistLocationGroup group) async {
     setState(() => _isSubmitting = true);
     try {
       final detail = await ref
           .read(warehouseRepositoryProvider)
-          .reopenChecklist(widget.orderId);
+          .reopenChecklist(
+            widget.orderId,
+            stockLocationId: group.location.id == 0 ? null : group.location.id,
+          );
       if (!mounted) return;
       setState(() => _detail = detail);
       AppSnackBar.showInfo('Checklist dibuka lagi.');
@@ -274,82 +281,117 @@ class _WarehouseChecklistDetailPageState
             ),
           ),
           const SizedBox(height: 12),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
-                    child: Text(
-                      'Barang yang harus diambil (${detail.items.length})',
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
+          // Satu kelompok per lokasi pengambilan: qty item adalah qty
+          // lokasi itu saja (Stock Gudang Store / Stock Gudang Luar).
+          for (final group in detail.displayGroups) ...[
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            group.label,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.bold,
+                              color: theme.colorScheme.primary,
+                            ),
+                          ),
+                          Text(
+                            'Barang yang harus diambil dari lokasi ini '
+                            '(${group.items.length} item • '
+                            '${group.totalPieces} pcs) • '
+                            '${group.effectiveCheckedItems}/'
+                            '${group.effectiveTotalItems} dicek • '
+                            '${group.status.displayLabel}',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: AppTheme.mutedText,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ),
-                  for (final item in detail.items)
-                    CheckboxListTile(
-                      value: item.isChecked,
-                      onChanged:
-                          widget.readOnly ||
-                              summary.isCompleted ||
-                              _busyItemIds.contains(item.id)
-                          ? null
-                          : (value) => _toggleItem(item, value ?? false),
-                      controlAffinity: ListTileControlAffinity.leading,
-                      title: Text(
-                        '${item.itemCode} — ${item.productName}',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          decoration: item.isChecked
-                              ? TextDecoration.lineThrough
-                              : null,
-                          color: item.isChecked ? AppTheme.mutedText : null,
+                    for (final item in group.items)
+                      CheckboxListTile(
+                        value: item.isChecked,
+                        onChanged:
+                            widget.readOnly ||
+                                group.isCompleted ||
+                                _busyItemIds.contains(item.id)
+                            ? null
+                            : (value) => _toggleItem(item, value ?? false),
+                        controlAffinity: ListTileControlAffinity.leading,
+                        title: Text(
+                          '${item.itemCode} — ${item.productName}',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            decoration: item.isChecked
+                                ? TextDecoration.lineThrough
+                                : null,
+                            color: item.isChecked ? AppTheme.mutedText : null,
+                          ),
                         ),
+                        subtitle: Text(
+                          [
+                            item.qtyLabel,
+                            if (item.isChecked && item.checkedBy != null)
+                              'Dicek ${item.checkedBy!.displayName}'
+                                  '${item.checkedAt != null ? ' • ${formatIndonesianDateTime(item.checkedAt!)}' : ''}',
+                          ].join('\n'),
+                        ),
+                        secondary: _busyItemIds.contains(item.id)
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : null,
                       ),
-                      subtitle: Text(
-                        [
-                          item.qtyLabel,
-                          if (item.isChecked && item.checkedBy != null)
-                            'Dicek ${item.checkedBy!.displayName}'
-                                '${item.checkedAt != null ? ' • ${formatIndonesianDateTime(item.checkedAt!)}' : ''}',
-                        ].join('\n'),
+                    if (!widget.readOnly)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                        child: group.isCompleted
+                            ? OutlinedButton.icon(
+                                onPressed: _isSubmitting
+                                    ? null
+                                    : () => _reopen(group),
+                                icon: const Icon(Icons.lock_open_outlined),
+                                label: Text(
+                                  'Buka Lagi Checklist ${group.label}',
+                                ),
+                              )
+                            : FilledButton.icon(
+                                onPressed:
+                                    _isSubmitting ||
+                                        group.items.isEmpty ||
+                                        !group.items.every(
+                                          (item) => item.isChecked,
+                                        )
+                                    ? null
+                                    : () => _complete(group),
+                                icon: const Icon(Icons.fact_check_outlined),
+                                label: Text(
+                                  group.items.every((item) => item.isChecked)
+                                      ? 'Tandai Checklist ${group.label} Selesai'
+                                      : 'Centang semua item ${group.label} '
+                                            'untuk menyelesaikan '
+                                            '(${group.effectiveCheckedItems}/'
+                                            '${group.effectiveTotalItems})',
+                                ),
+                              ),
                       ),
-                      secondary: _busyItemIds.contains(item.id)
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : null,
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
-          if (!widget.readOnly) ...[
-            const SizedBox(height: 16),
-            if (!summary.isCompleted)
-              FilledButton.icon(
-                onPressed: _isSubmitting || !detail.allChecked
-                    ? null
-                    : _complete,
-                icon: const Icon(Icons.fact_check_outlined),
-                label: Text(
-                  detail.allChecked
-                      ? 'Tandai Checklist Selesai'
-                      : 'Centang semua item untuk menyelesaikan '
-                            '(${summary.checkedItems}/${summary.totalItems})',
-                ),
-              )
-            else
-              OutlinedButton.icon(
-                onPressed: _isSubmitting ? null : _reopen,
-                icon: const Icon(Icons.lock_open_outlined),
-                label: const Text('Buka Lagi Checklist'),
-              ),
+            const SizedBox(height: 12),
           ],
         ],
       ),

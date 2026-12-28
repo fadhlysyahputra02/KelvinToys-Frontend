@@ -80,23 +80,22 @@ class ProductDeleteResult {
       );
     }
     final data = json['data'];
+    // Hard delete: backend boleh hanya mengembalikan pesan sukses.
+    if (data == null) {
+      return const ProductDeleteResult(deleted: true, id: 0, itemCode: '');
+    }
     if (data is! Map<String, dynamic>) {
       throw const InvalidResponseFormatFailure(
         message: 'Field "data" hapus barang tidak valid.',
       );
     }
     final deleted = data['deleted'];
-    final id = data['id'];
+    final id = data['id'] ?? data['product_id'];
     final itemCode = data['item_code'];
-    if (deleted is! bool || id is! int || itemCode is! String) {
-      throw const InvalidResponseFormatFailure(
-        message: 'Field respons hapus barang tidak sesuai kontrak.',
-      );
-    }
     return ProductDeleteResult(
-      deleted: deleted,
-      id: id,
-      itemCode: itemCode.trim(),
+      deleted: deleted is bool ? deleted : true,
+      id: id is int ? id : 0,
+      itemCode: itemCode is String ? itemCode.trim() : '',
     );
   }
 }

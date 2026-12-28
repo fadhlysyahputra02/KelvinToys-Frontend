@@ -89,6 +89,55 @@ class WarehouseChecklistPdfRenderer {
     );
   }
 
+  /// Render beberapa checklist lokasi menjadi satu berkas cetak dengan
+  /// tiap lokasi sebagai struk terpisah (halaman sendiri-sendiri),
+  /// urutan store dulu lalu gudang luar.
+  Future<PdfRenderOutput> renderManyDetailed(
+    List<WarehouseChecklistData> checklists, {
+    bool allowSplit = false,
+    bool compressPdf = true,
+  }) async {
+    final baseFont = pw.Font.helvetica();
+    final boldFont = pw.Font.helveticaBold();
+    final theme = pw.ThemeData.withFont(base: baseFont, bold: boldFont);
+    final pages = await buildPagesForMany(
+      checklists,
+      theme: theme,
+      allowSplit: allowSplit,
+    );
+    final doc = pw.Document(compress: compressPdf, theme: theme);
+    for (final page in pages) {
+      doc.addPage(
+        pw.Page(
+          pageFormat: page.format,
+          margin: pw.EdgeInsets.all(config.margin),
+          build: (_) => page.content,
+        ),
+      );
+    }
+    final bytes = await doc.save();
+    return PdfRenderOutput(
+      bytes: bytes,
+      pageFormats: pages.map((p) => p.format).toList(),
+      itemCountsPerPage: pages.map((p) => p.itemCount).toList(),
+      pageKinds: pages.map((p) => p.kind).toList(),
+    );
+  }
+
+  Future<List<RenderedPdfPage>> buildPagesForMany(
+    List<WarehouseChecklistData> checklists, {
+    required pw.ThemeData theme,
+    bool allowSplit = false,
+  }) async {
+    final pages = <RenderedPdfPage>[];
+    for (final checklist in checklists) {
+      pages.addAll(
+        await buildPages(checklist, theme: theme, allowSplit: allowSplit),
+      );
+    }
+    return pages;
+  }
+
   Future<List<RenderedPdfPage>> buildPages(
     WarehouseChecklistData checklist, {
     required pw.ThemeData theme,
@@ -317,6 +366,15 @@ class WarehouseChecklistPdfRenderer {
         pw.SizedBox(height: 3),
         pw.Text(
           'CHECKLIST BARANG',
+          textAlign: pw.TextAlign.center,
+          style: pw.TextStyle(
+            fontSize: config.bodyFontSize + 1.0,
+            fontWeight: pw.FontWeight.bold,
+          ),
+        ),
+        pw.SizedBox(height: 3),
+        pw.Text(
+          checklist.receiptLocationLabel,
           textAlign: pw.TextAlign.center,
           style: pw.TextStyle(
             fontSize: config.bodyFontSize + 1.0,

@@ -547,7 +547,7 @@ void main() {
     );
 
     testWidgets(
-      'Hapus Barang: cancel does not call API, blocked product suggests Nonaktifkan, and successful delete on last page steps back',
+      'Hapus Barang: cancel does not call API, konfirmasi hard delete riwayat tetap tampil, and successful delete on last page steps back',
       (tester) async {
         await tester.binding.setSurfaceSize(const Size(1000, 1200));
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -658,7 +658,7 @@ void main() {
           findsOneWidget,
         );
         expect(
-          find.textContaining('Kode barang dapat digunakan kembali.'),
+          find.textContaining('Riwayat transaksi yang sudah ada tetap ada'),
           findsOneWidget,
         );
         await tester.tap(find.text('Batal'));
@@ -680,7 +680,7 @@ void main() {
     );
 
     testWidgets(
-      'Hapus Barang blocked by history (422 PRODUCT_DELETE_BLOCKED) shows message and offers Nonaktifkan',
+      'Hapus Barang ditolak pesanan aktif (422 PRODUCT_DELETE_BLOCKED) menampilkan pesan backend',
       (tester) async {
         await tester.binding.setSurfaceSize(const Size(1000, 1200));
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -689,8 +689,8 @@ void main() {
           ..onDelete = (id, version) async {
             throw const ProductDeleteBlockedFailure(
               message:
-                  'Barang sudah memiliki stok atau riwayat penggunaan. Gunakan '
-                  'Nonaktifkan agar riwayat tetap tersimpan.',
+                  'Barang masih dipakai pesanan aktif ORD-123 sehingga '
+                  'belum dapat dihapus.',
             );
           };
 
@@ -716,14 +716,12 @@ void main() {
 
         expect(find.text('Barang Tidak Dapat Dihapus'), findsOneWidget);
         expect(
-          find.textContaining(
-            'Gunakan Nonaktifkan agar riwayat tetap tersimpan',
-          ),
+          find.textContaining('masih dipakai pesanan aktif ORD-123'),
           findsOneWidget,
         );
         expect(
           find.widgetWithText(FilledButton, 'Nonaktifkan Barang'),
-          findsOneWidget,
+          findsNothing,
         );
       },
     );

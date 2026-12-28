@@ -30,6 +30,7 @@ import '../../inventory/domain/stock_receipt.dart';
 import '../../orders/data/orders_repository.dart';
 import '../../orders/domain/order.dart';
 import '../../orders/presentation/orders_controller.dart';
+import '../../stock_locations/presentation/stock_location_widgets.dart';
 import '../data/products_repository.dart';
 import 'widgets/stock_condition_section.dart';
 
@@ -742,24 +743,22 @@ class _UnifiedProductDetailPageState
     if (!await _ensureNoUnsavedDraft()) return;
     if (!mounted) return;
 
-    if (p.canDelete == false) {
-      await _showDeleteBlockedDialog(
-        p.deleteBlockReason ??
-            'Barang sudah memiliki stok atau riwayat penggunaan. Gunakan '
-                'Nonaktifkan agar riwayat tetap tersimpan.',
-      );
-      return;
-    }
-
+    // Hapus permanen tetap ditawarkan meski barang berriwayat:
+    // riwayat transaksi tetap ada dan tampil. Bila masih ada pesanan
+    // aktif, backend menolak dan pesannya ditampilkan apa adanya.
     final confirmed = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (context) => AlertDialog(
         title: const Text('Hapus Barang?'),
         content: Text(
-          'Hapus permanen barang ${p.itemCode} — ${p.name}?\n'
-          'Barang yang belum digunakan beserta data pendukungnya akan dihapus.\n'
-          'Tindakan ini tidak dapat dibatalkan. Kode barang dapat digunakan kembali.',
+          'Hapus permanen barang ${p.itemCode} — ${p.name}?\n\n'
+          'Barang akan benar-benar dihapus dari daftar dan stok semua '
+          'lokasi (store dan gudang luar), meski sudah pernah '
+          'bertransaksi. Riwayat transaksi yang sudah ada tetap ada '
+          'dan tetap tampil.\n\n'
+          'Bila barang masih dipakai pesanan aktif, server akan '
+          'menolak penghapusan ini. Tindakan ini tidak dapat dibatalkan.',
         ),
         actions: [
           TextButton(
@@ -793,7 +792,11 @@ class _UnifiedProductDetailPageState
       _hasUnsavedDraft = false;
       _bypassLeaveGuard = true;
       AppSnackBar.showSuccess(
-        'Barang ${result.itemCode} berhasil dihapus.',
+        result.itemCode.isEmpty
+            ? 'Barang ${p.itemCode} berhasil dihapus permanen. '
+                  'Riwayat transaksi tetap tampil.'
+            : 'Barang ${result.itemCode} berhasil dihapus permanen. '
+                  'Riwayat transaksi tetap tampil.',
         context: context,
       );
       if (context.canPop()) {
@@ -821,29 +824,20 @@ class _UnifiedProductDetailPageState
   }
 
   Future<void> _showDeleteBlockedDialog(String message) async {
-    final p = _product;
-    final canOfferDeactivate = p != null && p.isActive;
-    final goDeactivate = await showDialog<bool>(
+    // Tampilkan pesan backend apa adanya (mis. masih ada pesanan aktif).
+    await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Barang Tidak Dapat Dihapus'),
         content: Text(message),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
+            onPressed: () => Navigator.of(context).pop(),
             child: const Text('Tutup'),
           ),
-          if (canOfferDeactivate)
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Nonaktifkan Barang'),
-            ),
         ],
       ),
     );
-    if (goDeactivate == true && mounted) {
-      await _toggleProductStatus();
-    }
   }
 
   // --- Bagian C1: Tambah Stok / Input Stok Awal ---
@@ -1447,7 +1441,12 @@ class _UnifiedProductDetailPageState
             _InfoRow('Stok Layak Jual', '${p.sellableStock} pcs'),
             _InfoRow('Dibooking', '${p.reservedStock} pcs'),
             _InfoRow('Ditahan Sementara', '${p.tempReservedStock} pcs'),
-            _InfoRow('Tersedia', '${p.effectiveAvailableStock} pcs'),
+            _InfoRow(
+              p.stockLocations.isNotEmpty
+                  ? 'Tersedia (total semua lokasi)'
+                  : 'Tersedia',
+              '${p.effectiveAvailableStock} pcs',
+            ),
             _InfoRow('Isi per Dus', '${p.piecesPerBox} pcs/dus'),
             _InfoRow('Harga Jual Pcs', p.formattedPricePiece),
             _InfoRow('Harga Jual Dus', p.formattedPriceBox),
@@ -1620,6 +1619,13 @@ class _UnifiedProductDetailPageState
                 ),
               ],
             ),
+            if (p.stockLocations.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              StockLocationBreakdown(
+                locations: p.stockLocations,
+                totalAvailablePieces: p.effectiveAvailableStock,
+              ),
+            ],
             _buildBookingsSummaryBlock(theme, colorScheme),
           ],
         ),

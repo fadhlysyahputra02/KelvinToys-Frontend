@@ -26,6 +26,9 @@ import 'package:kelvin_toys/features/auth/presentation/auth_controller.dart';
 import 'package:kelvin_toys/features/connection/data/connection_repository.dart';
 import 'package:kelvin_toys/features/connection/domain/health_status.dart';
 import 'package:kelvin_toys/features/customers/data/customers_repository.dart';
+import 'package:kelvin_toys/features/employees/data/employees_repository.dart';
+import 'package:kelvin_toys/features/stock_locations/data/stock_locations_repository.dart';
+import 'package:kelvin_toys/features/stock_locations/domain/stock_location.dart';
 import 'package:kelvin_toys/features/customers/domain/customer.dart';
 import 'package:kelvin_toys/features/inventory/data/inventory_repository.dart';
 import 'package:kelvin_toys/features/inventory/domain/inventory_product.dart';
@@ -583,6 +586,64 @@ class _FakeSalesMgmtRepo implements SalesManagementRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _FakeEmployeesRepo implements EmployeesRepository {
+  bool throwTimeoutOnCreate = false;
+
+  @override
+  Future<({List<UserAccount> items, PaginationMeta pagination})>
+  fetchEmployees({
+    int page = 1,
+    int perPage = 15,
+    String? search,
+    bool? isActive,
+  }) async => (
+    items: const <UserAccount>[],
+    pagination: const PaginationMeta(
+      currentPage: 1,
+      perPage: 15,
+      total: 0,
+      lastPage: 1,
+    ),
+  );
+
+  @override
+  Future<UserAccount> createEmployee({
+    required String name,
+    required String username,
+    required String password,
+    required Set<UserAccess> accesses,
+    required bool isActive,
+    int? stockLocationId,
+  }) async {
+    if (throwTimeoutOnCreate) {
+      throw const NetworkConnectionFailure(
+        isTimeout: true,
+        message: 'Timeout saat membuat akun karyawan.',
+      );
+    }
+    return UserAccount(
+      id: 99,
+      name: name,
+      username: username,
+      role: UserRole.sales,
+      isActive: isActive,
+      accesses: accesses,
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeStockLocationsRepo implements StockLocationsRepository {
+  @override
+  Future<List<StockLocation>> fetchStockLocations() async =>
+      const <StockLocation>[];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _FakeReportsRepo implements ReportsRepository {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -1064,6 +1125,7 @@ void main() {
     SalesRepository? salesRepo,
     ReturnsRepository? returnsRepo,
     SalesManagementRepository? salesMgmtRepo,
+    EmployeesRepository? employeesRepo,
     RecoveryRepository? recoveryRepo,
     ConnectionRepository? connectionRepo,
     StreamController<ApiNetworkOutcome>? apiOutcomes,
@@ -1114,6 +1176,12 @@ void main() {
         ),
         salesManagementRepositoryProvider.overrideWithValue(
           salesMgmtRepo ?? _FakeSalesMgmtRepo(),
+        ),
+        employeesRepositoryProvider.overrideWithValue(
+          employeesRepo ?? _FakeEmployeesRepo(),
+        ),
+        stockLocationsRepositoryProvider.overrideWithValue(
+          _FakeStockLocationsRepo(),
         ),
         reportsRepositoryProvider.overrideWithValue(_FakeReportsRepo()),
         orderPollingIntervalProvider.overrideWithValue(Duration.zero),
@@ -1414,27 +1482,29 @@ void main() {
     );
 
     testWidgets(
-      'sales management password creation NEVER stores password in local draft store',
+      'employee password creation NEVER stores password in local draft store',
       (tester) async {
         final backing = <String, Map<String, dynamic>>{};
-        final salesMgmtRepo = _FakeSalesMgmtRepo()..throwTimeoutOnCreate = true;
+        final employeesRepo = _FakeEmployeesRepo()..throwTimeoutOnCreate = true;
 
         await tester.pumpWidget(
           buildWidgetApp(
             backing: backing,
             authRepo: _FakeAuthRepo(_adminUser),
-            salesMgmtRepo: salesMgmtRepo,
+            employeesRepo: employeesRepo,
           ),
         );
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
 
         final router = ProviderScope.containerOf(
           tester.element(find.byType(KelvinToysApp)),
         ).read(appRouterProvider);
-        router.go(AppRoutes.adminSalesUsers);
-        await tester.pumpAndSettle();
+        router.go(AppRoutes.adminEmployees);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
 
-        await tester.tap(find.text('Tambah Sales'));
+        await tester.tap(find.text('Tambah Karyawan'));
         await tester.pumpAndSettle();
 
         await tester.enterText(
@@ -1449,6 +1519,8 @@ void main() {
           find.widgetWithText(TextFormField, 'Password Awal'),
           'SuperRahasia123',
         );
+        await tester.tap(find.byKey(const ValueKey('employee-access-sales')));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Simpan'));
         await tester.pumpAndSettle();
 
