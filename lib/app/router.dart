@@ -15,7 +15,9 @@ import '../features/connection/presentation/connection_page.dart';
 import '../features/customers/presentation/customer_detail_page.dart';
 import '../features/customers/presentation/customer_form_page.dart';
 import '../features/customers/presentation/customers_page.dart';
+import '../features/employees/presentation/employees_page.dart';
 import '../features/home/presentation/admin_home_page.dart';
+import '../features/home/presentation/employee_home_page.dart';
 import '../features/home/presentation/sales_home_page.dart';
 import '../features/inventory/domain/stock_receipt.dart';
 import '../features/inventory/presentation/cost_adjustment_page.dart';
@@ -42,10 +44,8 @@ import '../features/sales/presentation/invoice_preview_page.dart';
 import '../features/sales/presentation/order_finalize_page.dart';
 import '../features/sales/presentation/sale_detail_page.dart';
 import '../features/sales/presentation/transactions_page.dart';
-import '../features/sales_management/presentation/sales_management_page.dart';
 import '../features/settings/presentation/admin_settings_page.dart';
 import '../features/stock_locations/presentation/admin_stock_locations_page.dart';
-import '../features/warehouse/presentation/admin_warehouse_users_page.dart';
 import '../features/warehouse/presentation/warehouse_checklist_detail_page.dart';
 import '../features/warehouse/presentation/warehouse_checklists_page.dart';
 import '../features/warehouse/presentation/warehouse_home_page.dart';
@@ -66,7 +66,13 @@ Object? _authRoutingKey(AuthState? state) {
     AuthInitializing() => 'initializing',
     AuthRestoreFailed() => 'restore_failed',
     AuthUnauthenticated() => 'unauthenticated',
-    AuthAuthenticated(:final user) => ('authenticated', user.id, user.role),
+    AuthAuthenticated(:final user) => (
+      'authenticated',
+      user.id,
+      user.role,
+      user.accessLabels.join(','),
+      user.stockLocationId,
+    ),
   };
 }
 
@@ -166,40 +172,58 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       }
 
       if (authState is AuthAuthenticated) {
-        final role = authState.user.role;
-        final homePath = AppRoutes.homeFor(role);
+        final user = authState.user;
+        final homePath = AppRoutes.homeForUser(user);
 
         if (isStartupRoute || isLoginRoute || location == '/') {
           final candidate =
               pendingRedirect ?? state.uri.queryParameters['next'];
           pendingRedirect = null;
-          final safeTarget = AppRoutes.sanitizeInternalRedirect(
+          final safeTarget = AppRoutes.sanitizeInternalRedirectForUser(
             candidate,
-            role: role,
+            user: user,
           );
           return safeTarget ?? homePath;
         }
 
-        // Setiap role hanya boleh berada di prefix-nya sendiri.
-        final allowedPrefix = switch (role) {
-          UserRole.administrator => '/admin',
-          UserRole.sales => '/sales',
-          UserRole.warehouse => '/gudang',
-          UserRole.warehouseAdmin => '/gudang',
-        };
-        final isRoleLocation =
-            location == allowedPrefix || location.startsWith('$allowedPrefix/');
-        if (!isRoleLocation &&
-            (location.startsWith('/admin') ||
-                location.startsWith('/sales') ||
-                location.startsWith('/gudang'))) {
+        // Akun hanya boleh berada di area sesuai aksesnya: admin di
+        // /admin, karyawan di gabungan area aksesnya (/sales dan/atau
+        // /gudang) plus beranda gabungan. Area tanpa akses dialihkan
+        // ke beranda akun.
+        final isAreaLocation =
+            location.startsWith('/admin') ||
+            location.startsWith('/sales') ||
+            location.startsWith('/gudang') ||
+            location == AppRoutes.employeeHome;
+        if (isAreaLocation && !AppRoutes.canAccessPath(user, location)) {
           pendingRedirect = null;
           return homePath;
         }
 
-        final mappedLegacy = AppRoutes.mapLegacyPath(location, role: role);
+        // Barang gudang luar/store dibedakan query `area` untuk akun
+        // yang punya akses Gudang dan Admin Gudang sekaligus.
+        if (location == AppRoutes.warehouseProducts) {
+          final area = state.uri.queryParameters['area'];
+          if (area == 'luar' && !user.hasWarehouseAdminAccess) {
+            pendingRedirect = null;
+            return homePath;
+          }
+          if (area == 'store' && !user.hasWarehouseAccess) {
+            pendingRedirect = null;
+            return homePath;
+          }
+        }
+
+        final mappedLegacy = AppRoutes.mapLegacyPathForUser(
+          location,
+          user: user,
+        );
         if (mappedLegacy != null) {
           pendingRedirect = null;
+          // Tujuan legacy yang tidak sesuai akses tidak diteruskan.
+          if (!AppRoutes.canAccessPath(user, mappedLegacy)) {
+            return homePath;
+          }
           return appendQuery(mappedLegacy, state.uri);
         }
 
@@ -218,7 +242,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               title: 'Halaman Tidak Ditemukan',
               message:
                   'URL "${state.uri.path}" tidak tersedia atau sudah dipindahkan.',
-              homePath: AppRoutes.homeFor(authState.user.role),
+              homePath: AppRoutes.homeForUser(authState.user),
             ),
           ),
         );
@@ -252,6 +276,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state, child) =>
             AppShell(location: state.uri.path, uri: state.uri, child: child),
         routes: [
+          // Beranda gabungan karyawan multi-akses.
+          GoRoute(
+            path: AppRoutes.employeeHome,
+            name: 'employee_home',
+            builder: (context, state) => const EmployeeHomePage(),
+          ),
+
           // --- Admin Canonical Routes ---
           GoRoute(
             path: AppRoutes.adminHome,
@@ -533,16 +564,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             builder: (context, state) =>
                 AdminReportsPage(queryParameters: state.uri.queryParameters),
           ),
+          // Satu halaman Akun Karyawan multi-akses menggantikan
+          // halaman pengguna sales/gudang/admin gudang terpisah;
+          // path lama dialihkan ke sini oleh redirect di atas.
           GoRoute(
-            path: AppRoutes.adminSalesUsers,
-            name: 'admin_sales_users',
+            path: AppRoutes.adminEmployees,
+            name: 'admin_employees',
             builder: (context, state) =>
-                SalesManagementPage(queryParameters: state.uri.queryParameters),
-          ),
-          GoRoute(
-            path: AppRoutes.adminWarehouseUsers,
-            name: 'admin_warehouse_users',
-            builder: (context, state) => const AdminWarehouseUsersPage(),
+                EmployeesPage(queryParameters: state.uri.queryParameters),
           ),
           GoRoute(
             path: AppRoutes.adminStockLocations,
@@ -711,7 +740,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: AppRoutes.warehouseProducts,
             name: 'warehouse_products',
-            builder: (context, state) => const WarehouseProductsPage(),
+            builder: (context, state) {
+              final area = state.uri.queryParameters['area'];
+              return WarehouseProductsPage(
+                // Key per area agar pindah store <-> gudang luar
+                // memuat ulang daftar yang benar.
+                key: ValueKey('warehouse-products-${area ?? 'default'}'),
+                externalMode: switch (area) {
+                  'luar' => true,
+                  'store' => false,
+                  _ => null,
+                },
+              );
+            },
           ),
           GoRoute(
             path: AppRoutes.warehouseNotifications,

@@ -50,6 +50,12 @@ class AppRoutes {
 
   static const String adminNotifications = '/admin/notifikasi';
   static const String adminReports = '/admin/laporan';
+
+  /// Satu halaman Akun Karyawan (Sales/Gudang/Admin Gudang multi-akses)
+  /// menggantikan halaman pengguna sales/gudang/admin gudang terpisah.
+  static const String adminEmployees = '/admin/akun-karyawan';
+
+  /// Path lama halaman akun terpisah; dialihkan ke [adminEmployees].
   static const String adminSalesUsers = '/admin/pengguna-sales';
   static const String adminWarehouseUsers = '/admin/pengguna-gudang';
   static const String adminStockLocations = '/admin/gudang-luar';
@@ -85,7 +91,16 @@ class AppRoutes {
   static String warehouseChecklistDetail(int orderId) =>
       '/gudang/checklist/$orderId';
   static const String warehouseProducts = '/gudang/barang';
+
+  /// Barang gudang store (akses Gudang) untuk akun yang juga Admin Gudang.
+  static const String warehouseStoreProducts = '/gudang/barang?area=store';
+
+  /// Barang gudang luar (akses Admin Gudang) untuk akun multi-akses.
+  static const String warehouseExternalProducts = '/gudang/barang?area=luar';
   static const String warehouseNotifications = '/gudang/notifikasi';
+
+  /// Beranda gabungan karyawan multi-akses (menu/jalan pintas semua akses).
+  static const String employeeHome = '/beranda';
 
   // Role-aware helpers
   static String homeFor(UserRole role) => switch (role) {
@@ -152,6 +167,56 @@ class AppRoutes {
       ? adminReturnDetail(id)
       : salesReturnDetail(id);
 
+  // --- Helper berbasis akun (multi-akses) ---
+
+  /// Beranda akun: admin ke dashboard admin, karyawan multi-akses ke
+  /// beranda gabungan, karyawan satu akses ke beranda areanya.
+  static String homeForUser(UserAccount user) {
+    if (user.isAdministrator) return adminHome;
+    if (user.isMultiAccess) return employeeHome;
+    if (user.hasSalesAccess) return salesHome;
+    if (user.hasWarehouseAreaAccess) return warehouseHome;
+    return homeFor(user.role);
+  }
+
+  /// Prefix area yang boleh dimasuki akun sesuai aksesnya.
+  static bool canAccessPath(UserAccount user, String path) {
+    if (user.isAdministrator) {
+      return path == '/admin' || path.startsWith('/admin/');
+    }
+    if (path == employeeHome) return true;
+    if (path == '/sales' || path.startsWith('/sales/')) {
+      return user.hasSalesAccess;
+    }
+    if (path == '/gudang' || path.startsWith('/gudang/')) {
+      return user.hasWarehouseAreaAccess;
+    }
+    if (path == '/admin' || path.startsWith('/admin/')) return false;
+    return true;
+  }
+
+  /// Halaman notifikasi akun; mengikuti area yang sedang dibuka bila
+  /// akun punya akses ke area itu, selain itu area akses pertamanya.
+  static String notificationsForUser(
+    UserAccount user, {
+    String? currentLocation,
+  }) {
+    if (user.isAdministrator) return adminNotifications;
+    if (currentLocation != null &&
+        currentLocation.startsWith('/gudang') &&
+        user.hasWarehouseAreaAccess) {
+      return warehouseNotifications;
+    }
+    if (currentLocation != null &&
+        currentLocation.startsWith('/sales') &&
+        user.hasSalesAccess) {
+      return salesNotifications;
+    }
+    if (user.hasSalesAccess) return salesNotifications;
+    if (user.hasWarehouseAreaAccess) return warehouseNotifications;
+    return notificationsFor(user.role);
+  }
+
   static bool isTopLevelLocation(String path) {
     return path == adminHome ||
         path == adminProducts ||
@@ -160,6 +225,7 @@ class AppRoutes {
         path == adminTransactions ||
         path == adminReturns ||
         path == adminReports ||
+        path == adminEmployees ||
         path == adminSalesUsers ||
         path == adminWarehouseUsers ||
         path == adminStockLocations ||
@@ -177,7 +243,8 @@ class AppRoutes {
         path == warehouseHome ||
         path == warehouseChecklists ||
         path == warehouseProducts ||
-        path == warehouseNotifications;
+        path == warehouseNotifications ||
+        path == employeeHome;
   }
 
   /// Maps legacy paths to canonical paths, optionally scoped to [role].
@@ -193,7 +260,11 @@ class AppRoutes {
       if (role == null) return null;
       return notificationsFor(role);
     }
-    if (path == '/admin/sales') return adminSalesUsers;
+    // Halaman akun terpisah lama diganti satu halaman Akun Karyawan.
+    if (path == adminSalesUsers || path == adminWarehouseUsers) {
+      return adminEmployees;
+    }
+    if (path == '/admin/sales') return adminEmployees;
     if (path == '/admin/reports') return adminReports;
     if (path == '/admin/products/new') return adminProductCreate;
     if (path == '/admin/customers/new') return adminCustomerCreate;
@@ -320,6 +391,26 @@ class AppRoutes {
     return null;
   }
 
+  /// Seperti [mapLegacyPath], tetapi untuk akun multi-akses: path
+  /// bersama (mis. `/orders`) diarahkan ke area Sales bila akun punya
+  /// akses Sales, dan notifikasi mengikuti akses akun.
+  static String? mapLegacyPathForUser(
+    String path, {
+    required UserAccount user,
+  }) {
+    if (path == '/notifikasi' || path == '/notifications') {
+      return notificationsForUser(user);
+    }
+    final effectiveRole = user.isAdministrator
+        ? UserRole.administrator
+        : user.hasSalesAccess
+        ? UserRole.sales
+        : user.hasWarehouseAreaAccess
+        ? UserRole.warehouse
+        : user.role;
+    return mapLegacyPath(path, role: effectiveRole);
+  }
+
   /// Validates and normalizes an internal redirect target for [role].
   ///
   /// Rejects external URLs, protocol-relative (`//`) paths, auth/utility
@@ -377,6 +468,66 @@ class AppRoutes {
     return parsed.hasQuery ? '$path?${parsed.query}' : path;
   }
 
+  /// Seperti [sanitizeInternalRedirect], tetapi menerima semua area
+  /// yang sesuai akses akun (mis. `/sales/...` dan `/gudang/...` untuk
+  /// akun Sales + Gudang) dan menolak area tanpa akses.
+  static String? sanitizeInternalRedirectForUser(
+    String? raw, {
+    required UserAccount user,
+  }) {
+    if (raw == null) return null;
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    if (!trimmed.startsWith('/') || trimmed.startsWith('//')) return null;
+    if (trimmed.contains('\\') ||
+        trimmed.contains('\r') ||
+        trimmed.contains('\n')) {
+      return null;
+    }
+
+    final parsed = Uri.tryParse(trimmed);
+    if (parsed == null || parsed.hasScheme || parsed.hasAuthority) return null;
+
+    var path = parsed.path;
+    if (path.isEmpty || path == '/') return null;
+    if (path.length > 1 && path.endsWith('/')) {
+      path = path.substring(0, path.length - 1);
+    }
+
+    if (path == startup ||
+        path == login ||
+        path == '/login' ||
+        path == connection ||
+        path == '/connection') {
+      return null;
+    }
+
+    final mapped = mapLegacyPathForUser(path, user: user);
+    if (mapped != null) {
+      path = mapped;
+    }
+
+    if (!canAccessPath(user, path)) return null;
+    if (!_matchesKnownUserPath(path, user)) return null;
+
+    return parsed.hasQuery ? '$path?${parsed.query}' : path;
+  }
+
+  static bool _matchesKnownUserPath(String path, UserAccount user) {
+    if (user.isAdministrator) {
+      return _matchesKnownRolePath(path, UserRole.administrator);
+    }
+    if (path == employeeHome) return true;
+    if (user.hasSalesAccess && _matchesKnownRolePath(path, UserRole.sales)) {
+      return true;
+    }
+    if (user.hasWarehouseAreaAccess &&
+        _matchesKnownRolePath(path, UserRole.warehouse)) {
+      return true;
+    }
+    return false;
+  }
+
   static bool _matchesKnownRolePath(String path, UserRole role) {
     if (role == UserRole.administrator) {
       const staticPaths = <String>{
@@ -395,8 +546,7 @@ class AppRoutes {
         adminTransactions,
         adminReturns,
         adminReports,
-        adminSalesUsers,
-        adminWarehouseUsers,
+        adminEmployees,
         adminStockLocations,
         adminWarehouseChecklists,
         adminPrinter,

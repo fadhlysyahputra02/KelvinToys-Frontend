@@ -29,6 +29,7 @@ class _ShellDestination {
     required this.selectedIcon,
     required this.matchesPrefixes,
     this.isNotifications = false,
+    this.matchAreaQuery,
   });
 
   final String label;
@@ -40,13 +41,21 @@ class _ShellDestination {
   /// Destinasi notifikasi menampilkan badge jumlah belum dibaca.
   final bool isNotifications;
 
-  bool matches(String location) {
+  /// Bila terisi, destinasi hanya aktif saat query `area` sama
+  /// (barang gudang store vs gudang luar pada path yang sama).
+  final String? matchAreaQuery;
+
+  bool matches(String location, {Uri? uri}) {
+    var pathMatches = false;
     for (final prefix in matchesPrefixes) {
       if (location == prefix || location.startsWith('$prefix/')) {
-        return true;
+        pathMatches = true;
+        break;
       }
     }
-    return false;
+    if (!pathMatches) return false;
+    if (matchAreaQuery == null) return true;
+    return uri?.queryParameters['area'] == matchAreaQuery;
   }
 }
 
@@ -101,18 +110,11 @@ const List<_ShellDestination> _adminDestinations = <_ShellDestination>[
     matchesPrefixes: <String>[AppRoutes.adminReports],
   ),
   _ShellDestination(
-    label: 'Pengguna Sales',
-    route: AppRoutes.adminSalesUsers,
+    label: 'Akun Karyawan',
+    route: AppRoutes.adminEmployees,
     icon: Icons.group_outlined,
     selectedIcon: Icons.group,
-    matchesPrefixes: <String>[AppRoutes.adminSalesUsers],
-  ),
-  _ShellDestination(
-    label: 'Pengguna Gudang',
-    route: AppRoutes.adminWarehouseUsers,
-    icon: Icons.badge_outlined,
-    selectedIcon: Icons.badge,
-    matchesPrefixes: <String>[AppRoutes.adminWarehouseUsers],
+    matchesPrefixes: <String>[AppRoutes.adminEmployees],
   ),
   _ShellDestination(
     label: 'Gudang Luar',
@@ -236,6 +238,119 @@ const List<_ShellDestination> _warehouseDestinations = <_ShellDestination>[
     isNotifications: true,
   ),
 ];
+
+/// Menu gabungan karyawan multi-akses: destinasi Sales dan/atau
+/// Gudang/Admin Gudang sesuai akses akun, tanpa memilih role.
+List<_ShellDestination> _employeeDestinations(UserAccount user) {
+  if (!user.isMultiAccess) {
+    if (user.hasWarehouseAreaAccess) return _warehouseDestinations;
+    return _salesDestinations;
+  }
+
+  final destinations = <_ShellDestination>[
+    const _ShellDestination(
+      label: 'Beranda',
+      route: AppRoutes.employeeHome,
+      icon: Icons.home_outlined,
+      selectedIcon: Icons.home,
+      matchesPrefixes: <String>[AppRoutes.employeeHome],
+    ),
+  ];
+
+  if (user.hasSalesAccess) {
+    destinations.addAll(const <_ShellDestination>[
+      _ShellDestination(
+        label: 'Barang & Stok',
+        route: AppRoutes.salesProducts,
+        icon: Icons.inventory_2_outlined,
+        selectedIcon: Icons.inventory_2,
+        matchesPrefixes: <String>[AppRoutes.salesProducts],
+      ),
+      _ShellDestination(
+        label: 'Pelanggan',
+        route: AppRoutes.salesCustomers,
+        icon: Icons.store_mall_directory_outlined,
+        selectedIcon: Icons.store_mall_directory,
+        matchesPrefixes: <String>[AppRoutes.salesCustomers],
+      ),
+      _ShellDestination(
+        label: 'Pesanan',
+        route: AppRoutes.salesOrders,
+        icon: Icons.receipt_long_outlined,
+        selectedIcon: Icons.receipt_long,
+        matchesPrefixes: <String>[AppRoutes.salesOrders],
+      ),
+      _ShellDestination(
+        label: 'Riwayat Penjualan',
+        route: AppRoutes.salesTransactions,
+        icon: Icons.point_of_sale_outlined,
+        selectedIcon: Icons.point_of_sale,
+        matchesPrefixes: <String>[AppRoutes.salesTransactions],
+      ),
+      _ShellDestination(
+        label: 'Retur',
+        route: AppRoutes.salesReturns,
+        icon: Icons.assignment_return_outlined,
+        selectedIcon: Icons.assignment_return,
+        matchesPrefixes: <String>[AppRoutes.salesReturns],
+      ),
+    ]);
+  }
+
+  if (user.hasWarehouseAreaAccess) {
+    destinations.add(
+      const _ShellDestination(
+        label: 'Checklist Gudang',
+        route: AppRoutes.warehouseChecklists,
+        icon: Icons.checklist_rounded,
+        selectedIcon: Icons.checklist_rounded,
+        matchesPrefixes: <String>[AppRoutes.warehouseChecklists],
+      ),
+    );
+  }
+  if (user.hasWarehouseAccess) {
+    destinations.add(
+      _ShellDestination(
+        label: user.hasWarehouseAdminAccess
+            ? 'Barang Gudang Store'
+            : 'Barang & Qty Gudang',
+        route: AppRoutes.warehouseStoreProducts,
+        icon: Icons.inventory_2_outlined,
+        selectedIcon: Icons.inventory_2,
+        matchesPrefixes: const <String>[AppRoutes.warehouseProducts],
+        matchAreaQuery: user.hasWarehouseAdminAccess ? 'store' : null,
+      ),
+    );
+  }
+  if (user.hasWarehouseAdminAccess) {
+    destinations.add(
+      _ShellDestination(
+        label: 'Barang Gudang Luar',
+        route: AppRoutes.warehouseExternalProducts,
+        icon: Icons.warehouse_outlined,
+        selectedIcon: Icons.warehouse,
+        matchesPrefixes: const <String>[AppRoutes.warehouseProducts],
+        matchAreaQuery: user.hasWarehouseAccess ? 'luar' : null,
+      ),
+    );
+  }
+
+  destinations.add(
+    _ShellDestination(
+      label: 'Notifikasi',
+      route: AppRoutes.notificationsForUser(user),
+      icon: Icons.notifications_outlined,
+      selectedIcon: Icons.notifications_rounded,
+      matchesPrefixes: const <String>[
+        AppRoutes.salesNotifications,
+        AppRoutes.warehouseNotifications,
+      ],
+      isNotifications: true,
+    ),
+  );
+
+  return destinations;
+}
 
 /// Persistent responsive navigation shell for authenticated routes.
 ///
@@ -402,7 +517,10 @@ class _AppShellState extends ConsumerState<AppShell> {
                   ),
                 ),
                 ...overflowDestinations.map((dest) {
-                  final selected = dest.matches(currentLocation);
+                  final selected = dest.matches(
+                    currentLocation,
+                    uri: widget.uri,
+                  );
                   return ListTile(
                     leading: _destinationIcon(
                       dest,
@@ -442,18 +560,17 @@ class _AppShellState extends ConsumerState<AppShell> {
   Widget build(BuildContext context) {
     final authState = ref.watch(authControllerProvider);
     final user = authState is AuthAuthenticated ? authState.user : null;
-    final destinations = switch (user?.role) {
-      UserRole.administrator => _adminDestinations,
-      UserRole.warehouse => _warehouseDestinations,
-      UserRole.warehouseAdmin => _warehouseDestinations,
-      _ => _salesDestinations,
-    };
+    final destinations = user == null
+        ? _salesDestinations
+        : user.isAdministrator
+        ? _adminDestinations
+        : _employeeDestinations(user);
     final unreadCount = ref.watch(
       notificationsControllerProvider.select((state) => state.unreadCount),
     );
 
     final activeIndex = destinations.indexWhere(
-      (d) => d.matches(widget.location),
+      (d) => d.matches(widget.location, uri: widget.uri),
     );
 
     _syncNavigationHistory();
@@ -501,13 +618,17 @@ class _AppShellState extends ConsumerState<AppShell> {
                             onLogout: _logout,
                             isNotificationsSelected:
                                 widget.location ==
-                                AppRoutes.notificationsFor(
-                                  user?.role ?? UserRole.sales,
-                                ),
+                                    AppRoutes.salesNotifications ||
+                                widget.location ==
+                                    AppRoutes.warehouseNotifications ||
+                                widget.location == AppRoutes.adminNotifications,
                             onOpenNotifications: () => _navigateWithGuard(
-                              AppRoutes.notificationsFor(
-                                user?.role ?? UserRole.sales,
-                              ),
+                              user == null
+                                  ? AppRoutes.salesNotifications
+                                  : AppRoutes.notificationsForUser(
+                                      user,
+                                      currentLocation: widget.location,
+                                    ),
                             ),
                           ),
                           const _ShellStatusNoticeBar(),
@@ -586,7 +707,14 @@ class _AppShellState extends ConsumerState<AppShell> {
                 selected: true,
                 unreadCount: unreadCount,
               ),
-              label: d.label == 'Barang & Stok' ? 'Barang' : d.label,
+              label: switch (d.label) {
+                'Barang & Stok' => 'Barang',
+                'Barang & Qty Gudang' => 'Qty Gudang',
+                'Barang Gudang Store' => 'Gudang Store',
+                'Barang Gudang Luar' => 'Gudang Luar',
+                'Checklist Gudang' => 'Checklist',
+                _ => d.label,
+              },
             ),
           ),
           if (overflowDestinations.isNotEmpty)
@@ -743,19 +871,16 @@ class _ShellTopBar extends ConsumerWidget {
               ],
               if (!isCompact && user != null) ...[
                 StatusBadge(
-                  label: switch (user!.role) {
-                    UserRole.administrator => 'Admin',
-                    UserRole.sales => 'Sales',
-                    UserRole.warehouse => 'Gudang',
-                    UserRole.warehouseAdmin => 'Admin Gudang Luar',
-                  },
-                  icon: switch (user!.role) {
-                    UserRole.administrator =>
-                      Icons.admin_panel_settings_outlined,
-                    UserRole.sales => Icons.badge_outlined,
-                    UserRole.warehouse => Icons.badge_outlined,
-                    UserRole.warehouseAdmin => Icons.warehouse_outlined,
-                  },
+                  label: user!.isAdministrator
+                      ? 'Admin'
+                      : user!.accessDisplayLabel,
+                  icon: user!.isAdministrator
+                      ? Icons.admin_panel_settings_outlined
+                      : user!.hasWarehouseAdminAccess &&
+                            !user!.hasSalesAccess &&
+                            !user!.hasWarehouseAccess
+                      ? Icons.warehouse_outlined
+                      : Icons.badge_outlined,
                   backgroundColor: isAdmin
                       ? AppTheme.orangeSoftTint
                       : colorScheme.surfaceContainerLow,

@@ -108,10 +108,17 @@ class _NotificationToastCardState extends ConsumerState<_NotificationToastCard>
   Future<void> _open() async {
     if (_isLeaving) return;
     final auth = ref.read(authControllerProvider);
-    final role = auth is AuthAuthenticated ? auth.user.role : UserRole.sales;
-    final target =
-        resolveNotificationTarget(widget.notification, role: role) ??
-        AppRoutes.notificationsFor(role);
+    final target = auth is AuthAuthenticated
+        ? resolveNotificationTargetForUser(
+                widget.notification,
+                user: auth.user,
+              ) ??
+              AppRoutes.notificationsForUser(auth.user)
+        : resolveNotificationTarget(
+                widget.notification,
+                role: UserRole.sales,
+              ) ??
+              AppRoutes.salesNotifications;
 
     final canLeave = await ref
         .read(navigationGuardRegistryProvider)

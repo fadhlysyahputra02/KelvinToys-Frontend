@@ -77,6 +77,18 @@ String? resolveNotificationTarget(
   return AppRoutes.sanitizeInternalRedirect(withSlash, role: role);
 }
 
+/// Seperti [resolveNotificationTarget], tetapi menerima semua area
+/// sesuai gabungan akses akun karyawan multi-akses.
+String? resolveNotificationTargetForUser(
+  AppNotification notification, {
+  required UserAccount user,
+}) {
+  final raw = notification.targetPath?.trim();
+  if (raw == null || raw.isEmpty) return null;
+  final withSlash = raw.startsWith('/') ? raw : '/$raw';
+  return AppRoutes.sanitizeInternalRedirectForUser(withSlash, user: user);
+}
+
 /// Label badge lonceng; dibatasi "99+" agar tidak melebar.
 String notificationBadgeLabel(int count) => count > 99 ? '99+' : '$count';
 

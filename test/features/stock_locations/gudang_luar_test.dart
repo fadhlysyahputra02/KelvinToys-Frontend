@@ -588,7 +588,7 @@ void main() {
       expect(find.textContaining('5 pcs'), findsWidgets);
     });
 
-    testWidgets('admin utama mengelola gudang luar + admin gudang', (
+    testWidgets('admin utama mengelola gudang luar, akun via Akun Karyawan', (
       tester,
     ) async {
       tester.view.physicalSize = const Size(1000, 1600);
@@ -612,8 +612,10 @@ void main() {
       expect(find.text('Gudang Luar A'), findsWidgets);
       expect(find.text('Gudang Luar B'), findsOneWidget);
       expect(find.text('Tambah Gudang Luar'), findsOneWidget);
-      expect(find.text('Tambah Admin Gudang'), findsOneWidget);
-      expect(find.textContaining('Admin Luar A'), findsWidgets);
+      // Akun Admin Gudang tidak lagi dibuat di halaman ini.
+      expect(find.text('Tambah Admin Gudang'), findsNothing);
+      expect(find.text('Akun Admin Gudang'), findsOneWidget);
+      expect(find.textContaining('halaman Akun Karyawan'), findsOneWidget);
     });
   });
 }

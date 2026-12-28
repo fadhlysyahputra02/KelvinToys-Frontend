@@ -617,7 +617,7 @@ void main() {
           'Riwayat Penjualan',
           'Retur',
           'Laporan',
-          'Pengguna Sales',
+          'Akun Karyawan',
         ]) {
           expect(find.text(label), findsWidgets);
         }
@@ -639,7 +639,7 @@ void main() {
         await tester.tap(find.text('Lainnya'));
         await tester.pumpAndSettle();
         expect(find.text('Menu Lainnya'), findsOneWidget);
-        expect(find.text('Pengguna Sales'), findsWidgets);
+        expect(find.text('Akun Karyawan'), findsWidgets);
       },
     );
 
@@ -655,7 +655,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Laporan'), findsNothing);
-        expect(find.text('Pengguna Sales'), findsNothing);
+        expect(find.text('Akun Karyawan'), findsNothing);
         expect(find.text('Pesanan'), findsOneWidget);
 
         final router = ProviderScope.containerOf(
@@ -766,7 +766,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(
           router.routerDelegate.currentConfiguration.uri.path,
-          AppRoutes.adminSalesUsers,
+          AppRoutes.adminEmployees,
         );
 
         // Unknown route -> 404 view without redirect loop
@@ -777,11 +777,11 @@ void main() {
         // Browser back / pop returns cleanly
         router.go(AppRoutes.adminHome);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Pengguna Sales').last);
+        await tester.tap(find.text('Akun Karyawan').last);
         await tester.pumpAndSettle();
         expect(
           router.routerDelegate.currentConfiguration.uri.path,
-          AppRoutes.adminSalesUsers,
+          AppRoutes.adminEmployees,
         );
       },
     );

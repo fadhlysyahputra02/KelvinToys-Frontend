@@ -89,7 +89,8 @@ class AppBackHistory {
 
     if (path == AppRoutes.adminHome ||
         path == AppRoutes.salesHome ||
-        path == AppRoutes.warehouseHome) {
+        path == AppRoutes.warehouseHome ||
+        path == AppRoutes.employeeHome) {
       _entries
         ..clear()
         ..add(path);

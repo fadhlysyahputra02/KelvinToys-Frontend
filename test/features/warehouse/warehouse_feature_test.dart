@@ -40,12 +40,13 @@ void main() {
         ),
         '/admin/checklist-gudang/7',
       );
+      // Path lama pengguna gudang dialihkan ke Akun Karyawan.
       expect(
         AppRoutes.sanitizeInternalRedirect(
           '/admin/pengguna-gudang',
           role: UserRole.administrator,
         ),
-        '/admin/pengguna-gudang',
+        '/admin/akun-karyawan',
       );
       // Gudang tidak boleh diarahkan ke area admin/sales dan sebaliknya.
       expect(

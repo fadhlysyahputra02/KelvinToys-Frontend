@@ -228,7 +228,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Selamat datang kembali'), findsOneWidget);
-        expect(find.text('Pengguna Sales'), findsOneWidget);
+        expect(find.text('Akun Karyawan'), findsOneWidget);
       },
     );
 
@@ -298,7 +298,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Kelvin Toys — Sales'), findsOneWidget);
-      expect(find.text('Pengguna Sales'), findsNothing);
+      expect(find.text('Akun Karyawan'), findsNothing);
     });
 
     testWidgets(

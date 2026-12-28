@@ -9,7 +9,6 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_filter_widgets.dart';
 import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/responsive_center_container.dart';
-import '../../auth/domain/user_account.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../stock_locations/data/stock_locations_repository.dart';
 import '../data/warehouse_repository.dart';
@@ -17,8 +16,15 @@ import '../domain/warehouse_models.dart';
 
 /// Daftar barang gudang: lihat qty dan sesuaikan qty saja.
 /// Nama/kode/harga/modal/status tidak bisa diubah dari sini.
+///
+/// [externalMode] memilih gudang luar (`true`, akses Admin Gudang)
+/// atau gudang store (`false`, akses Gudang) untuk akun yang punya
+/// kedua akses; `null` menurunkan dari akses akun (Admin Gudang saja
+/// atau Sales + Admin Gudang berarti gudang luar).
 class WarehouseProductsPage extends ConsumerStatefulWidget {
-  const WarehouseProductsPage({super.key});
+  const WarehouseProductsPage({this.externalMode, super.key});
+
+  final bool? externalMode;
 
   @override
   ConsumerState<WarehouseProductsPage> createState() =>
@@ -52,9 +58,12 @@ class _WarehouseProductsPageState extends ConsumerState<WarehouseProductsPage> {
   }
 
   bool get _isWarehouseAdmin {
+    if (widget.externalMode != null) return widget.externalMode!;
     final auth = ref.read(authControllerProvider);
-    return auth is AuthAuthenticated &&
-        auth.user.role == UserRole.warehouseAdmin;
+    if (auth is! AuthAuthenticated) return false;
+    // Admin Gudang tanpa akses Gudang store (termasuk Sales + Admin
+    // Gudang dan akun lama admin_gudang) mengelola gudang luarnya.
+    return auth.user.hasWarehouseAdminAccess && !auth.user.hasWarehouseAccess;
   }
 
   Future<void> _load({int page = 1}) async {
@@ -186,7 +195,7 @@ class _WarehouseProductsPageState extends ConsumerState<WarehouseProductsPage> {
     final theme = Theme.of(context);
     final authState = ref.watch(authControllerProvider);
     final user = authState is AuthAuthenticated ? authState.user : null;
-    final isWarehouseAdmin = user?.role == UserRole.warehouseAdmin;
+    final isWarehouseAdmin = _isWarehouseAdmin;
     return ResponsiveCenterContainer(
       maxWidth: 1440,
       onRefresh: () => _load(page: _page),

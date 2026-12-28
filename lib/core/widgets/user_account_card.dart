@@ -3,9 +3,9 @@ import 'package:flutter/material.dart';
 import '../../features/auth/domain/user_account.dart';
 import 'status_badge.dart';
 
-/// Card akun pengguna bersama untuk Pengguna Sales dan Pengguna Gudang,
-/// supaya list kedua halaman selaras persis: avatar, nama, username,
-/// badge status, dan tombol aksi yang sama.
+/// Card akun pengguna bersama untuk daftar akun karyawan, supaya list
+/// selaras persis: avatar, nama, username, badge status, label akses,
+/// dan tombol aksi yang sama.
 class UserAccountCard extends StatelessWidget {
   const UserAccountCard({
     required this.account,
@@ -14,6 +14,8 @@ class UserAccountCard extends StatelessWidget {
     required this.onToggleStatus,
     required this.onResetPassword,
     required this.onDelete,
+    this.editLabel = 'Ubah Nama',
+    this.showAccesses = false,
     super.key,
   });
 
@@ -23,6 +25,14 @@ class UserAccountCard extends StatelessWidget {
   final VoidCallback onToggleStatus;
   final VoidCallback onResetPassword;
   final VoidCallback onDelete;
+
+  /// Label tombol ubah; halaman Akun Karyawan memakai `Ubah Akun`
+  /// karena formnya juga mengubah gabungan akses.
+  final String editLabel;
+
+  /// Tampilkan chip label akses (Sales/Gudang/Admin Gudang) dan nama
+  /// gudang luar yang terikat, untuk akun multi-akses.
+  final bool showAccesses;
 
   @override
   Widget build(BuildContext context) {
@@ -73,12 +83,46 @@ class UserAccountCard extends StatelessWidget {
                     : StatusBadge.inactive(colorScheme),
               ],
             ),
+            if (showAccesses) ...[
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final access in UserAccess.values)
+                    if (account.accesses.contains(access))
+                      StatusBadge(
+                        label: access.displayLabel,
+                        icon: switch (access) {
+                          UserAccess.sales => Icons.badge_outlined,
+                          UserAccess.warehouse => Icons.inventory_2_outlined,
+                          UserAccess.warehouseAdmin => Icons.warehouse_outlined,
+                        },
+                        backgroundColor: colorScheme.surfaceContainerLow,
+                        foregroundColor: colorScheme.onSurface,
+                        borderColor: colorScheme.outlineVariant,
+                      ),
+                  if (account.hasWarehouseAdminAccess &&
+                      account.stockLocationName != null)
+                    StatusBadge(
+                      label: 'Gudang Luar ${account.stockLocationName}',
+                      icon: Icons.location_on_outlined,
+                      backgroundColor: colorScheme.primaryContainer.withValues(
+                        alpha: 0.55,
+                      ),
+                      foregroundColor: colorScheme.onPrimaryContainer,
+                      borderColor: colorScheme.primary.withValues(alpha: 0.35),
+                    ),
+                ],
+              ),
+            ],
             const SizedBox(height: 14),
             const Divider(height: 1),
             const SizedBox(height: 12),
             _UserAccountActions(
               account: account,
               isBusy: isBusy,
+              editLabel: editLabel,
               onEditName: onEditName,
               onToggleStatus: onToggleStatus,
               onResetPassword: onResetPassword,
@@ -99,6 +143,7 @@ class _UserAccountActions extends StatelessWidget {
   const _UserAccountActions({
     required this.account,
     required this.isBusy,
+    required this.editLabel,
     required this.onEditName,
     required this.onToggleStatus,
     required this.onResetPassword,
@@ -107,6 +152,7 @@ class _UserAccountActions extends StatelessWidget {
 
   final UserAccount account;
   final bool isBusy;
+  final String editLabel;
   final VoidCallback onEditName;
   final VoidCallback onToggleStatus;
   final VoidCallback onResetPassword;
@@ -122,7 +168,7 @@ class _UserAccountActions extends StatelessWidget {
       _UserAccountAction(
         key: const ValueKey('user-account-action-edit'),
         icon: Icons.edit_outlined,
-        label: 'Ubah Nama',
+        label: editLabel,
         onPressed: isBusy ? null : onEditName,
         backgroundColor: colorScheme.surfaceContainerLow,
         foregroundColor: colorScheme.onSurface,

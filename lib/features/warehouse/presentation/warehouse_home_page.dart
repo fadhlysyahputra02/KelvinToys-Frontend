@@ -8,7 +8,6 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_filter_widgets.dart';
 import '../../../core/widgets/brand_logo.dart';
 import '../../../core/widgets/responsive_center_container.dart';
-import '../../auth/domain/user_account.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../data/warehouse_repository.dart';
 import '../domain/warehouse_models.dart';
@@ -88,7 +87,8 @@ class _WarehouseHomePageState extends ConsumerState<WarehouseHomePage> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      user?.role == UserRole.warehouseAdmin
+                      (user?.hasWarehouseAdminAccess ?? false) &&
+                              !(user?.hasWarehouseAccess ?? false)
                           ? 'Admin Gudang Luar'
                                 '${user?.stockLocationName != null ? ' ${user!.stockLocationName}' : ''}: '
                                 'kelola qty stok dan checklist gudang luar ini saja, '
@@ -117,14 +117,32 @@ class _WarehouseHomePageState extends ConsumerState<WarehouseHomePage> {
                       : '$_pendingTotal pesanan menunggu dicek',
                   onTap: () => context.go(AppRoutes.warehouseChecklists),
                 ),
-                _MenuCard(
-                  icon: Icons.inventory_2_outlined,
-                  title: 'Barang & Qty',
-                  subtitle: user?.role == UserRole.warehouseAdmin
-                      ? 'Tambah, hapus, dan edit qty stok gudang luar ini'
-                      : 'Lihat stok dan edit qty fisik saja',
-                  onTap: () => context.go(AppRoutes.warehouseProducts),
-                ),
+                if (user?.hasWarehouseAccess ?? true)
+                  _MenuCard(
+                    icon: Icons.inventory_2_outlined,
+                    title: (user?.hasWarehouseAdminAccess ?? false)
+                        ? 'Barang Gudang Store'
+                        : 'Barang & Qty',
+                    subtitle: 'Lihat stok store dan edit qty fisik saja',
+                    onTap: () => context.go(AppRoutes.warehouseStoreProducts),
+                  ),
+                if (user?.hasWarehouseAdminAccess ?? false)
+                  _MenuCard(
+                    icon: Icons.warehouse_outlined,
+                    title: 'Barang Gudang Luar',
+                    subtitle:
+                        'Tambah, hapus, dan edit qty stok gudang luar ini',
+                    onTap: () =>
+                        context.go(AppRoutes.warehouseExternalProducts),
+                  ),
+                // Akun multi-akses: jalan pintas area sales juga tampil.
+                if (user?.hasSalesAccess ?? false)
+                  _MenuCard(
+                    icon: Icons.receipt_long_outlined,
+                    title: 'Pesanan Sales',
+                    subtitle: 'Pesanan, pelanggan, dan penjualan Anda',
+                    onTap: () => context.go(AppRoutes.salesOrders),
+                  ),
                 _MenuCard(
                   icon: Icons.notifications_outlined,
                   title: 'Notifikasi',
@@ -143,13 +161,13 @@ class _WarehouseHomePageState extends ConsumerState<WarehouseHomePage> {
                   ],
                 );
               }
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              final cardWidth = (constraints.maxWidth - 24) / 3;
+              return Wrap(
+                spacing: 12,
+                runSpacing: 12,
                 children: [
-                  for (var i = 0; i < cards.length; i++) ...[
-                    if (i > 0) const SizedBox(width: 12),
-                    Expanded(child: cards[i]),
-                  ],
+                  for (final card in cards)
+                    SizedBox(width: cardWidth, child: card),
                 ],
               );
             },
