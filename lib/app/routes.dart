@@ -52,6 +52,7 @@ class AppRoutes {
   static const String adminReports = '/admin/laporan';
   static const String adminSalesUsers = '/admin/pengguna-sales';
   static const String adminWarehouseUsers = '/admin/pengguna-gudang';
+  static const String adminStockLocations = '/admin/gudang-luar';
   static const String adminWarehouseChecklists = '/admin/checklist-gudang';
   static String adminWarehouseChecklistDetail(int orderId) =>
       '/admin/checklist-gudang/$orderId';
@@ -91,12 +92,14 @@ class AppRoutes {
     UserRole.administrator => adminHome,
     UserRole.sales => salesHome,
     UserRole.warehouse => warehouseHome,
+    UserRole.warehouseAdmin => warehouseHome,
   };
 
   static String productsFor(UserRole role) => switch (role) {
     UserRole.administrator => adminProducts,
     UserRole.sales => salesProducts,
     UserRole.warehouse => warehouseProducts,
+    UserRole.warehouseAdmin => warehouseProducts,
   };
 
   static String productDetailFor(UserRole role, int id) =>
@@ -138,6 +141,7 @@ class AppRoutes {
     UserRole.administrator => adminNotifications,
     UserRole.sales => salesNotifications,
     UserRole.warehouse => warehouseNotifications,
+    UserRole.warehouseAdmin => warehouseNotifications,
   };
 
   static String returnsFor(UserRole role) =>
@@ -158,6 +162,7 @@ class AppRoutes {
         path == adminReports ||
         path == adminSalesUsers ||
         path == adminWarehouseUsers ||
+        path == adminStockLocations ||
         path == adminWarehouseChecklists ||
         path == adminPrinter ||
         path == adminSettings ||
@@ -266,7 +271,7 @@ class AppRoutes {
       return '/admin/retur/${returnReceiptMatch.group(1)}/bukti';
     }
 
-    if (role == null || role == UserRole.warehouse) return null;
+    if (role == null || role.isWarehouseArea) return null;
     final prefix = role == UserRole.administrator ? '/admin' : '/sales';
 
     if (path == '/products' || path == '/inventory') {
@@ -359,6 +364,7 @@ class AppRoutes {
       UserRole.administrator => '/admin/',
       UserRole.sales => '/sales/',
       UserRole.warehouse => '/gudang/',
+      UserRole.warehouseAdmin => '/gudang/',
     };
     if (!path.startsWith(allowedPrefix)) {
       return null;
@@ -391,6 +397,7 @@ class AppRoutes {
         adminReports,
         adminSalesUsers,
         adminWarehouseUsers,
+        adminStockLocations,
         adminWarehouseChecklists,
         adminPrinter,
         adminSettings,
@@ -413,7 +420,7 @@ class AppRoutes {
           RegExp(r'^/admin/checklist-gudang/\d+$').hasMatch(path);
     }
 
-    if (role == UserRole.warehouse) {
+    if (role.isWarehouseArea) {
       const warehouseStaticPaths = <String>{
         warehouseHome,
         warehouseChecklists,

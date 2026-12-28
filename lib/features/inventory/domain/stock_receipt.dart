@@ -127,7 +127,7 @@ class StockReceiptItem {
     final setAsLatestCost = json['set_as_latest_cost'];
 
     if (id is! int ||
-        productId is! int ||
+        (productId != null && productId is! int) ||
         inputQuantity is! int ||
         snapshotPieces is! int ||
         totalPieces is! int ||
@@ -142,14 +142,18 @@ class StockReceiptItem {
     final code =
         product is Map<String, dynamic> && product['item_code'] is String
         ? (product['item_code'] as String).trim()
-        : '#$productId';
+        : (json['item_code_snapshot'] is String
+              ? (json['item_code_snapshot'] as String).trim()
+              : '#$productId');
     final name = product is Map<String, dynamic> && product['name'] is String
         ? (product['name'] as String).trim()
-        : 'Produk #$productId';
+        : (json['product_name_snapshot'] is String
+              ? (json['product_name_snapshot'] as String).trim()
+              : 'Produk #$productId');
 
     return StockReceiptItem(
       id: id,
-      productId: productId,
+      productId: productId is int ? productId : 0,
       productCode: code,
       productName: name,
       inputQuantity: inputQuantity,

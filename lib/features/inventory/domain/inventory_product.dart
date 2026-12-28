@@ -1,6 +1,7 @@
 import '../../../core/network/api_failure.dart';
 import '../../../core/utils/decimal_price.dart';
 import '../../sales_management/domain/sales_page_result.dart';
+import '../../stock_locations/domain/stock_location.dart';
 
 class InventoryProduct {
   const InventoryProduct({
@@ -22,6 +23,8 @@ class InventoryProduct {
     this.hasStockHistory,
     this.canDelete,
     this.deleteBlockReason,
+    this.stockLocations = const <ProductStockLocation>[],
+    this.totalAvailablePieces,
     this.version,
     this.createdAt,
     this.updatedAt,
@@ -47,13 +50,28 @@ class InventoryProduct {
   final bool isActive;
 
   int get effectiveAvailableStock =>
-      availableStock ?? (sellableStock - reservedStock - tempReservedStock);
+      totalAvailablePieces ??
+      availableStock ??
+      (stockLocations.isNotEmpty
+          ? stockLocations.fold<int>(0, (sum, l) => sum + l.availablePieces)
+          : sellableStock - reservedStock - tempReservedStock);
+
+  /// Total qty semua lokasi (untuk keterangan total di daftar admin).
+  int get totalQuantityPieces => stockLocations.isNotEmpty
+      ? stockLocations.fold<int>(0, (sum, l) => sum + l.quantityPieces)
+      : sellableStock;
 
   /// Nullable admin-only reference cost per piece (`null` means not set yet).
   final String? latestCostPiece;
   final bool? hasStockHistory;
   final bool? canDelete;
   final String? deleteBlockReason;
+
+  /// Rincian stok per lokasi (store + gudang luar); kosong pada data lama.
+  final List<ProductStockLocation> stockLocations;
+
+  /// Total tersedia semua lokasi bila backend mengirimnya.
+  final int? totalAvailablePieces;
   final int? version;
   final DateTime? createdAt;
   final DateTime? updatedAt;
@@ -91,10 +109,8 @@ class InventoryProduct {
         name.trim().isEmpty ||
         piecesPerBox is! int ||
         piecesPerBox < 1 ||
-        pricePiece == null ||
-        priceBox == null ||
-        sellableStock is! int ||
-        isActive is! bool) {
+        (json['selling_price_piece'] != null && pricePiece == null) ||
+        (json['selling_price_box'] != null && priceBox == null)) {
       throw const InvalidResponseFormatFailure(
         message: 'Field persediaan produk tidak sesuai kontrak.',
       );
@@ -129,9 +145,13 @@ class InventoryProduct {
       itemCode: itemCode.trim(),
       name: name.trim(),
       piecesPerBox: piecesPerBox,
-      sellingPricePiece: pricePiece,
-      sellingPriceBox: priceBox,
-      sellableStock: sellableStock,
+      sellingPricePiece: pricePiece ?? '0',
+      sellingPriceBox: priceBox ?? '0',
+      sellableStock: sellableStock is int
+          ? sellableStock
+          : ProductStockLocation.listFromJson(
+              json['stock_locations'],
+            ).fold<int>(0, (sum, l) => sum + l.quantityPieces),
       reservedStock: rawReserved is int ? rawReserved : 0,
       tempReservedStock: rawTempReserved is int ? rawTempReserved : 0,
       availableStock: rawAvailable is int ? rawAvailable : null,
@@ -140,7 +160,7 @@ class InventoryProduct {
       returnPendingInspectionStock: rawPendingInspection is int
           ? rawPendingInspection
           : null,
-      isActive: isActive,
+      isActive: isActive is bool ? isActive : true,
       latestCostPiece: latestCost,
       hasStockHistory: rawHasHistory is bool ? rawHasHistory : null,
       canDelete: rawCanDelete is bool ? rawCanDelete : null,
@@ -149,6 +169,14 @@ class InventoryProduct {
               rawDeleteBlockReason.trim().isNotEmpty
           ? rawDeleteBlockReason.trim()
           : null,
+      stockLocations: ProductStockLocation.listFromJson(
+        json['stock_locations'],
+      ),
+      totalAvailablePieces: _intOrNull(
+        json['total_available_pieces'] ??
+            json['available_pieces'] ??
+            json['total_available_stock'],
+      ),
       version: rawVersion is int ? rawVersion : null,
       createdAt: _parseDateTime(json['created_at']),
       updatedAt: _parseDateTime(json['updated_at']),
@@ -158,6 +186,13 @@ class InventoryProduct {
   static DateTime? _parseDateTime(dynamic value) {
     if (value is! String || value.trim().isEmpty) return null;
     return DateTime.tryParse(value.trim());
+  }
+
+  static int? _intOrNull(dynamic value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    if (value is String) return int.tryParse(value.trim());
+    return null;
   }
 }
 

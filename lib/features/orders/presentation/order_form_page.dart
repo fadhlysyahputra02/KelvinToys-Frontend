@@ -2922,7 +2922,9 @@ class _ProductLookupCard extends StatelessWidget {
       badgeFg = const Color(0xFF0F3D38);
       badgeBorder = const Color(0xFF99F6E4);
       badgeIcon = Icons.check_circle_outline_rounded;
-      badgeText = 'Tersedia: $available pcs';
+      badgeText = product.stockLocations.length > 1
+          ? 'Tersedia total: $available pcs'
+          : 'Tersedia: $available pcs';
     }
 
     return Material(
@@ -3078,11 +3080,7 @@ class _ProductLookupCard extends StatelessWidget {
   }
 
   Widget _metricDivider(Color color) {
-    return Container(
-      width: 1,
-      height: 24,
-      color: color.withValues(alpha: 0.7),
-    );
+    return Container(width: 1, height: 24, color: color.withValues(alpha: 0.7));
   }
 }
 

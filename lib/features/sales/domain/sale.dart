@@ -3,6 +3,7 @@ import '../../../core/utils/decimal_price.dart';
 import '../../inventory/domain/stock_receipt.dart';
 import '../../orders/domain/order.dart';
 import '../../sales_management/domain/sales_page_result.dart';
+import '../../stock_locations/domain/stock_location.dart';
 
 class FinalizeDiscountInput {
   const FinalizeDiscountInput({
@@ -37,6 +38,7 @@ class FinalizePreviewItem {
     this.lineCostTotal,
     this.lineGrossProfit,
     required this.belowCost,
+    this.allocations = const <StockAllocation>[],
   });
 
   final int orderItemId;
@@ -55,6 +57,7 @@ class FinalizePreviewItem {
   final String? lineCostTotal;
   final String? lineGrossProfit;
   final bool belowCost;
+  final List<StockAllocation> allocations;
 
   factory FinalizePreviewItem.fromJson(dynamic json) {
     if (json is! Map<String, dynamic>) {
@@ -78,7 +81,7 @@ class FinalizePreviewItem {
     final net = DecimalPrice.parseBackendDecimal(json['net_line_amount']);
 
     if (orderItemId is! int ||
-        productId is! int ||
+        (productId != null && productId is! int) ||
         itemCode is! String ||
         name is! String ||
         inputQty is! int ||
@@ -95,7 +98,7 @@ class FinalizePreviewItem {
 
     return FinalizePreviewItem(
       orderItemId: orderItemId,
-      productId: productId,
+      productId: productId is int ? productId : 0,
       itemCodeSnapshot: itemCode.trim(),
       productNameSnapshot: name.trim(),
       inputQuantity: inputQty,
@@ -114,6 +117,7 @@ class FinalizePreviewItem {
           : null,
       lineGrossProfit: json['line_gross_profit']?.toString(),
       belowCost: json['below_cost'] == true,
+      allocations: StockAllocation.listFromJson(json['allocations']),
     );
   }
 }
@@ -371,6 +375,7 @@ class SaleItem {
     this.unitCostSnapshot,
     this.lineCostTotal,
     this.lineGrossProfit,
+    this.allocations = const <StockAllocation>[],
   });
 
   final int id;
@@ -389,6 +394,9 @@ class SaleItem {
   final String? unitCostSnapshot;
   final String? lineCostTotal;
   final String? lineGrossProfit;
+
+  /// Alokasi per lokasi; riwayat tetap tampil walau barang dihapus.
+  final List<StockAllocation> allocations;
 
   factory SaleItem.fromJson(dynamic json) {
     if (json is! Map<String, dynamic>) {
@@ -410,7 +418,7 @@ class SaleItem {
     final net = DecimalPrice.parseBackendDecimal(json['net_line_amount']);
 
     if (id is! int ||
-        productId is! int ||
+        (productId != null && productId is! int) ||
         code is! String ||
         name is! String ||
         qty is! int ||
@@ -426,7 +434,7 @@ class SaleItem {
     }
     return SaleItem(
       id: id,
-      productId: productId,
+      productId: productId is int ? productId : 0,
       itemCodeSnapshot: code.trim(),
       productNameSnapshot: name.trim(),
       inputQuantity: qty,
@@ -444,6 +452,7 @@ class SaleItem {
           ? DecimalPrice.parseBackendDecimal(json['line_cost_total'])
           : null,
       lineGrossProfit: json['line_gross_profit']?.toString(),
+      allocations: StockAllocation.listFromJson(json['allocations']),
     );
   }
 }

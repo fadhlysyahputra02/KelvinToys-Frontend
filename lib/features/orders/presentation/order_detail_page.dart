@@ -16,6 +16,7 @@ import '../../auth/presentation/auth_controller.dart';
 import '../../inventory/data/inventory_repository.dart';
 import '../../inventory/domain/inventory_product.dart';
 import '../../inventory/domain/stock_receipt.dart';
+import '../../stock_locations/presentation/stock_location_widgets.dart';
 import '../data/orders_repository.dart';
 import '../domain/order.dart';
 import 'orders_controller.dart';
@@ -179,7 +180,8 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage>
       }).toList(),
       totalPieces: totalPcs,
       totalAmountFormatted: o.formattedTotalAmount,
-      warningText: 'Setelah dikonfirmasi, stok akan dibooking dan pesanan tidak dapat diedit atau dibatalkan oleh sales.',
+      warningText:
+          'Setelah dikonfirmasi, stok akan dibooking dan pesanan tidak dapat diedit atau dibatalkan oleh sales.',
     );
     if (ok != true || !mounted) return;
 
@@ -464,6 +466,10 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage>
                                 '@ ${item.formattedUnitPrice}',
                                 style: theme.textTheme.bodySmall,
                               ),
+                              if (item.allocations.isNotEmpty)
+                                StockAllocationLabel(
+                                  allocations: item.allocations,
+                                ),
                             ],
                           ),
                         ),

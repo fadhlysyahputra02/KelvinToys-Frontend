@@ -30,9 +30,15 @@ abstract interface class WarehouseRepository {
     required bool isChecked,
   });
 
-  Future<WarehouseChecklistDetail> completeChecklist(int orderId);
+  Future<WarehouseChecklistDetail> completeChecklist(
+    int orderId, {
+    int? stockLocationId,
+  });
 
-  Future<WarehouseChecklistDetail> reopenChecklist(int orderId);
+  Future<WarehouseChecklistDetail> reopenChecklist(
+    int orderId, {
+    int? stockLocationId,
+  });
 
   Future<WarehousePageResult<WarehouseProduct>> fetchProducts({
     String? search,
@@ -129,19 +135,29 @@ class ApiWarehouseRepository implements WarehouseRepository {
   }
 
   @override
-  Future<WarehouseChecklistDetail> completeChecklist(int orderId) async {
+  Future<WarehouseChecklistDetail> completeChecklist(
+    int orderId, {
+    int? stockLocationId,
+  }) async {
     final json = await _apiClient.post(
       '/warehouse/checklists/$orderId/complete',
-      data: const <String, dynamic>{},
+      data: <String, dynamic>{
+        if (stockLocationId != null) 'stock_location_id': stockLocationId,
+      },
     );
     return _detailResult(json);
   }
 
   @override
-  Future<WarehouseChecklistDetail> reopenChecklist(int orderId) async {
+  Future<WarehouseChecklistDetail> reopenChecklist(
+    int orderId, {
+    int? stockLocationId,
+  }) async {
     final json = await _apiClient.post(
       '/warehouse/checklists/$orderId/reopen',
-      data: const <String, dynamic>{},
+      data: <String, dynamic>{
+        if (stockLocationId != null) 'stock_location_id': stockLocationId,
+      },
     );
     return _detailResult(json);
   }

@@ -107,7 +107,9 @@ class CostHistoryEntry {
     final changeSource = CostChangeSource.fromApiValue(json['change_source']);
     final actor = json['actor'];
 
-    if (id is! int || productId is! int || costAfter == null) {
+    if (id is! int ||
+        (productId != null && productId is! int) ||
+        costAfter == null) {
       throw const InvalidResponseFormatFailure(
         message: 'Field riwayat modal tidak sesuai kontrak.',
       );
@@ -123,7 +125,7 @@ class CostHistoryEntry {
 
     return CostHistoryEntry(
       id: id,
-      productId: productId,
+      productId: productId is int ? productId : 0,
       costBefore: costBefore,
       costAfter: costAfter,
       changeSource: changeSource,

@@ -1,6 +1,7 @@
 import '../../../core/network/api_failure.dart';
 import '../../../core/utils/decimal_price.dart';
 import '../../sales_management/domain/sales_page_result.dart';
+import '../../stock_locations/domain/stock_location.dart';
 
 class Product {
   const Product({
@@ -12,6 +13,8 @@ class Product {
     required this.sellingPriceBox,
     required this.isActive,
     required this.version,
+    this.stockLocations = const <ProductStockLocation>[],
+    this.totalAvailablePieces,
     this.createdAt,
     this.updatedAt,
   });
@@ -24,6 +27,16 @@ class Product {
   final String sellingPriceBox;
   final bool isActive;
   final int version;
+
+  /// Rincian stok per lokasi (store + gudang luar); kosong pada data lama.
+  final List<ProductStockLocation> stockLocations;
+
+  /// Total tersedia semua lokasi bila backend mengirimnya.
+  final int? totalAvailablePieces;
+
+  int get effectiveTotalAvailablePieces =>
+      totalAvailablePieces ??
+      stockLocations.fold<int>(0, (sum, l) => sum + l.availablePieces);
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -70,22 +83,28 @@ class Product {
         message: 'Field "pieces_per_box" barang tidak valid.',
       );
     }
-    if (pricePiece == null) {
+    // Harga/status/versi boleh absen (mis. payload admin_gudang yang
+    // sengaja tanpa harga); bila hadir tapi rusak tetap ditolak.
+    if (json.containsKey('selling_price_piece') &&
+        json['selling_price_piece'] != null &&
+        pricePiece == null) {
       throw const InvalidResponseFormatFailure(
         message: 'Field "selling_price_piece" barang tidak valid.',
       );
     }
-    if (priceBox == null) {
+    if (json.containsKey('selling_price_box') &&
+        json['selling_price_box'] != null &&
+        priceBox == null) {
       throw const InvalidResponseFormatFailure(
         message: 'Field "selling_price_box" barang tidak valid.',
       );
     }
-    if (isActive is! bool) {
+    if (json['is_active'] != null && isActive is! bool) {
       throw const InvalidResponseFormatFailure(
         message: 'Field "is_active" barang tidak valid.',
       );
     }
-    if (version is! int || version < 1) {
+    if (json['version'] != null && (version is! int || version < 1)) {
       throw const InvalidResponseFormatFailure(
         message: 'Field "version" barang tidak valid.',
       );
@@ -96,10 +115,19 @@ class Product {
       itemCode: itemCode.trim(),
       name: name.trim(),
       piecesPerBox: piecesPerBox,
-      sellingPricePiece: pricePiece,
-      sellingPriceBox: priceBox,
-      isActive: isActive,
-      version: version,
+      sellingPricePiece: pricePiece ?? '0',
+      sellingPriceBox: priceBox ?? '0',
+      isActive: isActive is bool ? isActive : true,
+      version: version is int && version >= 1 ? version : 1,
+      stockLocations: ProductStockLocation.listFromJson(
+        json['stock_locations'],
+      ),
+      totalAvailablePieces: _intOrNull(
+        json['total_available_pieces'] ??
+            json['available_pieces'] ??
+            json['available_stock'] ??
+            json['total_available_stock'],
+      ),
       createdAt: _parseDateTime(json['created_at']),
       updatedAt: _parseDateTime(json['updated_at']),
     );
@@ -108,6 +136,13 @@ class Product {
   static DateTime? _parseDateTime(dynamic value) {
     if (value is! String || value.trim().isEmpty) return null;
     return DateTime.tryParse(value.trim());
+  }
+
+  static int? _intOrNull(dynamic value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    if (value is String) return int.tryParse(value.trim());
+    return null;
   }
 }
 

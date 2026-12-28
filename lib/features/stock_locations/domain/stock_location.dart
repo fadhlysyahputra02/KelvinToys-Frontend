@@ -1,0 +1,304 @@
+/// Lokasi stok dalam satu store: gudang store utama + gudang luar.
+///
+/// Kontrak backend (paralel):
+/// - lokasi `{id, name, type: store|external}`
+/// - produk `stock_locations: [{id, name, type, quantity_pieces,
+///   available_pieces}]` + total available
+/// - item pesanan `allocations: [{stock_location_id, location_name,
+///   location_type, quantity_pieces}]`
+/// - checklist berkelompok per `location {id, name, type, label}`
+///
+/// Semua parsing di file ini toleran: field baru boleh absen (data lama
+/// tetap jalan) dan alias field yang masuk akal diterima.
+enum StockLocationType {
+  store,
+  external;
+
+  String get apiValue => switch (this) {
+    StockLocationType.store => 'store',
+    StockLocationType.external => 'external',
+  };
+
+  static StockLocationType fromApiValue(dynamic value) {
+    return switch (value is String ? value.trim().toLowerCase() : '') {
+      'external' ||
+      'gudang_luar' ||
+      'warehouse_external' => StockLocationType.external,
+      _ => StockLocationType.store,
+    };
+  }
+}
+
+/// Keterangan lokasi untuk struk/checklist gudang.
+/// Store: `Stock Gudang Store`; luar: `Stock Gudang Luar [nama]`.
+String stockLocationReceiptLabel({
+  required StockLocationType type,
+  String? name,
+  String? backendLabel,
+}) {
+  final label = backendLabel?.trim();
+  if (label != null && label.isNotEmpty) return label;
+  if (type == StockLocationType.store) return 'Stock Gudang Store';
+  final trimmed = name?.trim();
+  return trimmed == null || trimmed.isEmpty
+      ? 'Stock Gudang Luar'
+      : 'Stock Gudang Luar $trimmed';
+}
+
+/// Keterangan lokasi singkat untuk daftar item admin.
+String stockLocationDisplayLabel({
+  required StockLocationType type,
+  String? name,
+}) {
+  if (type == StockLocationType.store) return 'Store';
+  final trimmed = name?.trim();
+  return trimmed == null || trimmed.isEmpty
+      ? 'Gudang Luar'
+      : 'Gudang Luar $trimmed';
+}
+
+class StockLocation {
+  const StockLocation({
+    required this.id,
+    required this.name,
+    required this.type,
+    this.label,
+    this.isActive = true,
+    this.totalQuantityPieces,
+    this.totalReservedPieces,
+    this.productCount,
+    this.activeUserCount,
+  });
+
+  final int id;
+  final String name;
+  final StockLocationType type;
+  final String? label;
+  final bool isActive;
+  final int? totalQuantityPieces;
+  final int? totalReservedPieces;
+  final int? productCount;
+  final int? activeUserCount;
+
+  bool get isExternal => type == StockLocationType.external;
+  String get displayLabel => stockLocationDisplayLabel(type: type, name: name);
+  String get receiptLabel =>
+      stockLocationReceiptLabel(type: type, name: name, backendLabel: label);
+
+  static StockLocation? tryFromJson(dynamic json) {
+    if (json is! Map<String, dynamic>) return null;
+    final id = _intOrNull(json['id'] ?? json['stock_location_id']);
+    if (id == null) return null;
+    final type = StockLocationType.fromApiValue(
+      json['type'] ?? json['location_type'],
+    );
+    final rawName = json['name'] ?? json['location_name'];
+    final name = rawName is String && rawName.trim().isNotEmpty
+        ? rawName.trim()
+        : (type == StockLocationType.store ? 'Store' : 'Gudang Luar');
+    final rawLabel = json['label'];
+    return StockLocation(
+      id: id,
+      name: name,
+      type: type,
+      label: rawLabel is String && rawLabel.trim().isNotEmpty
+          ? rawLabel.trim()
+          : null,
+      isActive: json['is_active'] != false,
+      totalQuantityPieces: _intOrNull(json['total_quantity_pieces']),
+      totalReservedPieces: _intOrNull(json['total_reserved_pieces']),
+      productCount: _intOrNull(json['product_count']),
+      activeUserCount: _intOrNull(json['active_user_count']),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is StockLocation &&
+      other.id == id &&
+      other.name == name &&
+      other.type == type;
+
+  @override
+  int get hashCode => Object.hash(id, name, type);
+}
+
+/// Stok satu produk di satu lokasi.
+class ProductStockLocation {
+  const ProductStockLocation({
+    required this.id,
+    required this.name,
+    required this.type,
+    required this.quantityPieces,
+    required this.availablePieces,
+    this.reservedPieces = 0,
+    this.heldPieces = 0,
+    this.label,
+  });
+
+  final int id;
+  final String name;
+  final StockLocationType type;
+  final int quantityPieces;
+  final int availablePieces;
+  final int reservedPieces;
+  final int heldPieces;
+  final String? label;
+
+  String get displayLabel => stockLocationDisplayLabel(type: type, name: name);
+  String get receiptLabel =>
+      stockLocationReceiptLabel(type: type, name: name, backendLabel: label);
+
+  /// `Store: 10 pcs` / `Gudang Luar A: 5 pcs` (qty tersedia bila beda).
+  String get breakdownLabel {
+    if (availablePieces != quantityPieces) {
+      return '$displayLabel: $quantityPieces pcs '
+          '(tersedia $availablePieces pcs)';
+    }
+    return '$displayLabel: $quantityPieces pcs';
+  }
+
+  static ProductStockLocation? tryFromJson(dynamic json) {
+    if (json is! Map<String, dynamic>) return null;
+    final location = StockLocation.tryFromJson(json);
+    if (location == null) return null;
+    final quantity =
+        _intOrNull(
+          json['quantity_pieces'] ??
+              json['quantity'] ??
+              json['stock_pieces'] ??
+              json['sellable_stock'] ??
+              json['qty_pieces'],
+        ) ??
+        0;
+    final available =
+        _intOrNull(
+          json['available_pieces'] ??
+              json['available_quantity'] ??
+              json['available_stock'] ??
+              json['available'],
+        ) ??
+        quantity;
+    return ProductStockLocation(
+      id: location.id,
+      name: location.name,
+      type: location.type,
+      quantityPieces: quantity,
+      availablePieces: available,
+      reservedPieces:
+          _intOrNull(json['reserved_pieces'] ?? json['reserved_stock']) ?? 0,
+      heldPieces:
+          _intOrNull(json['held_pieces'] ?? json['temp_reserved_stock']) ?? 0,
+      label: location.label,
+    );
+  }
+
+  /// Parse `stock_locations` toleran; urutan store dulu lalu gudang luar.
+  static List<ProductStockLocation> listFromJson(dynamic json) {
+    if (json is! List) return const <ProductStockLocation>[];
+    final parsed = json
+        .map(ProductStockLocation.tryFromJson)
+        .whereType<ProductStockLocation>()
+        .toList();
+    parsed.sort((a, b) {
+      final byType = (a.type == StockLocationType.store ? 0 : 1).compareTo(
+        b.type == StockLocationType.store ? 0 : 1,
+      );
+      return byType != 0 ? byType : a.id.compareTo(b.id);
+    });
+    return List.unmodifiable(parsed);
+  }
+}
+
+/// Alokasi qty satu item pesanan ke satu lokasi (store dulu, lalu luar;
+/// alokasi diputuskan backend, frontend hanya menampilkan).
+class StockAllocation {
+  const StockAllocation({
+    required this.stockLocationId,
+    required this.locationName,
+    required this.locationType,
+    required this.quantityPieces,
+    this.label,
+  });
+
+  final int? stockLocationId;
+  final String locationName;
+  final StockLocationType locationType;
+  final int quantityPieces;
+  final String? label;
+
+  String get displayLabel =>
+      stockLocationDisplayLabel(type: locationType, name: locationName);
+  String get receiptLabel => stockLocationReceiptLabel(
+    type: locationType,
+    name: locationName,
+    backendLabel: label,
+  );
+
+  /// `Store 10 pcs` / `Gudang Luar A 5 pcs`.
+  String get breakdownLabel => '$displayLabel $quantityPieces pcs';
+
+  static StockAllocation? tryFromJson(dynamic json) {
+    if (json is! Map<String, dynamic>) return null;
+    final quantity = _intOrNull(
+      json['quantity_pieces'] ??
+          json['quantity'] ??
+          json['allocated_pieces'] ??
+          json['qty_pieces'] ??
+          json['total_pieces'],
+    );
+    if (quantity == null || quantity <= 0) return null;
+    final nested = json['stock_location'] ?? json['location'];
+    final nestedMap = nested is Map<String, dynamic> ? nested : null;
+    final type = StockLocationType.fromApiValue(
+      json['location_type'] ?? json['type'] ?? nestedMap?['type'],
+    );
+    final rawName = json['location_name'] ?? json['name'] ?? nestedMap?['name'];
+    final rawLabel =
+        json['location_label'] ?? json['label'] ?? nestedMap?['label'];
+    return StockAllocation(
+      stockLocationId: _intOrNull(
+        json['stock_location_id'] ??
+            json['location_id'] ??
+            json['id'] ??
+            nestedMap?['id'],
+      ),
+      locationName: rawName is String && rawName.trim().isNotEmpty
+          ? rawName.trim()
+          : (type == StockLocationType.store ? 'Store' : 'Gudang Luar'),
+      locationType: type,
+      quantityPieces: quantity,
+      label: rawLabel is String && rawLabel.trim().isNotEmpty
+          ? rawLabel.trim()
+          : null,
+    );
+  }
+
+  static List<StockAllocation> listFromJson(dynamic json) {
+    if (json is! List) return const <StockAllocation>[];
+    final parsed = json
+        .map(StockAllocation.tryFromJson)
+        .whereType<StockAllocation>()
+        .toList();
+    parsed.sort((a, b) {
+      final byType = (a.locationType == StockLocationType.store ? 0 : 1)
+          .compareTo(b.locationType == StockLocationType.store ? 0 : 1);
+      if (byType != 0) return byType;
+      return (a.stockLocationId ?? 0).compareTo(b.stockLocationId ?? 0);
+    });
+    return List.unmodifiable(parsed);
+  }
+
+  /// `Alokasi: Store 10 pcs • Gudang Luar A 5 pcs`, kosong bila tak ada.
+  static String summaryLabel(List<StockAllocation> allocations) {
+    if (allocations.isEmpty) return '';
+    return 'Alokasi: ${allocations.map((a) => a.breakdownLabel).join(' • ')}';
+  }
+}
+
+int? _intOrNull(dynamic value) {
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value.trim());
+  return null;
+}

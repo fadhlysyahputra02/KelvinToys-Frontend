@@ -44,6 +44,7 @@ import '../features/sales/presentation/sale_detail_page.dart';
 import '../features/sales/presentation/transactions_page.dart';
 import '../features/sales_management/presentation/sales_management_page.dart';
 import '../features/settings/presentation/admin_settings_page.dart';
+import '../features/stock_locations/presentation/admin_stock_locations_page.dart';
 import '../features/warehouse/presentation/admin_warehouse_users_page.dart';
 import '../features/warehouse/presentation/warehouse_checklist_detail_page.dart';
 import '../features/warehouse/presentation/warehouse_checklists_page.dart';
@@ -184,6 +185,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           UserRole.administrator => '/admin',
           UserRole.sales => '/sales',
           UserRole.warehouse => '/gudang',
+          UserRole.warehouseAdmin => '/gudang',
         };
         final isRoleLocation =
             location == allowedPrefix || location.startsWith('$allowedPrefix/');
@@ -541,6 +543,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: AppRoutes.adminWarehouseUsers,
             name: 'admin_warehouse_users',
             builder: (context, state) => const AdminWarehouseUsersPage(),
+          ),
+          GoRoute(
+            path: AppRoutes.adminStockLocations,
+            name: 'admin_stock_locations',
+            builder: (context, state) => const AdminStockLocationsPage(),
           ),
           GoRoute(
             path: AppRoutes.adminWarehouseChecklists,

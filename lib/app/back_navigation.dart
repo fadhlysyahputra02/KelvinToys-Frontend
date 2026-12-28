@@ -139,7 +139,7 @@ class AppBackHistory {
   }
 
   static String fallbackParentFor(String path, {UserRole? role}) {
-    if (role == UserRole.warehouse || path.startsWith('/gudang')) {
+    if ((role?.isWarehouseArea ?? false) || path.startsWith('/gudang')) {
       if (path.startsWith('/gudang/checklist/')) {
         return AppRoutes.warehouseChecklists;
       }

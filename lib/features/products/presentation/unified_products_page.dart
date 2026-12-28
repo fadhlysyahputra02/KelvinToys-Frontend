@@ -15,6 +15,7 @@ import '../../auth/presentation/auth_controller.dart';
 import '../../inventory/domain/inventory_product.dart';
 import '../../inventory/presentation/inventory_products_controller.dart';
 import '../../orders/presentation/orders_controller.dart';
+import '../../stock_locations/presentation/stock_location_widgets.dart';
 
 class UnifiedProductsPage extends ConsumerStatefulWidget {
   const UnifiedProductsPage({
@@ -513,6 +514,7 @@ class _UnifiedProductsTable extends StatelessWidget {
             const DataColumn(label: Text('Dibooking')),
             const DataColumn(label: Text('Ditahan')),
             const DataColumn(label: Text('Tersedia')),
+            if (isAdmin) const DataColumn(label: Text('Lokasi Stok')),
             if (isAdmin) const DataColumn(label: Text('Modal/Pcs')),
             const DataColumn(label: Text('Harga Pcs')),
             const DataColumn(label: Text('Harga Dus')),
@@ -538,6 +540,15 @@ class _UnifiedProductsTable extends StatelessWidget {
                     DataCell(Text('${p.reservedStock} pcs')),
                     DataCell(Text('${p.tempReservedStock} pcs')),
                     DataCell(Text('${p.effectiveAvailableStock} pcs')),
+                    if (isAdmin)
+                      DataCell(
+                        p.stockLocations.isEmpty
+                            ? const Text('Store')
+                            : StockLocationBreakdown(
+                                locations: p.stockLocations,
+                                totalAvailablePieces: p.effectiveAvailableStock,
+                              ),
+                      ),
                     if (isAdmin) DataCell(Text(p.formattedLatestCost)),
                     DataCell(Text(p.formattedPricePiece)),
                     DataCell(Text(p.formattedPriceBox)),
@@ -625,6 +636,13 @@ class _UnifiedProductCard extends StatelessWidget {
                   ('Harga dus', product.formattedPriceBox),
                 ],
               ),
+              if (isAdmin && product.stockLocations.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                StockLocationBreakdown(
+                  locations: product.stockLocations,
+                  totalAvailablePieces: product.effectiveAvailableStock,
+                ),
+              ],
             ],
           ),
         ),

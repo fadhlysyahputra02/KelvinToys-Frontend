@@ -3,19 +3,29 @@ import '../../../core/network/api_failure.dart';
 enum UserRole {
   administrator,
   sales,
-  warehouse;
+  warehouse,
+
+  /// Admin gudang luar: hanya stok + checklist gudang luarnya sendiri,
+  /// tanpa harga/modal/menu lain.
+  warehouseAdmin;
 
   String get apiValue => switch (this) {
     UserRole.administrator => 'administrator',
     UserRole.sales => 'sales',
     UserRole.warehouse => 'warehouse',
+    UserRole.warehouseAdmin => 'admin_gudang',
   };
 
   String get displayLabel => switch (this) {
     UserRole.administrator => 'Administrator',
     UserRole.sales => 'Sales',
     UserRole.warehouse => 'Gudang',
+    UserRole.warehouseAdmin => 'Admin Gudang Luar',
   };
+
+  /// Role gudang (store maupun luar) memakai area `/gudang`.
+  bool get isWarehouseArea =>
+      this == UserRole.warehouse || this == UserRole.warehouseAdmin;
 
   static UserRole fromApiValue(dynamic value) {
     if (value is! String) {
@@ -27,6 +37,7 @@ enum UserRole {
       'administrator' => UserRole.administrator,
       'sales' => UserRole.sales,
       'warehouse' => UserRole.warehouse,
+      'admin_gudang' => UserRole.warehouseAdmin,
       _ => throw const InvalidResponseFormatFailure(
         message: 'Role pengguna tidak dikenali oleh aplikasi.',
       ),
@@ -43,6 +54,9 @@ class UserAccount {
     required this.isActive,
     this.storeId,
     this.storeName,
+    this.stockLocationId,
+    this.stockLocationName,
+    this.stockLocationType,
     this.createdAt,
     this.updatedAt,
   });
@@ -54,6 +68,11 @@ class UserAccount {
   final bool isActive;
   final int? storeId;
   final String? storeName;
+
+  /// Gudang luar yang dikelola role `admin_gudang` (null untuk role lain).
+  final int? stockLocationId;
+  final String? stockLocationName;
+  final String? stockLocationType;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -104,6 +123,20 @@ class UserAccount {
         ? (store['name'] as String).trim()
         : null;
 
+    final stockLocation = json['stock_location'];
+    final stockLocationMap = stockLocation is Map<String, dynamic>
+        ? stockLocation
+        : null;
+    final stockLocationId = json['stock_location_id'] is int
+        ? json['stock_location_id'] as int
+        : (stockLocationMap?['id'] is int
+              ? stockLocationMap!['id'] as int
+              : null);
+    final rawLocationName =
+        json['stock_location_name'] ?? stockLocationMap?['name'];
+    final rawLocationType =
+        json['stock_location_type'] ?? stockLocationMap?['type'];
+
     return UserAccount(
       id: id,
       name: name.trim(),
@@ -112,6 +145,15 @@ class UserAccount {
       isActive: isActive,
       storeId: storeId,
       storeName: storeName,
+      stockLocationId: stockLocationId,
+      stockLocationName:
+          rawLocationName is String && rawLocationName.trim().isNotEmpty
+          ? rawLocationName.trim()
+          : null,
+      stockLocationType:
+          rawLocationType is String && rawLocationType.trim().isNotEmpty
+          ? rawLocationType.trim()
+          : null,
       createdAt: _parseDateTime(json['created_at']),
       updatedAt: _parseDateTime(json['updated_at']),
     );
@@ -130,6 +172,9 @@ class UserAccount {
     bool? isActive,
     int? storeId,
     String? storeName,
+    int? stockLocationId,
+    String? stockLocationName,
+    String? stockLocationType,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -141,6 +186,9 @@ class UserAccount {
       isActive: isActive ?? this.isActive,
       storeId: storeId ?? this.storeId,
       storeName: storeName ?? this.storeName,
+      stockLocationId: stockLocationId ?? this.stockLocationId,
+      stockLocationName: stockLocationName ?? this.stockLocationName,
+      stockLocationType: stockLocationType ?? this.stockLocationType,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -156,10 +204,21 @@ class UserAccount {
         other.role == role &&
         other.isActive == isActive &&
         other.storeId == storeId &&
-        other.storeName == storeName;
+        other.storeName == storeName &&
+        other.stockLocationId == stockLocationId &&
+        other.stockLocationName == stockLocationName;
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, name, username, role, isActive, storeId, storeName);
+  int get hashCode => Object.hash(
+    id,
+    name,
+    username,
+    role,
+    isActive,
+    storeId,
+    storeName,
+    stockLocationId,
+    stockLocationName,
+  );
 }

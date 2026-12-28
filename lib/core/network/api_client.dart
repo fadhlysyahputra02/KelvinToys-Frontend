@@ -578,8 +578,8 @@ class ApiClient {
         return ProductDeleteBlockedFailure(
           message:
               serverMessage ??
-              'Barang sudah memiliki stok atau riwayat penggunaan. Gunakan '
-                  'Nonaktifkan agar riwayat tetap tersimpan.',
+              'Barang masih dipakai pesanan aktif sehingga belum dapat '
+                  'dihapus. Selesaikan atau batalkan pesanan aktifnya dulu.',
         );
       case 'INSUFFICIENT_STOCK':
         return InsufficientStockFailure(

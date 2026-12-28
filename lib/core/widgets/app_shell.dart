@@ -115,6 +115,13 @@ const List<_ShellDestination> _adminDestinations = <_ShellDestination>[
     matchesPrefixes: <String>[AppRoutes.adminWarehouseUsers],
   ),
   _ShellDestination(
+    label: 'Gudang Luar',
+    route: AppRoutes.adminStockLocations,
+    icon: Icons.warehouse_outlined,
+    selectedIcon: Icons.warehouse,
+    matchesPrefixes: <String>[AppRoutes.adminStockLocations],
+  ),
+  _ShellDestination(
     label: 'Checklist Gudang',
     route: AppRoutes.adminWarehouseChecklists,
     icon: Icons.checklist_rounded,
@@ -438,6 +445,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     final destinations = switch (user?.role) {
       UserRole.administrator => _adminDestinations,
       UserRole.warehouse => _warehouseDestinations,
+      UserRole.warehouseAdmin => _warehouseDestinations,
       _ => _salesDestinations,
     };
     final unreadCount = ref.watch(
@@ -739,12 +747,14 @@ class _ShellTopBar extends ConsumerWidget {
                     UserRole.administrator => 'Admin',
                     UserRole.sales => 'Sales',
                     UserRole.warehouse => 'Gudang',
+                    UserRole.warehouseAdmin => 'Admin Gudang Luar',
                   },
                   icon: switch (user!.role) {
                     UserRole.administrator =>
                       Icons.admin_panel_settings_outlined,
                     UserRole.sales => Icons.badge_outlined,
                     UserRole.warehouse => Icons.badge_outlined,
+                    UserRole.warehouseAdmin => Icons.warehouse_outlined,
                   },
                   backgroundColor: isAdmin
                       ? AppTheme.orangeSoftTint

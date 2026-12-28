@@ -8,6 +8,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_filter_widgets.dart';
 import '../../../core/widgets/brand_logo.dart';
 import '../../../core/widgets/responsive_center_container.dart';
+import '../../auth/domain/user_account.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../data/warehouse_repository.dart';
 import '../domain/warehouse_models.dart';
@@ -87,8 +88,13 @@ class _WarehouseHomePageState extends ConsumerState<WarehouseHomePage> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Cek barang pesanan yang sudah terkonfirmasi/final dan sesuaikan '
-                      'qty fisik barang di gudang.',
+                      user?.role == UserRole.warehouseAdmin
+                          ? 'Admin Gudang Luar'
+                                '${user?.stockLocationName != null ? ' ${user!.stockLocationName}' : ''}: '
+                                'kelola qty stok dan checklist gudang luar ini saja, '
+                                'tanpa harga/modal.'
+                          : 'Cek barang pesanan yang sudah terkonfirmasi/final dan sesuaikan '
+                                'qty fisik barang di gudang.',
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: AppTheme.mutedText,
                       ),
@@ -114,7 +120,9 @@ class _WarehouseHomePageState extends ConsumerState<WarehouseHomePage> {
                 _MenuCard(
                   icon: Icons.inventory_2_outlined,
                   title: 'Barang & Qty',
-                  subtitle: 'Lihat stok dan edit qty fisik saja',
+                  subtitle: user?.role == UserRole.warehouseAdmin
+                      ? 'Tambah, hapus, dan edit qty stok gudang luar ini'
+                      : 'Lihat stok dan edit qty fisik saja',
                   onTap: () => context.go(AppRoutes.warehouseProducts),
                 ),
                 _MenuCard(

@@ -13,6 +13,7 @@ import '../../../core/widgets/status_badge.dart';
 import '../../auth/domain/user_account.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../orders/domain/order.dart';
+import '../../stock_locations/presentation/stock_location_widgets.dart';
 import '../data/sales_repository.dart';
 import '../domain/sale.dart';
 
@@ -241,6 +242,10 @@ class _SaleDetailPageState extends ConsumerState<SaleDetailPage> {
                                 '(${item.totalPieces} pcs) @ ${DecimalPrice.formatIdr(item.unitPriceSnapshot)}',
                                 style: theme.textTheme.bodySmall,
                               ),
+                              if (item.allocations.isNotEmpty)
+                                StockAllocationLabel(
+                                  allocations: item.allocations,
+                                ),
                               if (!DecimalPrice.isZero(item.discountAmount))
                                 Text(
                                   'Gross: ${DecimalPrice.formatIdr(item.grossLineAmount)} • '

@@ -2,6 +2,7 @@ import '../../../core/network/api_failure.dart';
 import '../../../core/utils/decimal_price.dart';
 import '../../inventory/domain/stock_receipt.dart';
 import '../../sales_management/domain/sales_page_result.dart';
+import '../../stock_locations/domain/stock_location.dart';
 
 enum OrderStatus {
   draft,
@@ -87,6 +88,7 @@ class OrderItem {
     required this.unitPriceSnapshot,
     required this.lineTotal,
     this.reservedPieces = 0,
+    this.allocations = const <StockAllocation>[],
   });
 
   final int id;
@@ -100,6 +102,9 @@ class OrderItem {
   final String unitPriceSnapshot;
   final String lineTotal;
   final int reservedPieces;
+
+  /// Alokasi store dulu lalu gudang luar (diputuskan backend).
+  final List<StockAllocation> allocations;
 
   String get formattedUnitPrice => DecimalPrice.formatIdr(unitPriceSnapshot);
   String get formattedLineTotal => DecimalPrice.formatIdr(lineTotal);
@@ -123,7 +128,7 @@ class OrderItem {
     final lineTotal = DecimalPrice.parseBackendDecimal(json['line_total']);
 
     if (id is! int ||
-        productId is! int ||
+        (productId != null && productId is! int) ||
         inputQty is! int ||
         ppb is! int ||
         totalPcs is! int ||
@@ -153,7 +158,7 @@ class OrderItem {
 
     return OrderItem(
       id: id,
-      productId: productId,
+      productId: productId is int ? productId : 0,
       itemCode: itemCode?.trim().isNotEmpty == true
           ? itemCode!.trim()
           : '#$productId',
@@ -167,6 +172,7 @@ class OrderItem {
       unitPriceSnapshot: unitPrice,
       lineTotal: lineTotal,
       reservedPieces: rawReserved is int ? rawReserved : 0,
+      allocations: StockAllocation.listFromJson(json['allocations']),
     );
   }
 }
