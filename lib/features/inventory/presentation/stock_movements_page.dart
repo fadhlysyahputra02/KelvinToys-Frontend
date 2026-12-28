@@ -101,7 +101,7 @@ class _StockMovementsPageState extends ConsumerState<StockMovementsPage> {
 
   static String? _movementTypeForCategoryParam(String? category) {
     return switch (category) {
-      'transfer' => 'transfer_out',
+      'transfer' => 'transfer',
       'checklist_deduction' => 'checklist_deduction',
       'quantity_edit' => 'quantity_edit',
       'add_delete' => 'product_added',
@@ -381,11 +381,17 @@ class _MovementCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final delta = movement.quantityDelta;
-    final reference = movement.referenceLabel != null
-        ? movement.referenceLabel!
-        : (movement.referenceType != null && movement.referenceId != null
-              ? '${movement.referenceType} #${movement.referenceId}'
-              : null);
+    // Transfer gabungan menampilkan qty yang dipindahkan, bukan
+    // selisih bertanda satu lokasi.
+    final deltaLabel = movement.isCombinedTransfer
+        ? '${delta.abs()} pcs'
+        : '${delta >= 0 ? '+' : ''}$delta pcs';
+    final bucket = movement.stockBucket;
+    final headline =
+        movement.headlineLabel +
+        (bucket != null && !movement.headlineLabel.contains(bucket.displayLabel)
+            ? ' (${bucket.displayLabel})'
+            : '');
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -405,10 +411,17 @@ class _MovementCard extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 Chip(
-                  label: Text('${delta >= 0 ? '+' : ''}$delta pcs'),
+                  label: Text(deltaLabel),
                   visualDensity: VisualDensity.compact,
                 ),
               ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              headline,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
             ),
             const SizedBox(height: 8),
             Wrap(
@@ -420,15 +433,6 @@ class _MovementCard extends StatelessWidget {
                   label: Text(movement.category.displayLabel),
                   visualDensity: VisualDensity.compact,
                 ),
-                Chip(
-                  label: Text(
-                    movement.movementTypeLabel +
-                        (movement.stockBucket != null
-                            ? ' (${movement.stockBucket!.displayLabel})'
-                            : ''),
-                  ),
-                  visualDensity: VisualDensity.compact,
-                ),
                 if (movement.locationLabel != null)
                   Chip(
                     avatar: const Icon(Icons.location_on_outlined, size: 16),
@@ -438,23 +442,18 @@ class _MovementCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 10),
-            _DetailLine(
-              label: 'Saldo',
-              value: '${movement.balanceBefore} → ${movement.balanceAfter} pcs',
-            ),
-            _DetailLine(
-              label: 'Pelaku',
-              value: movement.actorUsername == '-'
-                  ? movement.actorName
-                  : '${movement.actorName} (${movement.actorUsername})',
-            ),
+            _DetailLine(label: 'Saldo', value: movement.balanceSummaryLabel),
+            _DetailLine(label: 'Pelaku', value: movement.actorLabel),
             if (movement.createdAt != null)
               _DetailLine(
                 label: 'Waktu',
-                value: formatIndonesianDateTime(movement.createdAt!),
+                value: formatIndonesianDateTimeWib(movement.createdAt!),
               ),
-            if (reference != null)
-              _DetailLine(label: 'Referensi', value: reference),
+            if (movement.referenceDisplay != null)
+              _DetailLine(
+                label: 'Referensi',
+                value: movement.referenceDisplay!,
+              ),
             if (movement.reasonLabel != null)
               _DetailLine(label: 'Alasan', value: movement.reasonLabel!),
           ],
@@ -509,10 +508,15 @@ class _DateFilterButton extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        OutlinedButton.icon(
-          onPressed: onPick,
-          icon: const Icon(Icons.calendar_month_outlined, size: 18),
-          label: Text(value == null ? label : '$label: $value'),
+        Flexible(
+          child: OutlinedButton.icon(
+            onPressed: onPick,
+            icon: const Icon(Icons.calendar_month_outlined, size: 18),
+            label: Text(
+              value == null ? label : '$label: $value',
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
         ),
         if (onClear != null)
           IconButton(

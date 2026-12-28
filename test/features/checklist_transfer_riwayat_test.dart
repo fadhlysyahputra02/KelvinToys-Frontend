@@ -670,10 +670,7 @@ void main() {
         },
       );
       expect(transfer.category, StockMovementCategory.transfer);
-      expect(
-        transfer.locationLabel,
-        'Stock Gudang Store → Stock Gudang Luar A',
-      );
+      expect(transfer.locationLabel, 'Store → Gudang Luar A');
       expect(transfer.referenceLabel, 'TRF-1');
       expect(transfer.reasonLabel, 'Stok gudang luar menipis');
 
@@ -728,19 +725,17 @@ void main() {
 
       expect(find.textContaining('KT-001'), findsOneWidget);
       expect(find.textContaining('KT-002'), findsOneWidget);
-      expect(
-        find.text('Stock Gudang Store → Stock Gudang Luar A'),
-        findsOneWidget,
-      );
+      expect(find.text('Store → Gudang Luar A'), findsOneWidget);
       expect(find.textContaining('Saldo'), findsWidgets);
 
-      // Filter movement_type transfer_out: entri checklist tersaring
-      // di klien walau backend mengabaikan query.
+      // Filter movement_type transfer: entri checklist tersaring
+      // di klien walau backend mengabaikan query; baris transfer_out
+      // lama tetap cocok dengan filter transfer gabungan.
       await tester.tap(find.text('Semua jenis'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Transfer Keluar').last);
+      await tester.tap(find.text('Transfer Stok').last);
       await tester.pumpAndSettle();
-      expect(inventoryRepo.lastMovementType, 'transfer_out');
+      expect(inventoryRepo.lastMovementType, 'transfer');
       expect(find.textContaining('KT-001'), findsOneWidget);
       expect(find.textContaining('KT-002'), findsNothing);
 

@@ -189,10 +189,12 @@ class StockMovementsController extends Notifier<StockMovementsState> {
       // filter lokasi aktif (tidak bisa dibuktikan berasal dari
       // lokasi lain).
       final query = nextSearch.trim().toLowerCase();
-      final items = result.items.where((movement) {
+      // API lama mengirim transfer sebagai pasangan keluar/masuk;
+      // gabungkan jadi satu baris sebelum disaring/ditampilkan.
+      final mergedItems = StockMovement.mergeLegacyTransferPairs(result.items);
+      final items = mergedItems.where((movement) {
         if (nextMovementType != null &&
-            movement.movementType.toLowerCase() !=
-                nextMovementType.toLowerCase()) {
+            !_movementTypeMatches(movement, nextMovementType)) {
           return false;
         }
         if (nextLocationId != null) {
@@ -231,6 +233,24 @@ class StockMovementsController extends Notifier<StockMovementsState> {
         ),
       );
     }
+  }
+
+  /// Filter `transfer` (kontrak baru) juga cocok dengan baris
+  /// `transfer_out`/`transfer_in` lama dan hasil gabungannya, dan
+  /// sebaliknya filter lama tetap menampilkan transfer gabungan.
+  static bool _movementTypeMatches(
+    StockMovement movement,
+    String movementTypeFilter,
+  ) {
+    final filter = movementTypeFilter.trim().toLowerCase();
+    if (movement.movementType.toLowerCase() == filter) return true;
+    const transferTypes = <String>{
+      'transfer',
+      'stock_transfer',
+      'transfer_out',
+      'transfer_in',
+    };
+    return transferTypes.contains(filter) && movement.isTransfer;
   }
 
   bool _isStale(int requestId, int requestedUserId) {

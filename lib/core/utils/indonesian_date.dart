@@ -27,3 +27,13 @@ String formatIndonesianDateTime(DateTime value) {
   final minute = local.minute.toString().padLeft(2, '0');
   return '${formatIndonesianDate(local)}, $hour.$minute';
 }
+
+/// Formats [value] in WIB (UTC+7) regardless of the device timezone,
+/// e.g. `28 Desember 2026 • 22.54 WIB`.
+String formatIndonesianDateTimeWib(DateTime value) {
+  final wib = value.toUtc().add(const Duration(hours: 7));
+  final hour = wib.hour.toString().padLeft(2, '0');
+  final minute = wib.minute.toString().padLeft(2, '0');
+  return '${wib.day} ${indonesianMonthNames[wib.month]} ${wib.year} '
+      '• $hour.$minute WIB';
+}
