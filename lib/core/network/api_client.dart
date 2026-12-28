@@ -480,6 +480,16 @@ class ApiClient {
               serverMessage ??
               'Sesi Anda telah berakhir. Silakan masuk kembali.',
         );
+      case 'ROLE_WAREHOUSE_REMOVED':
+        // Endpoint role gudang store lama sudah dihapus backend (410);
+        // frontend tidak lagi memanggilnya, pesan ini jaga-jaga bila
+        // versi aplikasi lama masih mencobanya.
+        return ForbiddenFailure(
+          message:
+              serverMessage ??
+              'Role gudang lama sudah dihapus. Gunakan akun Admin '
+                  'Gudang yang terikat gudang luar.',
+        );
       case 'FORBIDDEN':
         return ForbiddenFailure(
           message:

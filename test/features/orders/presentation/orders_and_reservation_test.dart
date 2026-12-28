@@ -286,6 +286,9 @@ class _FakeInventoryRepo implements InventoryRepository {
     StockBucket? stockBucket,
     String? dateFrom,
     String? dateTo,
+    String? movementTypeValue,
+    int? stockLocationId,
+    String? search,
   }) async => const StockMovementPageResult(
     items: <StockMovement>[],
     pagination: PaginationMeta(
@@ -294,6 +297,27 @@ class _FakeInventoryRepo implements InventoryRepository {
       total: 0,
       lastPage: 1,
     ),
+  );
+
+  @override
+  Future<StockMovementPageResult> fetchAdminGudangMovements({
+    int page = 1,
+    int perPage = 25,
+    int? productId,
+    String? dateFrom,
+    String? dateTo,
+    String? movementTypeValue,
+    int? stockLocationId,
+    String? search,
+  }) => fetchMovements(
+    page: page,
+    perPage: perPage,
+    productId: productId,
+    dateFrom: dateFrom,
+    dateTo: dateTo,
+    movementTypeValue: movementTypeValue,
+    stockLocationId: stockLocationId,
+    search: search,
   );
 
   @override

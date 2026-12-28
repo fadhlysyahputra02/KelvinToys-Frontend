@@ -14,8 +14,9 @@ import '../../../core/widgets/status_badge.dart';
 import '../data/warehouse_repository.dart';
 import '../domain/warehouse_models.dart';
 
-/// Daftar checklist gudang. Dipakai gudang (pekerjaan) dan admin
-/// ([adminMode], hanya memantau status).
+/// Daftar checklist pengambilan. Dipakai Admin Gudang (item gudang
+/// luar yang ditugaskan) dan Admin Utama ([adminMode], bisa checklist
+/// semua lokasi dan melihat status per lokasi tersinkron).
 class WarehouseChecklistsPage extends ConsumerStatefulWidget {
   const WarehouseChecklistsPage({this.adminMode = false, super.key});
 
@@ -104,9 +105,12 @@ class _WarehouseChecklistsPageState
           const SizedBox(height: 4),
           Text(
             widget.adminMode
-                ? 'Pantau pesanan terkonfirmasi/final yang sudah dicek gudang.'
+                ? 'Checklist pesanan terkonfirmasi/final semua lokasi. '
+                      'Hasil checklist Admin Gudang tampil tersinkron per '
+                      'lokasi; stok lokasi berkurang setelah checklist '
+                      'lokasi itu lengkap.'
                 : 'Pesanan terkonfirmasi atau final/lunas yang menunggu '
-                      'pengecekan barang di gudang.',
+                      'pengecekan barang di gudang luar Anda.',
             style: theme.textTheme.bodyMedium?.copyWith(
               color: AppTheme.mutedText,
             ),
@@ -235,7 +239,16 @@ class WarehouseChecklistCard extends StatelessWidget {
                         summary.customerName,
                         style: theme.textTheme.bodyMedium,
                       ),
-                      if (summary.locations.isNotEmpty)
+                      if (summary.locationStatuses.isNotEmpty)
+                        for (final locationStatus in summary.locationStatuses)
+                          Text(
+                            locationStatus.label,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.primary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          )
+                      else if (summary.locations.isNotEmpty)
                         Text(
                           summary.locationLabels,
                           style: theme.textTheme.bodySmall?.copyWith(

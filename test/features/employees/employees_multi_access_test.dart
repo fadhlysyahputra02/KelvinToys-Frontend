@@ -36,19 +36,10 @@ const _adminUser = UserAccount(
   isActive: true,
 );
 
-const _salesWarehouseUser = UserAccount(
+const _salesWarehouseAdminUser = UserAccount(
   id: 7,
   name: 'Karyawan Multi',
   username: 'multi',
-  role: UserRole.sales,
-  isActive: true,
-  accesses: <UserAccess>{UserAccess.sales, UserAccess.warehouse},
-);
-
-const _salesWarehouseAdminUser = UserAccount(
-  id: 8,
-  name: 'Sales Luar',
-  username: 'sales_luar',
   role: UserRole.sales,
   isActive: true,
   accesses: <UserAccess>{UserAccess.sales, UserAccess.warehouseAdmin},
@@ -223,21 +214,6 @@ class _FakeWarehouseRepository implements WarehouseRepository {
   );
 
   @override
-  Future<WarehousePageResult<WarehouseProduct>> fetchProducts({
-    String? search,
-    int page = 1,
-    int perPage = 25,
-  }) async => const WarehousePageResult(
-    items: <WarehouseProduct>[],
-    pagination: PaginationMeta(
-      currentPage: 1,
-      perPage: 25,
-      total: 0,
-      lastPage: 1,
-    ),
-  );
-
-  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
@@ -261,7 +237,8 @@ class _CapturingApiClient extends ApiClient {
               'name': 'Karyawan Multi',
               'username': 'multi',
               'role': 'sales',
-              'accesses': <String>['sales', 'warehouse'],
+              'accesses': <String>['sales', 'admin_gudang'],
+              'stock_location_id': 2,
               'is_active': true,
             },
           ],
@@ -368,7 +345,10 @@ void main() {
         'role': 'warehouse',
         'is_active': true,
       });
-      expect(warehouse.accesses, <UserAccess>{UserAccess.warehouse});
+      // Role gudang store lama dipetakan ke Admin Gudang belum terikat.
+      expect(warehouse.role, UserRole.warehouseAdmin);
+      expect(warehouse.accesses, <UserAccess>{UserAccess.warehouseAdmin});
+      expect(warehouse.isUnboundWarehouseAdmin, isTrue);
       expect(AppRoutes.homeForUser(warehouse), '/gudang/home');
 
       final warehouseAdmin = UserAccount.fromJson(<String, dynamic>{
@@ -395,35 +375,35 @@ void main() {
         _userFromJson(<String, dynamic>{
           'accesses': <String>['tidak_dikenal', 'warehouse'],
         }).accesses,
-        <UserAccess>{UserAccess.warehouse},
+        <UserAccess>{UserAccess.warehouseAdmin},
       );
     });
   });
 
   group('routing multi-akses', () {
     test('beranda dan area mengikuti gabungan akses', () {
-      expect(AppRoutes.homeForUser(_salesWarehouseUser), '/beranda');
+      expect(AppRoutes.homeForUser(_salesWarehouseAdminUser), '/beranda');
       expect(AppRoutes.homeForUser(_salesWarehouseAdminUser), '/beranda');
 
-      // Sales + Gudang boleh ke dua area, tidak ke admin.
+      // Sales + Admin Gudang boleh ke dua area, tidak ke admin.
       expect(
         AppRoutes.sanitizeInternalRedirectForUser(
           '/sales/pesanan',
-          user: _salesWarehouseUser,
+          user: _salesWarehouseAdminUser,
         ),
         '/sales/pesanan',
       );
       expect(
         AppRoutes.sanitizeInternalRedirectForUser(
           '/gudang/checklist',
-          user: _salesWarehouseUser,
+          user: _salesWarehouseAdminUser,
         ),
         '/gudang/checklist',
       );
       expect(
         AppRoutes.sanitizeInternalRedirectForUser(
           '/admin/barang',
-          user: _salesWarehouseUser,
+          user: _salesWarehouseAdminUser,
         ),
         isNull,
       );
@@ -483,7 +463,7 @@ void main() {
       final page = await repo.fetchEmployees(search: 'multi');
       expect(page.items.single.accesses, <UserAccess>{
         UserAccess.sales,
-        UserAccess.warehouse,
+        UserAccess.warehouseAdmin,
       });
 
       final created = await repo.createEmployee(
@@ -507,11 +487,11 @@ void main() {
       await repo.updateEmployee(
         id: 7,
         name: 'Karyawan Multi',
-        accesses: const <UserAccess>{UserAccess.warehouse},
+        accesses: const <UserAccess>{UserAccess.sales},
         isActive: true,
       );
       // Akses Admin Gudang dicabut: ikatan gudang luar dilepas (null).
-      expect(client.bodies.last?['accesses'], <String>['warehouse']);
+      expect(client.bodies.last?['accesses'], <String>['sales']);
       expect(client.bodies.last?.containsKey('stock_location_id'), isTrue);
       expect(client.bodies.last?['stock_location_id'], isNull);
 
@@ -538,7 +518,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final repo = _FakeEmployeesRepository()
-        ..items = const <UserAccount>[_salesWarehouseUser];
+        ..items = const <UserAccount>[_salesWarehouseAdminUser];
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
@@ -564,7 +544,9 @@ void main() {
       expect(find.text('Akun Karyawan'), findsOneWidget);
       expect(find.text('Karyawan Multi'), findsOneWidget);
       expect(find.text('Sales'), findsOneWidget);
-      expect(find.text('Gudang'), findsOneWidget);
+      expect(find.text('Admin Gudang'), findsOneWidget);
+      // Checklist akses gudang store lama sudah tidak ada.
+      expect(find.text('Gudang'), findsNothing);
       expect(find.text('Ubah Akun'), findsOneWidget);
     });
 
@@ -635,11 +617,8 @@ void main() {
       await tester.tap(find.text('Ubah Akun'));
       await tester.pumpAndSettle();
 
-      // Kurangi Gudang, tambah Admin Gudang + pilih gudang luar.
-      await tester.tap(find.byKey(const ValueKey('employee-access-warehouse')));
-      await tester.tap(
-        find.byKey(const ValueKey('employee-access-admin-gudang')),
-      );
+      // Kurangi Sales, pindahkan ikatan Admin Gudang ke gudang luar B.
+      await tester.tap(find.byKey(const ValueKey('employee-access-sales')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('employee-stock-location')));
       await tester.pumpAndSettle();
@@ -649,7 +628,6 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(repo.lastUpdate?['accesses'], <UserAccess>{
-        UserAccess.sales,
         UserAccess.warehouseAdmin,
       });
       expect(repo.lastUpdate?['stockLocationId'], 3);
@@ -657,21 +635,21 @@ void main() {
   });
 
   group('menu dan routing aplikasi multi-akses', () {
-    testWidgets('sales+gudang: menu gabungan dan dua area bisa dibuka', (
+    testWidgets('sales+admin_gudang: menu gabungan dan dua area bisa dibuka', (
       tester,
     ) async {
       await tester.binding.setSurfaceSize(const Size(1280, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
-      await tester.pumpWidget(_buildApp(_salesWarehouseUser));
+      await tester.pumpWidget(_buildApp(_salesWarehouseAdminUser));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 600));
 
-      // Beranda gabungan + menu sales dan gudang sekaligus.
+      // Beranda gabungan + menu sales dan admin gudang sekaligus.
       expect(find.text('Halo, Karyawan Multi'), findsOneWidget);
       expect(find.text('Pesanan'), findsWidgets);
       expect(find.text('Checklist Gudang'), findsWidgets);
-      expect(find.text('Barang & Qty Gudang'), findsWidgets);
+      expect(find.text('Barang Gudang Luar'), findsWidgets);
 
       final router = ProviderScope.containerOf(
         tester.element(find.byType(KelvinToysApp)),
@@ -714,19 +692,27 @@ void main() {
       await tester.pump(const Duration(milliseconds: 600));
 
       expect(find.text('Barang Gudang Luar'), findsWidgets);
-      expect(find.text('Barang & Qty Gudang'), findsNothing);
+      expect(find.text('Barang Gudang Store'), findsNothing);
       expect(find.text('Pesanan'), findsWidgets);
 
       final router = ProviderScope.containerOf(
         tester.element(find.byType(KelvinToysApp)),
       ).read(appRouterProvider);
-      router.go(AppRoutes.warehouseExternalProducts);
+      router.go(AppRoutes.warehouseProducts);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 600));
       expect(
         router.routerDelegate.currentConfiguration.uri.path,
         AppRoutes.warehouseProducts,
       );
+
+      // Path lama area gudang store dialihkan ke barang gudang luar.
+      router.go('/gudang/barang?area=store');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      final uri = router.routerDelegate.currentConfiguration.uri;
+      expect(uri.path, AppRoutes.warehouseProducts);
+      expect(uri.queryParameters.containsKey('area'), isFalse);
     });
 
     testWidgets('akun sales lama satu role tetap ke beranda sales', (

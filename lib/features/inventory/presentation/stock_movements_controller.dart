@@ -1,12 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_failure.dart';
-import '../../auth/domain/user_account.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../sales_management/domain/sales_page_result.dart';
 import '../data/inventory_repository.dart';
 import '../domain/stock_movement.dart';
-import '../domain/stock_receipt.dart';
 
 class StockMovementsState {
   const StockMovementsState({
@@ -14,7 +12,12 @@ class StockMovementsState {
     this.pagination,
     this.isLoading = false,
     this.error,
-    this.typeFilter,
+    this.movementTypeFilter,
+    this.dateFrom,
+    this.dateTo,
+    this.stockLocationIdFilter,
+    this.searchQuery = '',
+    this.productIdFilter,
     this.currentPage = 1,
     this.perPage = 25,
   });
@@ -23,7 +26,22 @@ class StockMovementsState {
   final PaginationMeta? pagination;
   final bool isLoading;
   final ApiFailure? error;
-  final StockReceiptType? typeFilter;
+
+  /// Filter `movement_type` persis; `null` berarti semua jenis.
+  final String? movementTypeFilter;
+
+  /// Filter tanggal `yyyy-MM-dd` (`date_from`/`date_to`).
+  final String? dateFrom;
+  final String? dateTo;
+
+  /// Filter lokasi stok; `null` berarti semua lokasi.
+  final int? stockLocationIdFilter;
+
+  /// Pencarian barang (kode/nama).
+  final String searchQuery;
+
+  /// Filter satu barang dari deep-link `?product_id=`.
+  final int? productIdFilter;
   final int currentPage;
   final int perPage;
 
@@ -33,8 +51,17 @@ class StockMovementsState {
     bool? isLoading,
     ApiFailure? error,
     bool clearError = false,
-    StockReceiptType? typeFilter,
-    bool clearTypeFilter = false,
+    String? movementTypeFilter,
+    bool clearMovementTypeFilter = false,
+    String? dateFrom,
+    bool clearDateFrom = false,
+    String? dateTo,
+    bool clearDateTo = false,
+    int? stockLocationIdFilter,
+    bool clearStockLocationIdFilter = false,
+    String? searchQuery,
+    int? productIdFilter,
+    bool clearProductIdFilter = false,
     int? currentPage,
   }) {
     return StockMovementsState(
@@ -42,7 +69,18 @@ class StockMovementsState {
       pagination: pagination ?? this.pagination,
       isLoading: isLoading ?? this.isLoading,
       error: clearError ? null : (error ?? this.error),
-      typeFilter: clearTypeFilter ? null : (typeFilter ?? this.typeFilter),
+      movementTypeFilter: clearMovementTypeFilter
+          ? null
+          : (movementTypeFilter ?? this.movementTypeFilter),
+      dateFrom: clearDateFrom ? null : (dateFrom ?? this.dateFrom),
+      dateTo: clearDateTo ? null : (dateTo ?? this.dateTo),
+      stockLocationIdFilter: clearStockLocationIdFilter
+          ? null
+          : (stockLocationIdFilter ?? this.stockLocationIdFilter),
+      searchQuery: searchQuery ?? this.searchQuery,
+      productIdFilter: clearProductIdFilter
+          ? null
+          : (productIdFilter ?? this.productIdFilter),
       currentPage: currentPage ?? this.currentPage,
       perPage: perPage,
     );
@@ -65,16 +103,38 @@ class StockMovementsController extends Notifier<StockMovementsState> {
 
   Future<void> loadMovements({
     int? page,
-    StockReceiptType? typeFilter,
-    bool updateTypeFilter = false,
+    String? movementTypeFilter,
+    bool updateMovementTypeFilter = false,
+    String? dateFrom,
+    bool updateDateFrom = false,
+    String? dateTo,
+    bool updateDateTo = false,
+    int? stockLocationIdFilter,
+    bool updateStockLocationIdFilter = false,
+    String? searchQuery,
+    int? productIdFilter,
+    bool updateProductIdFilter = false,
   }) async {
     final authState = ref.read(authControllerProvider);
     if (authState is! AuthAuthenticated ||
-        authState.user.role != UserRole.administrator) {
+        !(authState.user.isAdministrator ||
+            authState.user.hasWarehouseAdminAccess)) {
       return;
     }
+    final isAdmin = authState.user.isAdministrator;
 
-    final nextType = updateTypeFilter ? typeFilter : state.typeFilter;
+    final nextMovementType = updateMovementTypeFilter
+        ? movementTypeFilter
+        : state.movementTypeFilter;
+    final nextDateFrom = updateDateFrom ? dateFrom : state.dateFrom;
+    final nextDateTo = updateDateTo ? dateTo : state.dateTo;
+    final nextLocationId = updateStockLocationIdFilter
+        ? stockLocationIdFilter
+        : state.stockLocationIdFilter;
+    final nextSearch = searchQuery ?? state.searchQuery;
+    final nextProductId = updateProductIdFilter
+        ? productIdFilter
+        : state.productIdFilter;
     final nextPage = page ?? state.currentPage;
     final requestId = ++_requestSequence;
     final requestedUserId = authState.user.id;
@@ -83,23 +143,79 @@ class StockMovementsController extends Notifier<StockMovementsState> {
       isLoading: true,
       clearError: true,
       currentPage: nextPage,
-      typeFilter: nextType,
-      clearTypeFilter: updateTypeFilter && typeFilter == null,
+      movementTypeFilter: nextMovementType,
+      clearMovementTypeFilter:
+          updateMovementTypeFilter && movementTypeFilter == null,
+      dateFrom: nextDateFrom,
+      clearDateFrom: updateDateFrom && dateFrom == null,
+      dateTo: nextDateTo,
+      clearDateTo: updateDateTo && dateTo == null,
+      stockLocationIdFilter: nextLocationId,
+      clearStockLocationIdFilter:
+          updateStockLocationIdFilter && stockLocationIdFilter == null,
+      searchQuery: nextSearch,
+      productIdFilter: nextProductId,
+      clearProductIdFilter: updateProductIdFilter && productIdFilter == null,
     );
 
     try {
-      final result = await ref
-          .read(inventoryRepositoryProvider)
-          .fetchMovements(
-            page: nextPage,
-            perPage: state.perPage,
-            movementType: nextType,
-          );
+      final repository = ref.read(inventoryRepositoryProvider);
+      final result = isAdmin
+          ? await repository.fetchMovements(
+              page: nextPage,
+              perPage: state.perPage,
+              productId: nextProductId,
+              movementTypeValue: nextMovementType,
+              dateFrom: nextDateFrom,
+              dateTo: nextDateTo,
+              stockLocationId: nextLocationId,
+              search: nextSearch,
+            )
+          : await repository.fetchAdminGudangMovements(
+              page: nextPage,
+              perPage: state.perPage,
+              productId: nextProductId,
+              movementTypeValue: nextMovementType,
+              dateFrom: nextDateFrom,
+              dateTo: nextDateTo,
+              stockLocationId: nextLocationId,
+              search: nextSearch,
+            );
       if (_isStale(requestId, requestedUserId)) return;
+
+      // Saring lagi di klien dari field payload yang ada agar UI
+      // tetap sesuai filter yang dipilih walau backend mengabaikan
+      // sebagian query. Entri tanpa info lokasi tetap tampil saat
+      // filter lokasi aktif (tidak bisa dibuktikan berasal dari
+      // lokasi lain).
+      final query = nextSearch.trim().toLowerCase();
+      final items = result.items.where((movement) {
+        if (nextMovementType != null &&
+            movement.movementType.toLowerCase() !=
+                nextMovementType.toLowerCase()) {
+          return false;
+        }
+        if (nextLocationId != null) {
+          final locationIds = <int>{
+            if (movement.location != null) movement.location!.id,
+            if (movement.fromLocation != null) movement.fromLocation!.id,
+            if (movement.toLocation != null) movement.toLocation!.id,
+          };
+          if (locationIds.isNotEmpty && !locationIds.contains(nextLocationId)) {
+            return false;
+          }
+        }
+        if (query.isNotEmpty &&
+            !movement.productCode.toLowerCase().contains(query) &&
+            !movement.productName.toLowerCase().contains(query)) {
+          return false;
+        }
+        return true;
+      }).toList();
 
       state = state.copyWith(
         isLoading: false,
-        items: result.items,
+        items: items,
         pagination: result.pagination,
         currentPage: result.pagination.currentPage,
       );

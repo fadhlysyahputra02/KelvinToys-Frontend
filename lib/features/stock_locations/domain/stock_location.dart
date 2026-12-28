@@ -3,7 +3,9 @@
 /// Kontrak backend (paralel):
 /// - lokasi `{id, name, type: store|external}`
 /// - produk `stock_locations: [{id, name, type, quantity_pieces,
-///   available_pieces}]` + total available
+///   physical_pieces?, available_pieces, reserved_pieces?}]` + total
+///   available; stok fisik lokasi hanya berkurang setelah checklist
+///   lokasi itu lengkap, selisih fisik vs tersedia adalah reservasi
 /// - item pesanan `allocations: [{stock_location_id, location_name,
 ///   location_type, quantity_pieces}]`
 /// - checklist berkelompok per `location {id, name, type, label}`
@@ -134,12 +136,16 @@ class ProductStockLocation {
     this.reservedPieces = 0,
     this.heldPieces = 0,
     this.label,
-  });
+    int? physicalPieces,
+  }) : physicalPieces = physicalPieces ?? quantityPieces;
 
   final int id;
   final String name;
   final StockLocationType type;
   final int quantityPieces;
+
+  /// Stok fisik lokasi ini; payload lama memakai [quantityPieces].
+  final int physicalPieces;
   final int availablePieces;
   final int reservedPieces;
   final int heldPieces;
@@ -149,13 +155,23 @@ class ProductStockLocation {
   String get receiptLabel =>
       stockLocationReceiptLabel(type: type, name: name, backendLabel: label);
 
-  /// `Store: 10 pcs` / `Gudang Luar A: 5 pcs` (qty tersedia bila beda).
+  /// Total reservasi yang menahan stok fisik lokasi ini.
+  int get totalReservedPieces {
+    final explicit = reservedPieces + heldPieces;
+    if (explicit > 0) return explicit;
+    final diff = physicalPieces - availablePieces;
+    return diff > 0 ? diff : 0;
+  }
+
+  /// `Store: fisik 10 pcs • tersedia 7 pcs • reservasi 3 pcs`, atau
+  /// bentuk singkat bila tidak ada reservasi.
   String get breakdownLabel {
-    if (availablePieces != quantityPieces) {
-      return '$displayLabel: $quantityPieces pcs '
-          '(tersedia $availablePieces pcs)';
+    final reserved = totalReservedPieces;
+    if (reserved > 0 || availablePieces != physicalPieces) {
+      return '$displayLabel: fisik $physicalPieces pcs • '
+          'tersedia $availablePieces pcs • reservasi $reserved pcs';
     }
-    return '$displayLabel: $quantityPieces pcs';
+    return '$displayLabel: $physicalPieces pcs';
   }
 
   static ProductStockLocation? tryFromJson(dynamic json) {
@@ -184,6 +200,11 @@ class ProductStockLocation {
       name: location.name,
       type: location.type,
       quantityPieces: quantity,
+      physicalPieces: _intOrNull(
+        json['physical_pieces'] ??
+            json['physical_stock'] ??
+            json['physical_quantity_pieces'],
+      ),
       availablePieces: available,
       reservedPieces:
           _intOrNull(json['reserved_pieces'] ?? json['reserved_stock']) ?? 0,
@@ -219,6 +240,9 @@ class StockAllocation {
     required this.locationType,
     required this.quantityPieces,
     this.label,
+    this.physicalPieces,
+    this.availablePieces,
+    this.reservedPieces,
   });
 
   final int? stockLocationId;
@@ -226,6 +250,12 @@ class StockAllocation {
   final StockLocationType locationType;
   final int quantityPieces;
   final String? label;
+
+  /// Stok fisik/tersedia/reservasi lokasi ini bila payload
+  /// menyediakannya; `null` pada payload lama.
+  final int? physicalPieces;
+  final int? availablePieces;
+  final int? reservedPieces;
 
   String get displayLabel =>
       stockLocationDisplayLabel(type: locationType, name: locationName);
@@ -235,8 +265,22 @@ class StockAllocation {
     backendLabel: label,
   );
 
-  /// `Store 10 pcs` / `Gudang Luar A 5 pcs`.
-  String get breakdownLabel => '$displayLabel $quantityPieces pcs';
+  /// `Store 10 pcs` / `Gudang Luar A 5 pcs`, ditambah rincian
+  /// fisik/tersedia/reservasi bila payload menyediakannya.
+  String get breakdownLabel {
+    final base = '$displayLabel $quantityPieces pcs';
+    if (physicalPieces == null &&
+        availablePieces == null &&
+        reservedPieces == null) {
+      return base;
+    }
+    final parts = <String>[
+      if (physicalPieces != null) 'fisik $physicalPieces',
+      if (availablePieces != null) 'tersedia $availablePieces',
+      if (reservedPieces != null) 'reservasi $reservedPieces',
+    ];
+    return '$base (${parts.join(' • ')} pcs)';
+  }
 
   static StockAllocation? tryFromJson(dynamic json) {
     if (json is! Map<String, dynamic>) return null;
@@ -271,6 +315,15 @@ class StockAllocation {
       label: rawLabel is String && rawLabel.trim().isNotEmpty
           ? rawLabel.trim()
           : null,
+      physicalPieces: _intOrNull(
+        json['physical_pieces'] ?? json['physical_stock'],
+      ),
+      availablePieces: _intOrNull(
+        json['available_pieces'] ?? json['available_stock'],
+      ),
+      reservedPieces: _intOrNull(
+        json['reserved_pieces'] ?? json['reserved_stock'],
+      ),
     );
   }
 

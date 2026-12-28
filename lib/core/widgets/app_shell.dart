@@ -29,7 +29,6 @@ class _ShellDestination {
     required this.selectedIcon,
     required this.matchesPrefixes,
     this.isNotifications = false,
-    this.matchAreaQuery,
   });
 
   final String label;
@@ -41,21 +40,13 @@ class _ShellDestination {
   /// Destinasi notifikasi menampilkan badge jumlah belum dibaca.
   final bool isNotifications;
 
-  /// Bila terisi, destinasi hanya aktif saat query `area` sama
-  /// (barang gudang store vs gudang luar pada path yang sama).
-  final String? matchAreaQuery;
-
   bool matches(String location, {Uri? uri}) {
-    var pathMatches = false;
     for (final prefix in matchesPrefixes) {
       if (location == prefix || location.startsWith('$prefix/')) {
-        pathMatches = true;
-        break;
+        return true;
       }
     }
-    if (!pathMatches) return false;
-    if (matchAreaQuery == null) return true;
-    return uri?.queryParameters['area'] == matchAreaQuery;
+    return false;
   }
 }
 
@@ -122,6 +113,13 @@ const List<_ShellDestination> _adminDestinations = <_ShellDestination>[
     icon: Icons.warehouse_outlined,
     selectedIcon: Icons.warehouse,
     matchesPrefixes: <String>[AppRoutes.adminStockLocations],
+  ),
+  _ShellDestination(
+    label: 'Transfer Stok',
+    route: AppRoutes.adminStockTransfer,
+    icon: Icons.swap_horiz_outlined,
+    selectedIcon: Icons.swap_horiz,
+    matchesPrefixes: <String>[AppRoutes.adminStockTransfer],
   ),
   _ShellDestination(
     label: 'Checklist Gudang',
@@ -223,11 +221,18 @@ const List<_ShellDestination> _warehouseDestinations = <_ShellDestination>[
     matchesPrefixes: <String>[AppRoutes.warehouseChecklists],
   ),
   _ShellDestination(
-    label: 'Barang & Qty',
+    label: 'Barang Gudang Luar',
     route: AppRoutes.warehouseProducts,
     icon: Icons.inventory_2_outlined,
     selectedIcon: Icons.inventory_2,
     matchesPrefixes: <String>[AppRoutes.warehouseProducts],
+  ),
+  _ShellDestination(
+    label: 'Riwayat Stok',
+    route: AppRoutes.warehouseStockMovements,
+    icon: Icons.swap_vert_circle_outlined,
+    selectedIcon: Icons.swap_vert_circle,
+    matchesPrefixes: <String>[AppRoutes.warehouseStockMovements],
   ),
   _ShellDestination(
     label: 'Notifikasi',
@@ -240,7 +245,7 @@ const List<_ShellDestination> _warehouseDestinations = <_ShellDestination>[
 ];
 
 /// Menu gabungan karyawan multi-akses: destinasi Sales dan/atau
-/// Gudang/Admin Gudang sesuai akses akun, tanpa memilih role.
+/// Admin Gudang sesuai akses akun, tanpa memilih role.
 List<_ShellDestination> _employeeDestinations(UserAccount user) {
   if (!user.isMultiAccess) {
     if (user.hasWarehouseAreaAccess) return _warehouseDestinations;
@@ -308,31 +313,23 @@ List<_ShellDestination> _employeeDestinations(UserAccount user) {
       ),
     );
   }
-  if (user.hasWarehouseAccess) {
-    destinations.add(
-      _ShellDestination(
-        label: user.hasWarehouseAdminAccess
-            ? 'Barang Gudang Store'
-            : 'Barang & Qty Gudang',
-        route: AppRoutes.warehouseStoreProducts,
-        icon: Icons.inventory_2_outlined,
-        selectedIcon: Icons.inventory_2,
-        matchesPrefixes: const <String>[AppRoutes.warehouseProducts],
-        matchAreaQuery: user.hasWarehouseAdminAccess ? 'store' : null,
-      ),
-    );
-  }
   if (user.hasWarehouseAdminAccess) {
-    destinations.add(
+    destinations.addAll(const <_ShellDestination>[
       _ShellDestination(
         label: 'Barang Gudang Luar',
-        route: AppRoutes.warehouseExternalProducts,
+        route: AppRoutes.warehouseProducts,
         icon: Icons.warehouse_outlined,
         selectedIcon: Icons.warehouse,
-        matchesPrefixes: const <String>[AppRoutes.warehouseProducts],
-        matchAreaQuery: user.hasWarehouseAccess ? 'luar' : null,
+        matchesPrefixes: <String>[AppRoutes.warehouseProducts],
       ),
-    );
+      _ShellDestination(
+        label: 'Riwayat Stok Gudang',
+        route: AppRoutes.warehouseStockMovements,
+        icon: Icons.swap_vert_circle_outlined,
+        selectedIcon: Icons.swap_vert_circle,
+        matchesPrefixes: <String>[AppRoutes.warehouseStockMovements],
+      ),
+    ]);
   }
 
   destinations.add(
@@ -709,8 +706,6 @@ class _AppShellState extends ConsumerState<AppShell> {
               ),
               label: switch (d.label) {
                 'Barang & Stok' => 'Barang',
-                'Barang & Qty Gudang' => 'Qty Gudang',
-                'Barang Gudang Store' => 'Gudang Store',
                 'Barang Gudang Luar' => 'Gudang Luar',
                 'Checklist Gudang' => 'Checklist',
                 _ => d.label,
@@ -876,9 +871,7 @@ class _ShellTopBar extends ConsumerWidget {
                       : user!.accessDisplayLabel,
                   icon: user!.isAdministrator
                       ? Icons.admin_panel_settings_outlined
-                      : user!.hasWarehouseAdminAccess &&
-                            !user!.hasSalesAccess &&
-                            !user!.hasWarehouseAccess
+                      : user!.hasWarehouseAdminAccess && !user!.hasSalesAccess
                       ? Icons.warehouse_outlined
                       : Icons.badge_outlined,
                   backgroundColor: isAdmin

@@ -13,8 +13,8 @@ import '../data/warehouse_repository.dart';
 import '../domain/warehouse_models.dart';
 import 'warehouse_checklists_page.dart';
 
-/// Beranda gudang: ringkasan checklist menunggu + jalan pintas ke
-/// checklist dan barang/qty.
+/// Beranda Admin Gudang: ringkasan checklist menunggu + jalan pintas
+/// ke checklist dan barang/qty gudang luar yang ditugaskan.
 class WarehouseHomePage extends ConsumerStatefulWidget {
   const WarehouseHomePage({super.key});
 
@@ -80,21 +80,22 @@ class _WarehouseHomePageState extends ConsumerState<WarehouseHomePage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Halo, ${user?.name ?? 'Gudang'}',
+                      'Halo, ${user?.name ?? 'Admin Gudang'}',
                       style: theme.textTheme.headlineSmall?.copyWith(
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      (user?.hasWarehouseAdminAccess ?? false) &&
-                              !(user?.hasWarehouseAccess ?? false)
-                          ? 'Admin Gudang Luar'
+                      (user?.isUnboundWarehouseAdmin ?? false)
+                          ? 'Admin Gudang belum terikat gudang luar. '
+                                'Hubungi Admin Utama agar akun ini diikat ke '
+                                'satu gudang luar sebelum mengelola stok '
+                                'dan checklist.'
+                          : 'Admin Gudang'
                                 '${user?.stockLocationName != null ? ' ${user!.stockLocationName}' : ''}: '
-                                'kelola qty stok dan checklist gudang luar ini saja, '
-                                'tanpa harga/modal.'
-                          : 'Cek barang pesanan yang sudah terkonfirmasi/final dan sesuaikan '
-                                'qty fisik barang di gudang.',
+                                'kelola qty stok dan checklist gudang luar '
+                                'yang ditugaskan saja, tanpa harga/modal.',
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: AppTheme.mutedText,
                       ),
@@ -117,24 +118,12 @@ class _WarehouseHomePageState extends ConsumerState<WarehouseHomePage> {
                       : '$_pendingTotal pesanan menunggu dicek',
                   onTap: () => context.go(AppRoutes.warehouseChecklists),
                 ),
-                if (user?.hasWarehouseAccess ?? true)
-                  _MenuCard(
-                    icon: Icons.inventory_2_outlined,
-                    title: (user?.hasWarehouseAdminAccess ?? false)
-                        ? 'Barang Gudang Store'
-                        : 'Barang & Qty',
-                    subtitle: 'Lihat stok store dan edit qty fisik saja',
-                    onTap: () => context.go(AppRoutes.warehouseStoreProducts),
-                  ),
-                if (user?.hasWarehouseAdminAccess ?? false)
-                  _MenuCard(
-                    icon: Icons.warehouse_outlined,
-                    title: 'Barang Gudang Luar',
-                    subtitle:
-                        'Tambah, hapus, dan edit qty stok gudang luar ini',
-                    onTap: () =>
-                        context.go(AppRoutes.warehouseExternalProducts),
-                  ),
+                _MenuCard(
+                  icon: Icons.warehouse_outlined,
+                  title: 'Barang Gudang Luar',
+                  subtitle: 'Tambah, hapus, dan edit qty stok gudang luar ini',
+                  onTap: () => context.go(AppRoutes.warehouseProducts),
+                ),
                 // Akun multi-akses: jalan pintas area sales juga tampil.
                 if (user?.hasSalesAccess ?? false)
                   _MenuCard(

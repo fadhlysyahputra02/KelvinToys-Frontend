@@ -51,7 +51,7 @@ class AppRoutes {
   static const String adminNotifications = '/admin/notifikasi';
   static const String adminReports = '/admin/laporan';
 
-  /// Satu halaman Akun Karyawan (Sales/Gudang/Admin Gudang multi-akses)
+  /// Satu halaman Akun Karyawan (Sales/Admin Gudang multi-akses)
   /// menggantikan halaman pengguna sales/gudang/admin gudang terpisah.
   static const String adminEmployees = '/admin/akun-karyawan';
 
@@ -59,6 +59,9 @@ class AppRoutes {
   static const String adminSalesUsers = '/admin/pengguna-sales';
   static const String adminWarehouseUsers = '/admin/pengguna-gudang';
   static const String adminStockLocations = '/admin/gudang-luar';
+
+  /// Form transfer item dari Store ke gudang luar (Admin Utama).
+  static const String adminStockTransfer = '/admin/transfer-stok';
   static const String adminWarehouseChecklists = '/admin/checklist-gudang';
   static String adminWarehouseChecklistDetail(int orderId) =>
       '/admin/checklist-gudang/$orderId';
@@ -85,18 +88,17 @@ class AppRoutes {
   static const String salesReturns = '/sales/retur';
   static String salesReturnDetail(int id) => '/sales/retur/$id';
 
-  // Warehouse (gudang) canonical paths
+  // Area Admin Gudang canonical paths. Area gudang store lama sudah
+  // dihapus; path barang lama ber-query `area=store`/`area=luar`
+  // dialihkan router ke [warehouseProducts].
   static const String warehouseHome = '/gudang/home';
   static const String warehouseChecklists = '/gudang/checklist';
   static String warehouseChecklistDetail(int orderId) =>
       '/gudang/checklist/$orderId';
+
+  /// Barang & qty gudang luar yang ditugaskan ke Admin Gudang.
   static const String warehouseProducts = '/gudang/barang';
-
-  /// Barang gudang store (akses Gudang) untuk akun yang juga Admin Gudang.
-  static const String warehouseStoreProducts = '/gudang/barang?area=store';
-
-  /// Barang gudang luar (akses Admin Gudang) untuk akun multi-akses.
-  static const String warehouseExternalProducts = '/gudang/barang?area=luar';
+  static const String warehouseStockMovements = '/gudang/riwayat-stok';
   static const String warehouseNotifications = '/gudang/notifikasi';
 
   /// Beranda gabungan karyawan multi-akses (menu/jalan pintas semua akses).
@@ -106,14 +108,12 @@ class AppRoutes {
   static String homeFor(UserRole role) => switch (role) {
     UserRole.administrator => adminHome,
     UserRole.sales => salesHome,
-    UserRole.warehouse => warehouseHome,
     UserRole.warehouseAdmin => warehouseHome,
   };
 
   static String productsFor(UserRole role) => switch (role) {
     UserRole.administrator => adminProducts,
     UserRole.sales => salesProducts,
-    UserRole.warehouse => warehouseProducts,
     UserRole.warehouseAdmin => warehouseProducts,
   };
 
@@ -155,7 +155,6 @@ class AppRoutes {
   static String notificationsFor(UserRole role) => switch (role) {
     UserRole.administrator => adminNotifications,
     UserRole.sales => salesNotifications,
-    UserRole.warehouse => warehouseNotifications,
     UserRole.warehouseAdmin => warehouseNotifications,
   };
 
@@ -229,6 +228,7 @@ class AppRoutes {
         path == adminSalesUsers ||
         path == adminWarehouseUsers ||
         path == adminStockLocations ||
+        path == adminStockTransfer ||
         path == adminWarehouseChecklists ||
         path == adminPrinter ||
         path == adminSettings ||
@@ -243,6 +243,7 @@ class AppRoutes {
         path == warehouseHome ||
         path == warehouseChecklists ||
         path == warehouseProducts ||
+        path == warehouseStockMovements ||
         path == warehouseNotifications ||
         path == employeeHome;
   }
@@ -406,7 +407,7 @@ class AppRoutes {
         : user.hasSalesAccess
         ? UserRole.sales
         : user.hasWarehouseAreaAccess
-        ? UserRole.warehouse
+        ? UserRole.warehouseAdmin
         : user.role;
     return mapLegacyPath(path, role: effectiveRole);
   }
@@ -454,7 +455,6 @@ class AppRoutes {
     final allowedPrefix = switch (role) {
       UserRole.administrator => '/admin/',
       UserRole.sales => '/sales/',
-      UserRole.warehouse => '/gudang/',
       UserRole.warehouseAdmin => '/gudang/',
     };
     if (!path.startsWith(allowedPrefix)) {
@@ -470,7 +470,7 @@ class AppRoutes {
 
   /// Seperti [sanitizeInternalRedirect], tetapi menerima semua area
   /// yang sesuai akses akun (mis. `/sales/...` dan `/gudang/...` untuk
-  /// akun Sales + Gudang) dan menolak area tanpa akses.
+  /// akun Sales + Admin Gudang) dan menolak area tanpa akses.
   static String? sanitizeInternalRedirectForUser(
     String? raw, {
     required UserAccount user,
@@ -522,7 +522,7 @@ class AppRoutes {
       return true;
     }
     if (user.hasWarehouseAreaAccess &&
-        _matchesKnownRolePath(path, UserRole.warehouse)) {
+        _matchesKnownRolePath(path, UserRole.warehouseAdmin)) {
       return true;
     }
     return false;
@@ -548,6 +548,7 @@ class AppRoutes {
         adminReports,
         adminEmployees,
         adminStockLocations,
+        adminStockTransfer,
         adminWarehouseChecklists,
         adminPrinter,
         adminSettings,
@@ -575,6 +576,7 @@ class AppRoutes {
         warehouseHome,
         warehouseChecklists,
         warehouseProducts,
+        warehouseStockMovements,
         warehouseNotifications,
       };
       if (warehouseStaticPaths.contains(path)) return true;

@@ -6,20 +6,28 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/indonesian_date.dart';
 import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/responsive_center_container.dart';
+import '../../auth/domain/user_account.dart';
+import '../../auth/presentation/auth_controller.dart';
 import '../data/warehouse_repository.dart';
 import '../domain/warehouse_models.dart';
 
-/// Detail checklist satu pesanan. Gudang mencentang item yang sudah
-/// diambil lalu menandai selesai; admin ([readOnly]) hanya memantau.
+/// Detail checklist satu pesanan, berkelompok per lokasi.
+///
+/// Admin Utama ([adminMode]) bisa checklist item semua lokasi.
+/// Admin Gudang hanya bisa checklist item gudang luar yang
+/// ditugaskan kepadanya; kelompok lokasi lain tampil hanya-baca
+/// dengan status hasil checklist-nya tersinkron di halaman ini.
+/// Stok satu lokasi hanya berkurang setelah checklist lokasi itu
+/// lengkap.
 class WarehouseChecklistDetailPage extends ConsumerStatefulWidget {
   const WarehouseChecklistDetailPage({
     required this.orderId,
-    this.readOnly = false,
+    this.adminMode = false,
     super.key,
   });
 
   final int orderId;
-  final bool readOnly;
+  final bool adminMode;
 
   @override
   ConsumerState<WarehouseChecklistDetailPage> createState() =>
@@ -30,7 +38,40 @@ class _WarehouseChecklistDetailPageState
     extends ConsumerState<WarehouseChecklistDetailPage> {
   bool _isLoading = true;
   bool _isSubmitting = false;
-  final Set<int> _busyItemIds = <int>{};
+
+  /// Item yang sedang disimpan, dikunci per lokasi + item karena item
+  /// yang sama bisa muncul di kelompok lokasi berbeda.
+  final Set<String> _busyItemKeys = <String>{};
+
+  static String _itemKey(WarehouseChecklistLocationGroup group, int itemId) =>
+      '${group.location.type.apiValue}-${group.location.id}-$itemId';
+
+  UserAccount? get _currentUser {
+    final auth = ref.read(authControllerProvider);
+    return auth is AuthAuthenticated ? auth.user : null;
+  }
+
+  /// Kelompok lokasi ini boleh dicentang pengguna yang login?
+  ///
+  /// Flag backend `can_mutate` menentukan bila ada. Tanpa flag:
+  /// Admin Utama semua lokasi, Admin Gudang hanya gudang luar yang
+  /// ditugaskan (terikat padanya). Payload lama tanpa kelompok
+  /// lokasi dari backend tetap bisa dicentang Admin Gudang seperti
+  /// sebelumnya (backend lama hanya mengirim item tugasnya).
+  bool _canCheckGroup(
+    WarehouseChecklistLocationGroup group, {
+    required bool hasBackendGroups,
+  }) {
+    if (group.canCheck != null) return group.canCheck!;
+    if (widget.adminMode) return true;
+    final user = _currentUser;
+    if (user == null || !user.hasWarehouseAdminAccess) return false;
+    if (!hasBackendGroups) return true;
+    return group.location.isExternal &&
+        user.stockLocationId != null &&
+        group.location.id == user.stockLocationId;
+  }
+
   ApiFailure? _error;
   WarehouseChecklistDetail? _detail;
 
@@ -63,9 +104,14 @@ class _WarehouseChecklistDetailPageState
     }
   }
 
-  Future<void> _toggleItem(WarehouseChecklistItem item, bool value) async {
-    if (_busyItemIds.contains(item.id)) return;
-    setState(() => _busyItemIds.add(item.id));
+  Future<void> _toggleItem(
+    WarehouseChecklistLocationGroup group,
+    WarehouseChecklistItem item,
+    bool value,
+  ) async {
+    final key = _itemKey(group, item.id);
+    if (_busyItemKeys.contains(key)) return;
+    setState(() => _busyItemKeys.add(key));
     try {
       final detail = await ref
           .read(warehouseRepositoryProvider)
@@ -73,6 +119,7 @@ class _WarehouseChecklistDetailPageState
             orderId: widget.orderId,
             itemId: item.id,
             isChecked: value,
+            stockLocationId: group.location.id == 0 ? null : group.location.id,
           );
       if (!mounted) return;
       setState(() => _detail = detail);
@@ -80,7 +127,7 @@ class _WarehouseChecklistDetailPageState
       AppSnackBar.showError(failure.message);
       await _load();
     } finally {
-      if (mounted) setState(() => _busyItemIds.remove(item.id));
+      if (mounted) setState(() => _busyItemKeys.remove(key));
     }
   }
 
@@ -91,8 +138,9 @@ class _WarehouseChecklistDetailPageState
         title: const Text('Tandai checklist selesai?'),
         content: Text(
           'Pastikan semua barang ${group.label} sudah diambil sesuai '
-          'qty lokasi ini. Checklist lokasi lain tidak ikut selesai, '
-          'dan checklist ini masih bisa dibuka lagi bila perlu.',
+          'qty lokasi ini. Setelah checklist lokasi ini lengkap, stok '
+          'lokasi ini berkurang. Checklist lokasi lain tidak ikut '
+          'selesai, dan checklist ini masih bisa dibuka lagi bila perlu.',
         ),
         actions: [
           TextButton(
@@ -119,7 +167,7 @@ class _WarehouseChecklistDetailPageState
       if (!mounted) return;
       setState(() => _detail = detail);
       AppSnackBar.showSuccess(
-        'Checklist gudang selesai. Admin dan sales diberi tahu.',
+        'Checklist ${group.label} selesai; stok lokasi ini berkurang.',
       );
     } on ApiFailure catch (failure) {
       AppSnackBar.showError(failure.message);
@@ -266,15 +314,22 @@ class _WarehouseChecklistDetailPageState
                       ),
                     ),
                   ],
-                  if (widget.readOnly) ...[
-                    const SizedBox(height: 10),
-                    Text(
-                      'Mode pantau admin: centang dan penyelesaian dilakukan '
-                      'oleh akun gudang.',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: AppTheme.mutedText,
-                      ),
+                  const SizedBox(height: 10),
+                  Text(
+                    widget.adminMode
+                        ? 'Admin Utama bisa checklist semua lokasi. Hasil '
+                              'checklist Admin Gudang tiap gudang luar '
+                              'tampil tersinkron di kelompok lokasinya.'
+                        : 'Anda hanya bisa checklist item gudang luar yang '
+                              'ditugaskan. Lokasi lain tampil hanya-baca '
+                              'dengan status tersinkron.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: AppTheme.mutedText,
                     ),
+                  ),
+                  if (summary.deductionStatus.displayLabel != null) ...[
+                    const SizedBox(height: 8),
+                    _DeductionChip(status: summary.deductionStatus),
                   ],
                 ],
               ),
@@ -284,117 +339,254 @@ class _WarehouseChecklistDetailPageState
           // Satu kelompok per lokasi pengambilan: qty item adalah qty
           // lokasi itu saja (Stock Gudang Store / Stock Gudang Luar).
           for (final group in detail.displayGroups) ...[
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Column(
+            Builder(
+              builder: (context) {
+                final canCheck = _canCheckGroup(
+                  group,
+                  hasBackendGroups: detail.groups.isNotEmpty,
+                );
+                return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            group.label,
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              color: theme.colorScheme.primary,
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    group.label,
+                                    style: theme.textTheme.titleMedium
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.bold,
+                                          color: theme.colorScheme.primary,
+                                        ),
+                                  ),
+                                  Text(
+                                    'Barang yang harus diambil dari lokasi ini '
+                                    '(${group.items.length} item • '
+                                    '${group.totalPieces} pcs) • '
+                                    '${group.effectiveCheckedItems}/'
+                                    '${group.effectiveTotalItems} dicek • '
+                                    '${group.status.displayLabel}',
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: AppTheme.mutedText,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      if (group.deductionStatus.displayLabel !=
+                                          null)
+                                        _DeductionChip(
+                                          status: group.deductionStatus,
+                                        )
+                                      else
+                                        Text(
+                                          'Stok lokasi ini berkurang setelah '
+                                          'checklist lokasi ini lengkap.',
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
+                                                color: AppTheme.mutedText,
+                                              ),
+                                        ),
+                                      if (group.isCompleted &&
+                                          group.completedBy != null)
+                                        Text(
+                                          'Selesai oleh '
+                                          '${group.completedBy!.displayName}'
+                                          '${group.completedAt != null ? ' • ${formatIndonesianDateTime(group.completedAt!)}' : ''}',
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
+                                                color: const Color(0xFF0F766E),
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                        ),
+                                      if (group.deductedBy != null ||
+                                          group.deductedAt != null)
+                                        Text(
+                                          'Stok berkurang'
+                                          '${group.deductedBy != null ? ' oleh ${group.deductedBy!.displayName}' : ''}'
+                                          '${group.deductedAt != null ? ' • ${formatIndonesianDateTime(group.deductedAt!)}' : ''}',
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
+                                                color: const Color(0xFF0F766E),
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                        ),
+                                    ],
+                                  ),
+                                  if (!canCheck) ...[
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      group.location.isExternal
+                                          ? 'Hanya-baca: checklist lokasi ini '
+                                                'dilakukan Admin Gudang '
+                                                '${group.location.displayLabel} atau '
+                                                'Admin Utama; statusnya tersinkron '
+                                                'di sini.'
+                                          : 'Hanya-baca: checklist Store '
+                                                'dilakukan Admin Utama; statusnya '
+                                                'tersinkron di sini.',
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            color: AppTheme.mutedText,
+                                            fontStyle: FontStyle.italic,
+                                          ),
+                                    ),
+                                  ],
+                                ],
+                              ),
                             ),
-                          ),
-                          Text(
-                            'Barang yang harus diambil dari lokasi ini '
-                            '(${group.items.length} item • '
-                            '${group.totalPieces} pcs) • '
-                            '${group.effectiveCheckedItems}/'
-                            '${group.effectiveTotalItems} dicek • '
-                            '${group.status.displayLabel}',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: AppTheme.mutedText,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    for (final item in group.items)
-                      CheckboxListTile(
-                        value: item.isChecked,
-                        onChanged:
-                            widget.readOnly ||
-                                group.isCompleted ||
-                                _busyItemIds.contains(item.id)
-                            ? null
-                            : (value) => _toggleItem(item, value ?? false),
-                        controlAffinity: ListTileControlAffinity.leading,
-                        title: Text(
-                          '${item.itemCode} — ${item.productName}',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            decoration: item.isChecked
-                                ? TextDecoration.lineThrough
-                                : null,
-                            color: item.isChecked ? AppTheme.mutedText : null,
-                          ),
-                        ),
-                        subtitle: Text(
-                          [
-                            item.qtyLabel,
-                            if (item.isChecked && item.checkedBy != null)
-                              'Dicek ${item.checkedBy!.displayName}'
-                                  '${item.checkedAt != null ? ' • ${formatIndonesianDateTime(item.checkedAt!)}' : ''}',
-                          ].join('\n'),
-                        ),
-                        secondary: _busyItemIds.contains(item.id)
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : null,
-                      ),
-                    if (!widget.readOnly)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-                        child: group.isCompleted
-                            ? OutlinedButton.icon(
-                                onPressed: _isSubmitting
-                                    ? null
-                                    : () => _reopen(group),
-                                icon: const Icon(Icons.lock_open_outlined),
-                                label: Text(
-                                  'Buka Lagi Checklist ${group.label}',
-                                ),
-                              )
-                            : FilledButton.icon(
-                                onPressed:
-                                    _isSubmitting ||
-                                        group.items.isEmpty ||
-                                        !group.items.every(
-                                          (item) => item.isChecked,
+                            for (final item in group.items)
+                              CheckboxListTile(
+                                value: item.isChecked,
+                                onChanged:
+                                    !canCheck ||
+                                        group.isCompleted ||
+                                        _busyItemKeys.contains(
+                                          _itemKey(group, item.id),
                                         )
                                     ? null
-                                    : () => _complete(group),
-                                icon: const Icon(Icons.fact_check_outlined),
-                                label: Text(
-                                  group.items.every((item) => item.isChecked)
-                                      ? 'Tandai Checklist ${group.label} Selesai'
-                                      : 'Centang semua item ${group.label} '
-                                            'untuk menyelesaikan '
-                                            '(${group.effectiveCheckedItems}/'
-                                            '${group.effectiveTotalItems})',
+                                    : (value) => _toggleItem(
+                                        group,
+                                        item,
+                                        value ?? false,
+                                      ),
+                                controlAffinity:
+                                    ListTileControlAffinity.leading,
+                                title: Text(
+                                  '${item.itemCode} — ${item.productName}',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    decoration: item.isChecked
+                                        ? TextDecoration.lineThrough
+                                        : null,
+                                    color: item.isChecked
+                                        ? AppTheme.mutedText
+                                        : null,
+                                  ),
                                 ),
+                                subtitle: Text(
+                                  [
+                                    item.qtyLabel,
+                                    if (item.isChecked &&
+                                        item.checkedBy != null)
+                                      'Dicek ${item.checkedBy!.displayName}'
+                                          '${item.checkedAt != null ? ' • ${formatIndonesianDateTime(item.checkedAt!)}' : ''}',
+                                  ].join('\n'),
+                                ),
+                                secondary:
+                                    _busyItemKeys.contains(
+                                      _itemKey(group, item.id),
+                                    )
+                                    ? const SizedBox(
+                                        width: 20,
+                                        height: 20,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : null,
                               ),
+                            if (canCheck)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  20,
+                                  8,
+                                  20,
+                                  12,
+                                ),
+                                child: group.isCompleted
+                                    ? OutlinedButton.icon(
+                                        onPressed: _isSubmitting
+                                            ? null
+                                            : () => _reopen(group),
+                                        icon: const Icon(
+                                          Icons.lock_open_outlined,
+                                        ),
+                                        label: Text(
+                                          'Buka Lagi Checklist ${group.label}',
+                                        ),
+                                      )
+                                    : FilledButton.icon(
+                                        onPressed:
+                                            _isSubmitting ||
+                                                group.items.isEmpty ||
+                                                !group.items.every(
+                                                  (item) => item.isChecked,
+                                                )
+                                            ? null
+                                            : () => _complete(group),
+                                        icon: const Icon(
+                                          Icons.fact_check_outlined,
+                                        ),
+                                        label: Text(
+                                          group.items.every(
+                                                (item) => item.isChecked,
+                                              )
+                                              ? 'Tandai Checklist ${group.label} Selesai'
+                                              : 'Centang semua item ${group.label} '
+                                                    'untuk menyelesaikan '
+                                                    '(${group.effectiveCheckedItems}/'
+                                                    '${group.effectiveTotalItems})',
+                                        ),
+                                      ),
+                              ),
+                          ],
+                        ),
                       ),
+                    ),
+                    const SizedBox(height: 12),
                   ],
-                ),
-              ),
+                );
+              },
             ),
-            const SizedBox(height: 12),
           ],
         ],
       ),
+    );
+  }
+}
+
+/// Chip status pengurangan stok satu lokasi dari payload backend.
+class _DeductionChip extends StatelessWidget {
+  const _DeductionChip({required this.status});
+
+  final StockDeductionStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = status.displayLabel;
+    if (label == null) return const SizedBox.shrink();
+    final deducted = status == StockDeductionStatus.deducted;
+    return Chip(
+      avatar: Icon(
+        deducted ? Icons.inventory_2_outlined : Icons.hourglass_top_outlined,
+        size: 16,
+        color: deducted ? const Color(0xFF0F766E) : AppTheme.deepOrange,
+      ),
+      label: Text(label),
+      backgroundColor: deducted
+          ? const Color(0xFFCCFBF1)
+          : AppTheme.orangeSoftPill,
+      side: BorderSide(
+        color: deducted ? const Color(0xFF99F6E4) : AppTheme.orangeBorderTint,
+      ),
+      labelStyle: TextStyle(
+        color: deducted ? const Color(0xFF0F3D38) : AppTheme.deepOrange,
+        fontWeight: FontWeight.w600,
+      ),
+      visualDensity: VisualDensity.compact,
     );
   }
 }

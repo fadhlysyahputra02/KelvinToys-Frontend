@@ -46,6 +46,7 @@ import '../features/sales/presentation/sale_detail_page.dart';
 import '../features/sales/presentation/transactions_page.dart';
 import '../features/settings/presentation/admin_settings_page.dart';
 import '../features/stock_locations/presentation/admin_stock_locations_page.dart';
+import '../features/stock_locations/presentation/admin_stock_transfer_page.dart';
 import '../features/warehouse/presentation/warehouse_checklist_detail_page.dart';
 import '../features/warehouse/presentation/warehouse_checklists_page.dart';
 import '../features/warehouse/presentation/warehouse_home_page.dart';
@@ -200,18 +201,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           return homePath;
         }
 
-        // Barang gudang luar/store dibedakan query `area` untuk akun
-        // yang punya akses Gudang dan Admin Gudang sekaligus.
-        if (location == AppRoutes.warehouseProducts) {
-          final area = state.uri.queryParameters['area'];
-          if (area == 'luar' && !user.hasWarehouseAdminAccess) {
-            pendingRedirect = null;
-            return homePath;
-          }
-          if (area == 'store' && !user.hasWarehouseAccess) {
-            pendingRedirect = null;
-            return homePath;
-          }
+        // Path barang gudang lama ber-query `area=store`/`area=luar`
+        // sudah tidak dipakai (role gudang store dihapus); arahkan ke
+        // barang gudang luar Admin Gudang.
+        if (location == AppRoutes.warehouseProducts &&
+            state.uri.queryParameters.containsKey('area')) {
+          pendingRedirect = null;
+          return AppRoutes.warehouseProducts;
         }
 
         final mappedLegacy = AppRoutes.mapLegacyPathForUser(
@@ -394,7 +390,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: AppRoutes.adminMovements,
             name: 'admin_movements',
-            builder: (context, state) => const StockMovementsPage(),
+            builder: (context, state) =>
+                StockMovementsPage(queryParameters: state.uri.queryParameters),
           ),
           GoRoute(
             path: AppRoutes.adminCustomers,
@@ -565,7 +562,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 AdminReportsPage(queryParameters: state.uri.queryParameters),
           ),
           // Satu halaman Akun Karyawan multi-akses menggantikan
-          // halaman pengguna sales/gudang/admin gudang terpisah;
+          // halaman pengguna sales/admin gudang terpisah;
           // path lama dialihkan ke sini oleh redirect di atas.
           GoRoute(
             path: AppRoutes.adminEmployees,
@@ -579,6 +576,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const AdminStockLocationsPage(),
           ),
           GoRoute(
+            path: AppRoutes.adminStockTransfer,
+            name: 'admin_stock_transfer',
+            onExit: confirmFormExit,
+            builder: (context, state) => const AdminStockTransferPage(),
+          ),
+          GoRoute(
             path: AppRoutes.adminWarehouseChecklists,
             name: 'admin_warehouse_checklists',
             builder: (context, state) =>
@@ -590,7 +593,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => withPositiveId(
               state.pathParameters['id'],
               UserRole.administrator,
-              (id) => WarehouseChecklistDetailPage(orderId: id, readOnly: true),
+              // Admin Utama bisa checklist semua lokasi.
+              (id) =>
+                  WarehouseChecklistDetailPage(orderId: id, adminMode: true),
             ),
           ),
           GoRoute(
@@ -717,7 +722,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const NotificationsPage(),
           ),
 
-          // --- Warehouse (Gudang) Canonical Routes ---
+          // --- Admin Gudang Canonical Routes ---
           GoRoute(
             path: AppRoutes.warehouseHome,
             name: 'warehouse_home',
@@ -733,26 +738,22 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             name: 'warehouse_checklist_detail',
             builder: (context, state) => withPositiveId(
               state.pathParameters['id'],
-              UserRole.warehouse,
+              UserRole.warehouseAdmin,
               (id) => WarehouseChecklistDetailPage(orderId: id),
             ),
           ),
           GoRoute(
             path: AppRoutes.warehouseProducts,
             name: 'warehouse_products',
-            builder: (context, state) {
-              final area = state.uri.queryParameters['area'];
-              return WarehouseProductsPage(
-                // Key per area agar pindah store <-> gudang luar
-                // memuat ulang daftar yang benar.
-                key: ValueKey('warehouse-products-${area ?? 'default'}'),
-                externalMode: switch (area) {
-                  'luar' => true,
-                  'store' => false,
-                  _ => null,
-                },
-              );
-            },
+            builder: (context, state) => const WarehouseProductsPage(),
+          ),
+          GoRoute(
+            path: AppRoutes.warehouseStockMovements,
+            name: 'warehouse_stock_movements',
+            builder: (context, state) => StockMovementsPage(
+              queryParameters: state.uri.queryParameters,
+              adminGudangMode: true,
+            ),
           ),
           GoRoute(
             path: AppRoutes.warehouseNotifications,

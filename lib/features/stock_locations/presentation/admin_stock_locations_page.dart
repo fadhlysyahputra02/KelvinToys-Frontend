@@ -215,6 +215,16 @@ class _AdminStockLocationsPageState
                 onBack: () => context.go(AppRoutes.adminHome),
                 backTooltip: 'Kembali ke Beranda Admin',
                 actions: [
+                  OutlinedButton.icon(
+                    onPressed: () => context.push(AppRoutes.adminMovements),
+                    icon: const Icon(Icons.history_outlined, size: 18),
+                    label: const Text('Riwayat Pergerakan'),
+                  ),
+                  FilledButton.icon(
+                    onPressed: () => context.push(AppRoutes.adminStockTransfer),
+                    icon: const Icon(Icons.swap_horiz_outlined, size: 18),
+                    label: const Text('Transfer Stok'),
+                  ),
                   FilledButton.icon(
                     onPressed: _isSubmitting ? null : _createLocation,
                     icon: const Icon(Icons.add, size: 18),
@@ -336,7 +346,7 @@ class _AdminStockLocationsPageState
                     title: const Text('Akun Admin Gudang'),
                     subtitle: const Text(
                       'Buat dan ubah akun Admin Gudang (bisa digabung '
-                      'akses Sales/Gudang) di halaman Akun Karyawan.',
+                      'akses Sales) di halaman Akun Karyawan.',
                     ),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => context.go(AppRoutes.adminEmployees),

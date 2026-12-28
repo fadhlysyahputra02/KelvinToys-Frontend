@@ -132,7 +132,7 @@ class WarehouseChecklistData {
   }
 
   /// Dokumen checklist per lokasi dari groups backend
-  /// (`GET /warehouse/checklists/{orderId}`), sumber kebenaran print
+  /// (`GET /checklists/{orderId}`), sumber kebenaran print
   /// karena sale/invoice tetap agregat tanpa rincian lokasi.
   static List<WarehouseChecklistData> listFromGroups(
     InvoiceData invoice,
