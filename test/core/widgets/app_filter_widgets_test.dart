@@ -129,6 +129,82 @@ void main() {
     });
   });
 
+  group('AppSearchableDropdown', () {
+    Widget picker({required ValueChanged<int?> onChanged, int? value = 1}) {
+      return StatefulBuilder(
+        builder: (context, setState) {
+          return AppSearchableDropdown<int>(
+            label: 'Barang',
+            value: value,
+            searchHint: 'Cari kode atau nama barang',
+            emptyMessage: 'Barang tidak ditemukan. Coba kata kunci lain.',
+            options: const [
+              AppFilterOption<int>(value: 1, label: 'OCT-2000 — BLOCK 120PCS'),
+              AppFilterOption<int>(value: 2, label: 'OCT-123 — MOBIL REMOTE'),
+              AppFilterOption<int>(value: 3, label: 'KT-9 — BONEKA BERUANG'),
+            ],
+            onChanged: (next) {
+              onChanged(next);
+              setState(() => value = next);
+            },
+          );
+        },
+      );
+    }
+
+    testWidgets('filter berdasarkan kode menyisakan barang cocok saja', (
+      tester,
+    ) async {
+      int? selected = 1;
+      await tester.pumpWidget(_wrap(picker(onChanged: (v) => selected = v)));
+
+      await tester.enterText(find.byType(TextField), 'oct-123');
+      await tester.pump();
+
+      expect(find.text('OCT-123 — MOBIL REMOTE'), findsOneWidget);
+      expect(find.text('1 barang cocok'), findsOneWidget);
+      expect(selected, 2);
+    });
+
+    testWidgets('filter berdasarkan nama lalu memilih hasil dari menu', (
+      tester,
+    ) async {
+      int? selected = 1;
+      await tester.pumpWidget(_wrap(picker(onChanged: (v) => selected = v)));
+
+      await tester.enterText(find.byType(TextField), 'boneka');
+      await tester.pump();
+      expect(find.text('KT-9 — BONEKA BERUANG'), findsOneWidget);
+      expect(selected, 3);
+
+      await tester.enterText(find.byType(TextField), 'oct');
+      await tester.pump();
+      expect(find.text('2 barang cocok'), findsOneWidget);
+      await tester.tap(find.byType(DropdownButtonFormField<int>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OCT-2000 — BLOCK 120PCS').last);
+      await tester.pumpAndSettle();
+      expect(selected, 1);
+    });
+
+    testWidgets('kata kunci tanpa hasil menampilkan pesan tidak ditemukan', (
+      tester,
+    ) async {
+      int? selected = 1;
+      await tester.pumpWidget(_wrap(picker(onChanged: (v) => selected = v)));
+
+      await tester.enterText(find.byType(TextField), 'tidakada');
+      await tester.pump();
+
+      expect(
+        find.text('Barang tidak ditemukan. Coba kata kunci lain.'),
+        findsOneWidget,
+      );
+      expect(find.byType(DropdownButtonFormField<int>), findsNothing);
+      expect(selected, isNull);
+    });
+  });
+
   group('AppEmptyState', () {
     testWidgets('shows icon, title, and message', (tester) async {
       await tester.pumpWidget(
@@ -223,8 +299,10 @@ void main() {
       ];
       expect(tops.toSet(), hasLength(1));
       // Primary action ends at the content right edge (16px page padding).
-      expect(tester.getBottomRight(find.text('Tambah Barang')).dx,
-          greaterThan(1300));
+      expect(
+        tester.getBottomRight(find.text('Tambah Barang')).dx,
+        greaterThan(1300),
+      );
     });
   });
 
