@@ -27,6 +27,7 @@ import '../../inventory/domain/inventory_product.dart';
 import '../../inventory/domain/stock_movement.dart';
 import '../../inventory/domain/stock_operation.dart';
 import '../../inventory/domain/stock_receipt.dart';
+import '../../inventory/presentation/stock_movement_card.dart';
 import '../../orders/data/orders_repository.dart';
 import '../../orders/domain/order.dart';
 import '../../orders/presentation/orders_controller.dart';
@@ -2475,18 +2476,14 @@ class _UnifiedProductDetailPageState
         }
         return Column(
           children: [
+            // Kartu event yang sama dengan Riwayat Stok admin_gudang:
+            // narasi pelaku/qty/lokasi/sisa, saldo per lokasi + total,
+            // pelaku nama + username, waktu WIB lengkap, referensi,
+            // alasan. Bukan format lama "label (+N pcs) / Saldo / Oleh".
             ...page.items.map(
-              (m) => ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(
-                  '${m.movementTypeLabel}'
-                  '${m.stockBucket != null ? ' (${m.stockBucket!.displayLabel})' : ''} '
-                  '(${m.quantityDelta >= 0 ? '+${m.quantityDelta}' : '${m.quantityDelta}'} pcs)',
-                ),
-                subtitle: Text(
-                  'Saldo: ${m.balanceBefore} → ${m.balanceAfter} pcs • '
-                  'Oleh ${m.actorName}',
-                ),
+              (m) => Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: StockMovementCard(movement: m, showProduct: false),
               ),
             ),
             _HistoryPager(

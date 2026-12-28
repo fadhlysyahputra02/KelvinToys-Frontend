@@ -725,7 +725,8 @@ void main() {
 
       expect(find.textContaining('KT-001'), findsOneWidget);
       expect(find.textContaining('KT-002'), findsOneWidget);
-      expect(find.text('Store → Gudang Luar A'), findsOneWidget);
+      // Chip lokasi + baris detail Lokasi pada kartu event.
+      expect(find.text('Store → Gudang Luar A'), findsWidgets);
       expect(find.textContaining('Saldo'), findsWidgets);
 
       // Filter movement_type transfer: entri checklist tersaring

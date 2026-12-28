@@ -5,14 +5,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/routes.dart';
-import '../../../core/theme/app_theme.dart';
-import '../../../core/utils/indonesian_date.dart';
 import '../../../core/widgets/app_filter_widgets.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
 import '../../stock_locations/data/stock_locations_repository.dart';
 import '../../stock_locations/domain/stock_location.dart';
 import '../domain/stock_movement.dart';
+import 'stock_movement_card.dart';
 import 'stock_movements_controller.dart';
 
 /// Riwayat pergerakan stok dengan filter lokasi, jenis pergerakan
@@ -312,7 +311,7 @@ class _StockMovementsPageState extends ConsumerState<StockMovementsPage> {
                 ...state.items.map(
                   (movement) => Padding(
                     padding: const EdgeInsets.only(bottom: 10),
-                    child: _MovementCard(movement: movement),
+                    child: StockMovementCard(movement: movement),
                   ),
                 ),
                 if (state.pagination != null)
@@ -367,124 +366,6 @@ class _StockMovementsPageState extends ConsumerState<StockMovementsPage> {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _MovementCard extends StatelessWidget {
-  const _MovementCard({required this.movement});
-
-  final StockMovement movement;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final delta = movement.quantityDelta;
-    // Transfer gabungan menampilkan qty yang dipindahkan, bukan
-    // selisih bertanda satu lokasi.
-    final deltaLabel = movement.isCombinedTransfer
-        ? '${delta.abs()} pcs'
-        : '${delta >= 0 ? '+' : ''}$delta pcs';
-    final bucket = movement.stockBucket;
-    final headline =
-        movement.headlineLabel +
-        (bucket != null && !movement.headlineLabel.contains(bucket.displayLabel)
-            ? ' (${bucket.displayLabel})'
-            : '');
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Text(
-                    '${movement.productCode} — ${movement.productName}',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Chip(
-                  label: Text(deltaLabel),
-                  visualDensity: VisualDensity.compact,
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              headline,
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                Chip(
-                  avatar: const Icon(Icons.category_outlined, size: 16),
-                  label: Text(movement.category.displayLabel),
-                  visualDensity: VisualDensity.compact,
-                ),
-                if (movement.locationLabel != null)
-                  Chip(
-                    avatar: const Icon(Icons.location_on_outlined, size: 16),
-                    label: Text(movement.locationLabel!),
-                    visualDensity: VisualDensity.compact,
-                  ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            _DetailLine(label: 'Saldo', value: movement.balanceSummaryLabel),
-            _DetailLine(label: 'Pelaku', value: movement.actorLabel),
-            if (movement.createdAt != null)
-              _DetailLine(
-                label: 'Waktu',
-                value: formatIndonesianDateTimeWib(movement.createdAt!),
-              ),
-            if (movement.referenceDisplay != null)
-              _DetailLine(
-                label: 'Referensi',
-                value: movement.referenceDisplay!,
-              ),
-            if (movement.reasonLabel != null)
-              _DetailLine(label: 'Alasan', value: movement.reasonLabel!),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _DetailLine extends StatelessWidget {
-  const _DetailLine({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final labelStyle = theme.textTheme.bodyMedium?.copyWith(
-      color: AppTheme.mutedText,
-    );
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 3),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(width: 84, child: Text(label, style: labelStyle)),
-          Text(':', style: labelStyle),
-          const SizedBox(width: 8),
-          Expanded(child: Text(value, style: theme.textTheme.bodyMedium)),
-        ],
       ),
     );
   }

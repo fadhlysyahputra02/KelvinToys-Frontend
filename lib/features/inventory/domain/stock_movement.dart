@@ -121,6 +121,10 @@ class StockMovement {
     this.locationBalanceAfter,
     this.direction,
     this.movementIds = const <int>[],
+    this.orderId,
+    this.orderNumber,
+    this.checklistId,
+    this.transferId,
   });
 
   final int id;
@@ -180,6 +184,14 @@ class StockMovement {
 
   /// ID baris movement mentah di balik event gabungan ini.
   final List<int> movementIds;
+
+  /// Pesanan terkait (checklist/penjualan) bila payload menyediakannya.
+  final int? orderId;
+  final String? orderNumber;
+
+  /// ID checklist/transfer terkait bila payload menyediakannya.
+  final int? checklistId;
+  final int? transferId;
 
   StockMovementCategory get category =>
       StockMovementCategory.fromMovementType(movementType);
@@ -244,6 +256,173 @@ class StockMovement {
     return '-';
   }
 
+  /// Nama pendek pelaku untuk narasi: username lebih dulu
+  /// (mis. `gudang1`), lalu nama tampil.
+  String get actorShortLabel {
+    final username = actorUsername.trim();
+    if (username.isNotEmpty && username != '-') return username;
+    final name = actorName.trim();
+    if (name.isNotEmpty && name != '-') return name;
+    return '-';
+  }
+
+  bool get isChecklistDeduction =>
+      category == StockMovementCategory.checklistDeduction;
+
+  /// Transfer balik gudang luar ke Store: admin_gudang menurunkan
+  /// qty gudang luarnya, selisihnya kembali ke Store.
+  bool get isReturnToStoreTransfer =>
+      isTransfer &&
+      fromLocation?.type == StockLocationType.external &&
+      toLocation?.type == StockLocationType.store;
+
+  /// Hapus baris stok gudang luar: qty baris itu kembali ke Store.
+  /// Dibedakan dari turun qty biasa lewat catatan/label backend
+  /// (`notes`/`reason`/`label` memuat "hapus"); bila backend tidak
+  /// mengirim penanda itu, event tetap tampil jelas sebagai turun
+  /// qty kembali ke Store dengan sisa lokasi asal.
+  bool get isExternalStockRowDeletion {
+    if (!isReturnToStoreTransfer) return false;
+    final marker = <String?>[
+      reason,
+      notes,
+      backendLabel,
+      referenceLabel,
+    ].whereType<String>().join(' ').toLowerCase();
+    return marker.contains('hapus') ||
+        marker.contains('delete') ||
+        marker.contains('removed');
+  }
+
+  /// Qty yang benar-benar berpindah/berkurang pada event ini.
+  ///
+  /// Transfer gabungan tanpa filter lokasi dikirim backend dengan
+  /// `quantity_delta: 0` (total tidak berubah) dan qty pindahan di
+  /// `quantity`; nilai itu yang dipakai, tidak pernah tampil `+0`.
+  int get eventQuantity {
+    if (isTransfer) {
+      if (quantityDelta != 0) return quantityDelta.abs();
+      if (fromBalanceBefore != null && fromBalanceAfter != null) {
+        return (fromBalanceBefore! - fromBalanceAfter!).abs();
+      }
+      if (toBalanceBefore != null && toBalanceAfter != null) {
+        return (toBalanceAfter! - toBalanceBefore!).abs();
+      }
+      return 0;
+    }
+    return quantityDelta.abs();
+  }
+
+  /// Saldo lokasi event setelah kejadian (sisi lokasi terkait,
+  /// bukan total), defensif terhadap field yang belum dikirim.
+  int? get locationBalanceAfterResolved =>
+      locationBalanceAfter ??
+      fromBalanceAfter ??
+      toBalanceAfter ??
+      balanceAfter;
+
+  /// Narasi satu kalimat yang menjelaskan event ini, sama jelasnya
+  /// untuk semua jenis pergerakan.
+  ///
+  /// Transfer: `gudang1 memindahkan sebanyak 10 pcs dari Store ke
+  /// Gudang Luar 1, sisa Store 10 pcs, Gudang Luar 1 jadi 10 pcs.`
+  /// Turun qty/hapus baris gudang luar: `gudang1 menurunkan qty
+  /// Gudang Luar 1 sebanyak 4 pcs dan memindahkan kembali ke Store,
+  /// sisa Gudang Luar 1 6 pcs, Store jadi 14 pcs.`
+  /// Checklist: `gudang1 menyelesaikan checklist pesanan ORD-001 di
+  /// Gudang Luar 1: stok berkurang 5 pcs, sisa Gudang Luar 1 4 pcs.`
+  /// Event lain: label Indonesia + arah perubahan + sisa lokasi.
+  /// Bagian yang datanya tidak dikirim backend dilewati, tidak
+  /// dikarang.
+  String get narrativeLabel {
+    final actor = actorShortLabel;
+    if (isTransfer) {
+      final qty = eventQuantity;
+      final from = fromLocationLabel;
+      final to = toLocationLabel;
+      final StringBuffer buffer;
+      if (isExternalStockRowDeletion && from != null && to != null) {
+        // Hapus baris stok gudang luar, qty-nya kembali ke Store.
+        buffer = StringBuffer(
+          actor == '-'
+              ? 'Baris stok $from dihapus dan sebanyak $qty pcs '
+                    'dipindahkan kembali ke $to'
+              : '$actor menghapus baris stok $from dan memindahkan '
+                    'kembali sebanyak $qty pcs ke $to',
+        );
+      } else if (isReturnToStoreTransfer && from != null && to != null) {
+        // Admin gudang menurunkan qty gudang luarnya; selisihnya
+        // dipindahkan kembali ke Store.
+        buffer = StringBuffer(
+          actor == '-'
+              ? 'Qty $from diturunkan sebanyak $qty pcs dan '
+                    'dipindahkan kembali ke $to'
+              : '$actor menurunkan qty $from sebanyak $qty pcs dan '
+                    'memindahkan kembali ke $to',
+        );
+      } else {
+        buffer = StringBuffer(
+          actor == '-'
+              ? 'Stok dipindahkan sebanyak $qty pcs'
+              : '$actor memindahkan sebanyak $qty pcs',
+        );
+        if (from != null && to != null) {
+          buffer.write(' dari $from ke $to');
+        } else if (to != null) {
+          buffer.write(' ke $to');
+        } else if (from != null) {
+          buffer.write(' dari $from');
+        }
+      }
+      if (from != null && fromBalanceAfter != null) {
+        buffer.write(', sisa $from $fromBalanceAfter pcs');
+      }
+      if (to != null && toBalanceAfter != null) {
+        buffer.write(', $to jadi $toBalanceAfter pcs');
+      }
+      buffer.write('.');
+      return buffer.toString();
+    }
+    final location = locationLabel;
+    final after = locationBalanceAfterResolved;
+    if (isChecklistDeduction) {
+      final order = orderNumber?.trim();
+      final buffer = StringBuffer(
+        actor == '-'
+            ? 'Checklist pesanan selesai'
+            : '$actor menyelesaikan checklist pesanan',
+      );
+      if (order != null && order.isNotEmpty) buffer.write(' $order');
+      if (location != null) buffer.write(' di $location');
+      buffer.write(': stok berkurang $eventQuantity pcs');
+      if (after != null) {
+        buffer.write(
+          location != null
+              ? ', sisa $location $after pcs'
+              : ', sisa $after pcs',
+        );
+      }
+      buffer.write('.');
+      return buffer.toString();
+    }
+    final buffer = StringBuffer(headlineLabel);
+    if (quantityDelta > 0) {
+      buffer.write(': stok bertambah $eventQuantity pcs');
+    } else if (quantityDelta < 0) {
+      buffer.write(': stok berkurang $eventQuantity pcs');
+    } else {
+      buffer.write(': tidak ada perubahan qty');
+    }
+    if (location != null) buffer.write(' di $location');
+    if (after != null) {
+      buffer.write(
+        location != null ? ', sisa $location $after pcs' : ', sisa $after pcs',
+      );
+    }
+    buffer.write('.');
+    return buffer.toString();
+  }
+
   /// Referensi terbaca; `reference_type` snake_case lama diterjemahkan
   /// (mis. `stock_transfer` → `Transfer Stok #12`), tidak tampil mentah.
   String? get referenceDisplay {
@@ -264,7 +443,7 @@ class StockMovement {
   /// snake_case lama — tidak pernah label mentah.
   String get headlineLabel {
     if (isCombinedTransfer) {
-      final qty = quantityDelta.abs();
+      final qty = eventQuantity;
       final from = fromLocationLabel;
       final to = toLocationLabel;
       if (from != null && to != null) {
@@ -558,6 +737,10 @@ class StockMovement {
       totalBalanceBefore: out.balanceBefore + incoming.balanceBefore,
       totalBalanceAfter: out.balanceAfter + incoming.balanceAfter,
       movementIds: <int>[out.id, incoming.id],
+      orderId: out.orderId ?? incoming.orderId,
+      orderNumber: out.orderNumber ?? incoming.orderNumber,
+      checklistId: out.checklistId ?? incoming.checklistId,
+      transferId: out.transferId ?? incoming.transferId,
     );
   }
 
@@ -582,8 +765,15 @@ class StockMovement {
     }
     final movementType = rawMovementType.toLowerCase();
     final quantity = _intOrNull(json['quantity']);
-    final quantityDelta =
-        _intOrNull(json['quantity_delta'] ?? json['delta']) ?? quantity ?? 0;
+    final rawDelta = _intOrNull(json['quantity_delta'] ?? json['delta']);
+    // Event transfer gabungan: `quantity` adalah qty yang
+    // dipindahkan, sedangkan `quantity_delta` 0 tanpa filter lokasi
+    // (total tetap) atau bertanda sisi filter. Utamakan `quantity`
+    // agar tidak pernah tampil `+0 pcs`.
+    final isTransferType = movementType.contains('transfer');
+    final quantityDelta = isTransferType
+        ? (quantity?.abs() ?? rawDelta?.abs() ?? 0)
+        : (rawDelta ?? quantity ?? 0);
     final fromBalanceBefore = _intOrNull(json['from_balance_before']);
     final fromBalanceAfter = _intOrNull(json['from_balance_after']);
     final toBalanceBefore = _intOrNull(json['to_balance_before']);
@@ -717,6 +907,12 @@ class StockMovement {
                 .whereType<int>()
                 .toList()
           : const <int>[],
+      orderId: _intOrNull(json['order_id'] ?? referenceMap?['order_id']),
+      orderNumber: _stringOrNull(
+        json['order_number'] ?? referenceMap?['order_number'],
+      ),
+      checklistId: _intOrNull(json['checklist_id']),
+      transferId: _intOrNull(json['transfer_id']),
     );
   }
 }
