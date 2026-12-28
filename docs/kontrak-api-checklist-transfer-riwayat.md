@@ -1,9 +1,10 @@
 # Kontrak API Checklist, Transfer, dan Riwayat Stok
 
 Diselaraskan dengan kontrak backend final (backend PR #16, head
-`a988d48`). Semua path di bawah prefix `/api/v1` yang ditambah
-`ApiClient`. Parsing frontend tetap toleran terhadap alias field lama
-supaya payload lama tidak mematahkan UI.
+`8e0fb97` untuk semantik stok gudang luar di bawah). Semua path di
+bawah prefix `/api/v1` yang ditambah `ApiClient`. Parsing frontend
+tetap toleran terhadap alias field lama supaya payload lama tidak
+mematahkan UI.
 
 ## Role dan akun karyawan
 
@@ -79,3 +80,34 @@ supaya payload lama tidak mematahkan UI.
 - Entri menampilkan barang, qty delta, saldo sebelum/sesudah,
   pelaku, waktu, lokasi atau dari-ke, referensi, dan alasan bila
   payload menyediakannya.
+
+## Stok gudang luar = pindahan dari Store (Admin Gudang)
+
+- Tambah barang (`POST /admin-gudang/products` body
+  `{product_id, quantity_pieces, reason?}`): `quantity_pieces`
+  dipindahkan dari stok Store tersedia ke gudang luar, bukan stok
+  baru. Contoh: Store tersedia 300, tambah 5, sisa Store 295.
+- Edit qty (`PATCH /admin-gudang/products/{id}` body
+  `{quantity_pieces, reason?}`): qty naik mengambil selisihnya dari
+  Store, qty turun mengembalikan selisihnya ke Store.
+- Hapus baris (`DELETE /admin-gudang/products/{id}`): qty gudang
+  luar dikembalikan ke Store.
+- Payload tidak berubah dari kontrak sebelumnya; yang berubah
+  semantik server dan field baca stok Store. Frontend mengharapkan
+  `GET /admin-gudang/products` (dan respons POST/PATCH) memuat
+  `store_available_pieces` per item, dan secara toleran juga
+  menerima alias `store_available_stock`/`available_store_pieces`,
+  objek `store_stock {available_pieces, physical_pieces}`, atau
+  entri bertipe `store` di `stock_locations[]`.
+- Keadaan backend PR #16 head `8e0fb97`: semantik pindahan sudah
+  final dan server menolak qty/selisih melebihi stok tersedia
+  Store dengan `422 INSUFFICIENT_AVAILABLE_STOCK` (pesannya tampil
+  di dialog), respons POST/PATCH/DELETE menyertakan
+  `store_quantity_before/after` + `transfer_id` (DELETE juga
+  `returned_to_store_quantity_pieces`). Namun daftar
+  `GET /admin-gudang/products` belum memuat stok Store tersedia
+  per item, jadi selama field itu belum ada UI menjelaskan
+  pindahannya tanpa mengarang angka sisa dan tidak memvalidasi
+  batas di klien; begitu `store_available_pieces` (atau alias di
+  atas) dikirim, tampilan stok Store + perkiraan sisa dan
+  validasi klien langsung aktif tanpa perubahan frontend.

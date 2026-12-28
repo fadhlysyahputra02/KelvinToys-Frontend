@@ -711,6 +711,8 @@ class WarehouseProduct {
     this.stockLocationName,
     this.heldPieces = 0,
     this.inStockLocation = true,
+    this.storeAvailablePieces,
+    this.storePhysicalPieces,
     int? physicalStock,
   }) : physicalStock = physicalStock ?? sellableStock;
 
@@ -740,6 +742,20 @@ class WarehouseProduct {
   /// false = barang katalog belum ada di gudang luar ini.
   final bool inStockLocation;
 
+  /// Stok Store yang tersedia untuk dipindahkan ke gudang luar ini.
+  ///
+  /// Stok gudang luar adalah pindahan dari Store: tambah/naikkan qty
+  /// mengambil dari angka ini, turunkan/hapus mengembalikannya.
+  /// `null` bila payload API belum mengirimnya (daftar
+  /// admin_gudang backend PR #16 head `8e0fb97` baru mengirim qty
+  /// lokasi gudang luar itu sendiri); UI
+  /// saat itu tidak mengarang angka dan menyerahkan penegakan batas
+  /// ke server.
+  final int? storeAvailablePieces;
+
+  /// Stok fisik Store bila payload menyediakannya.
+  final int? storePhysicalPieces;
+
   /// Total reservasi (booking + hold draft) yang menahan stok fisik.
   int get totalReservedStock => reservedStock + tempReservedStock + heldPieces;
 
@@ -759,6 +775,10 @@ class WarehouseProduct {
         message: 'Data barang gudang tidak valid.',
       );
     }
+    final stockLocations = ProductStockLocation.listFromJson(
+      json['stock_locations'],
+    );
+    final storeStock = _storeStockFromJson(json, stockLocations);
     return WarehouseProduct(
       id: json['id'] as int,
       itemCode: _stringOr(json['item_code'], '-'),
@@ -780,9 +800,9 @@ class WarehouseProduct {
       unsellableStock: _intOr(json['unsellable_stock'], 0),
       isActive: json['is_active'] != false,
       version: _intOr(json['version'], 1),
-      stockLocations: ProductStockLocation.listFromJson(
-        json['stock_locations'],
-      ),
+      stockLocations: stockLocations,
+      storeAvailablePieces: storeStock.availablePieces,
+      storePhysicalPieces: storeStock.physicalPieces,
       stockLocationId: _intOrNull(
         json['stock_location_id'] ??
             (json['stock_location'] is Map<String, dynamic>
@@ -806,6 +826,80 @@ class WarehouseProduct {
                 : null),
     );
   }
+}
+
+/// Baca stok Store (sumber pindahan ke gudang luar) secara toleran.
+///
+/// Urutan sumber yang diterima:
+/// 1. field langsung `store_available_pieces` (nama kontrak yang
+///    diharapkan dari backend) dan aliasnya;
+/// 2. objek bersarang `store_stock` / `source_stock` / sejenisnya
+///    dengan `available_pieces` + `physical_pieces`/`quantity_pieces`;
+/// 3. entri bertipe `store` di dalam `stock_locations[]`.
+///
+/// `stock_location` tunggal TIDAK dipakai: pada payload admin_gudang
+/// field itu adalah gudang luar tugasnya sendiri, bukan Store.
+({int? availablePieces, int? physicalPieces}) _storeStockFromJson(
+  Map<String, dynamic> json,
+  List<ProductStockLocation> stockLocations,
+) {
+  int? available = _intOrNull(
+    json['store_available_pieces'] ??
+        json['store_available_stock'] ??
+        json['available_store_pieces'] ??
+        json['store_stock_available_pieces'] ??
+        json['source_available_pieces'] ??
+        json['source_store_available_pieces'],
+  );
+  int? physical = _intOrNull(
+    json['store_physical_pieces'] ??
+        json['store_quantity_pieces'] ??
+        json['store_stock_pieces'] ??
+        json['source_quantity_pieces'],
+  );
+
+  for (final key in const <String>[
+    'store_stock',
+    'store_location_stock',
+    'source_stock',
+    'source_store_stock',
+    'store',
+  ]) {
+    final nested = json[key];
+    if (nested is! Map<String, dynamic>) continue;
+    // Objek lokasi yang jelas bukan Store jangan dipakai.
+    final type = nested['type'] ?? nested['location_type'];
+    if (type is String &&
+        type.trim().isNotEmpty &&
+        StockLocationType.fromApiValue(type) != StockLocationType.store) {
+      continue;
+    }
+    available ??= _intOrNull(
+      nested['available_pieces'] ??
+          nested['available_stock'] ??
+          nested['available_quantity'] ??
+          nested['available'],
+    );
+    physical ??= _intOrNull(
+      nested['physical_pieces'] ??
+          nested['physical_stock'] ??
+          nested['quantity_pieces'] ??
+          nested['quantity'] ??
+          nested['stock_pieces'],
+    );
+    if (available != null && physical != null) break;
+  }
+
+  if (available == null || physical == null) {
+    for (final location in stockLocations) {
+      if (location.type != StockLocationType.store) continue;
+      available ??= location.availablePieces;
+      physical ??= location.physicalPieces;
+      break;
+    }
+  }
+
+  return (availablePieces: available, physicalPieces: physical);
 }
 
 String _stringOr(dynamic value, String fallback) {

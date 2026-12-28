@@ -16,7 +16,17 @@ import '../domain/stock_transfer.dart';
 /// - `GET/POST /admin/stock-locations`, `PATCH/DELETE /admin/stock-locations/{id}`
 /// - stok gudang luar admin_gudang lewat `/admin-gudang/products`
 ///   qty-only (tambah barang katalog, set qty absolut, hapus baris
-///   stok lokasi itu); backend membatasi ke lokasi user yang login
+///   stok lokasi itu); backend membatasi ke lokasi user yang login.
+///   Semantiknya pindahan dari Store: qty tambah/naik diambil dari
+///   stok Store tersedia, qty turun/hapus dikembalikan ke Store,
+///   total stok barang tidak berubah; server menolak selisih
+///   melebihi stok tersedia Store (`422
+///   INSUFFICIENT_AVAILABLE_STOCK`). Payload daftar diharapkan
+///   memuat `store_available_pieces` per item (frontend juga
+///   menerima alias/objek bersarang/entri Store di
+///   `stock_locations[]`, lihat WarehouseProduct.fromJson); bila
+///   belum dikirim, UI tidak menampilkan sisa Store dan server
+///   tetap penegak batas qty terhadap stok Store.
 /// - transfer `GET/POST /admin/inventory/transfers` (lihat
 ///   [StockTransferResult]).
 abstract interface class StockLocationsRepository {
@@ -52,21 +62,24 @@ abstract interface class StockLocationsRepository {
     int perPage = 25,
   });
 
-  /// Tambahkan barang katalog yang belum ada di gudang luar ini.
+  /// Tambahkan barang katalog yang belum ada di gudang luar ini;
+  /// [quantityPieces] dipindahkan dari stok Store tersedia.
   Future<WarehouseProduct> addExternalWarehouseProduct({
     required int productId,
     required int quantityPieces,
     String? reason,
   });
 
-  /// Set qty absolut barang di gudang luar ini.
+  /// Set qty absolut barang di gudang luar ini; selisih naik
+  /// diambil dari Store, selisih turun dikembalikan ke Store.
   Future<WarehouseProduct> setExternalWarehouseProductQty({
     required int productId,
     required int quantityPieces,
     String? reason,
   });
 
-  /// Hapus baris stok barang dari gudang luar ini.
+  /// Hapus baris stok barang dari gudang luar ini; qty-nya
+  /// dikembalikan ke Store.
   Future<String> deleteExternalWarehouseProduct({required int id});
 
   /// Transfer item dari Store ke gudang luar tujuan (Admin Utama).

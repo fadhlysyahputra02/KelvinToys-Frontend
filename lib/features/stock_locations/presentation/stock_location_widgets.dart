@@ -2,8 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../domain/stock_location.dart';
 
-/// Rincian stok per lokasi untuk card/detail item admin:
-/// `Store: 10 pcs • Gudang Luar A: 5 pcs` + total.
+/// Rincian stok per lokasi untuk tabel/card/detail item admin:
+/// baris `Store: 10 pcs`, `Gudang Luar A: 5 pcs`, lalu `Total: 15 pcs`.
+///
+/// Tanpa judul per item (kolom tabel/card sudah memberi konteksnya)
+/// supaya baris antar item tidak bertumpuk. Tinggi tiap baris teks
+/// eksplisit agar pemanggil di tabel bisa menghitung tinggi baris
+/// yang cukup dan tidak ada teks yang overlap antar baris item.
 class StockLocationBreakdown extends StatelessWidget {
   const StockLocationBreakdown({
     required this.locations,
@@ -15,6 +20,22 @@ class StockLocationBreakdown extends StatelessWidget {
   final List<ProductStockLocation> locations;
   final int? totalAvailablePieces;
   final bool showTotal;
+
+  /// Tinggi satu baris teks rincian pada skala teks 1.0.
+  static const double lineHeight = 20;
+
+  /// Jarak vertikal antar baris rincian.
+  static const double lineSpacing = 2;
+
+  /// Jumlah baris teks yang akan tampil (lokasi + total bila ada).
+  int get lineCount => locations.length + (showTotal ? 1 : 0);
+
+  /// Tinggi total rincian ini pada [textScale] tertentu; dipakai
+  /// tabel admin untuk menentukan tinggi baris DataTable.
+  double heightForTextScale(double textScale) {
+    if (lineCount == 0) return 0;
+    return lineCount * lineHeight * textScale + (lineCount - 1) * lineSpacing;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -31,36 +52,23 @@ class StockLocationBreakdown extends StatelessWidget {
             ? 'Total: $totalQty pcs (tersedia $totalAvailable pcs)'
             : 'Total: $totalQty pcs',
     ];
+    final fontSize = theme.textTheme.bodySmall?.fontSize ?? 12;
     return Column(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Icon(
-              Icons.warehouse_outlined,
-              size: 15,
-              color: theme.colorScheme.primary,
-            ),
-            const SizedBox(width: 5),
-            Text(
-              'Lokasi stok',
-              style: theme.textTheme.labelMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: theme.colorScheme.primary,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 3),
-        for (final line in lines)
+        for (var i = 0; i < lines.length; i++) ...[
+          if (i > 0) const SizedBox(height: lineSpacing),
           Text(
-            line,
+            lines[i],
             style: theme.textTheme.bodySmall?.copyWith(
-              fontWeight: line.startsWith('Total:')
+              height: lineHeight / fontSize,
+              fontWeight: lines[i].startsWith('Total:')
                   ? FontWeight.w700
                   : FontWeight.w500,
             ),
           ),
+        ],
       ],
     );
   }
