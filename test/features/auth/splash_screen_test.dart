@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -249,7 +250,7 @@ Finder _splashGif() {
 Widget _buildApp({
   required AuthRepository authRepository,
   Duration splashDuration = splashAnimationDuration,
-  String version = '1.0.23',
+  String version = '1.0.24',
   AppUpdateService? updateService,
 }) {
   return ProviderScope(
@@ -277,9 +278,36 @@ Widget _buildApp({
 }
 
 void main() {
-  test('durasi dan asset splash sesuai animasi final', () {
+  test('durasi, asset, dan ukuran splash sesuai animasi final', () {
     expect(splashAnimationDuration, const Duration(milliseconds: 3840));
     expect(splashAnimationAssetPath, 'assets/images/kelvin_toys_splash.gif');
+    expect(splashAnimationMaxSize, 240);
+  });
+
+  test('startup web dan Android tidak menampilkan logo lama/spinner', () {
+    final index = File('web/index.html').readAsStringSync();
+    expect(index, contains('rel="preload"'));
+    expect(index, contains('assets/assets/images/kelvin_toys_splash.gif'));
+    expect(index, isNot(contains('kt-splash-badge')));
+    expect(index, isNot(contains('kt-splash-spinner')));
+    expect(index, isNot(contains('id="kt-splash"')));
+
+    for (final path in <String>[
+      'android/app/src/main/res/drawable/launch_background.xml',
+      'android/app/src/main/res/drawable-v21/launch_background.xml',
+    ]) {
+      final launch = File(path).readAsStringSync();
+      expect(launch, contains('@android:color/white'));
+      expect(launch, isNot(contains('launch_logo')));
+    }
+    for (final path in <String>[
+      'android/app/src/main/res/values-v31/styles.xml',
+      'android/app/src/main/res/values-night-v31/styles.xml',
+    ]) {
+      final styles = File(path).readAsStringSync();
+      expect(styles, contains('@android:color/transparent'));
+      expect(styles, isNot(contains('launch_splash_icon')));
+    }
   });
 
   testWidgets('splash GIF dan versi ditahan penuh sebelum lanjut ke login', (
@@ -290,9 +318,13 @@ void main() {
 
     expect(_splashGif(), findsOneWidget);
     final image = tester.widget<Image>(_splashGif());
-    // Fallback logo statis wajib ada bila asset GIF belum terunggah.
     expect(image.errorBuilder, isNotNull);
-    expect(find.text('Versi 1.0.23'), findsOneWidget);
+    final gifSize = tester.getSize(_splashGif());
+    expect(gifSize.width, lessThanOrEqualTo(splashAnimationMaxSize));
+    expect(gifSize.height, lessThanOrEqualTo(splashAnimationMaxSize));
+    expect(find.text('Versi 1.0.24'), findsOneWidget);
+    expect(find.textContaining('+26'), findsNothing);
+    expect(find.byType(BrandLogo), findsNothing);
     expect(find.byType(Card), findsNothing);
     expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(find.text('Masuk'), findsNothing);
@@ -366,39 +398,36 @@ void main() {
     expect(_splashGif(), findsNothing);
   });
 
-  testWidgets(
-    'animasi selesai tetapi sesi belum selesai: logo statis menunggu',
-    (tester) async {
-      final restoreCompleter = Completer<UserAccount?>();
-      final repo = _FakeAuthRepository(
-        onRestore: () => restoreCompleter.future,
-      );
-      await tester.pumpWidget(
-        _buildApp(
-          authRepository: repo,
-          splashDuration: const Duration(milliseconds: 500),
-          version: '1.0.0',
-        ),
-      );
-      await tester.pump();
-      expect(_splashGif(), findsOneWidget);
+  testWidgets('animasi selesai tetapi sesi belum selesai: tanpa logo lama', (
+    tester,
+  ) async {
+    final restoreCompleter = Completer<UserAccount?>();
+    final repo = _FakeAuthRepository(onRestore: () => restoreCompleter.future);
+    await tester.pumpWidget(
+      _buildApp(
+        authRepository: repo,
+        splashDuration: const Duration(milliseconds: 500),
+        version: '1.0.0',
+      ),
+    );
+    await tester.pump();
+    expect(_splashGif(), findsOneWidget);
 
-      await tester.pump(const Duration(milliseconds: 500));
-      await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
 
-      // Tidak berulang: GIF diganti logo statis + keterangan + versi.
-      expect(_splashGif(), findsNothing);
-      expect(find.byType(BrandLogo), findsOneWidget);
-      expect(find.text('Memeriksa sesi pengguna...'), findsOneWidget);
-      expect(find.text('Versi 1.0.0'), findsOneWidget);
-      expect(find.byType(CircularProgressIndicator), findsNothing);
-      expect(find.text('Masuk'), findsNothing);
+    // Tidak berulang dan tidak kembali ke logo lama/spinner.
+    expect(_splashGif(), findsNothing);
+    expect(find.byType(BrandLogo), findsNothing);
+    expect(find.text('Memeriksa sesi pengguna...'), findsOneWidget);
+    expect(find.text('Versi 1.0.0'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('Masuk'), findsNothing);
 
-      restoreCompleter.complete(null);
-      await tester.pumpAndSettle();
-      expect(find.text('Masuk'), findsOneWidget);
-    },
-  );
+    restoreCompleter.complete(null);
+    await tester.pumpAndSettle();
+    expect(find.text('Masuk'), findsOneWidget);
+  });
 
   testWidgets('error restore tampil setelah animasi dan retry tanpa replay', (
     tester,
@@ -433,7 +462,7 @@ void main() {
     expect(_splashGif(), findsNothing);
     expect(find.text('Koneksi Gagal'), findsOneWidget);
     expect(find.text('Coba Lagi'), findsOneWidget);
-    expect(find.text('Versi 1.0.23'), findsOneWidget);
+    expect(find.text('Versi 1.0.24'), findsOneWidget);
 
     await tester.tap(find.text('Coba Lagi'));
     await tester.pump();
