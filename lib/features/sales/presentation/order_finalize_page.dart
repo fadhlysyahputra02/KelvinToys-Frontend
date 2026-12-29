@@ -14,6 +14,7 @@ import '../../../core/utils/decimal_price.dart';
 import '../../../core/utils/idr_input_formatter.dart';
 import '../../../core/utils/idempotency_key.dart';
 import '../../../core/widgets/app_snackbar.dart';
+import '../../../core/widgets/confirmation_dialog.dart';
 import '../../../core/widgets/detail_label_value_row.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
@@ -23,6 +24,7 @@ import '../../orders/domain/order.dart';
 import '../../orders/presentation/orders_controller.dart';
 import '../data/sales_repository.dart';
 import '../domain/sale.dart';
+import 'widgets/finalize_sale_confirmation_dialog.dart';
 
 class OrderFinalizePage extends ConsumerStatefulWidget {
   const OrderFinalizePage({
@@ -418,31 +420,14 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
     }
 
     if (!skipConfirmDialog) {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (context) => AlertDialog(
-          title: const Text('Selesaikan Penjualan?'),
-          content: Text(
-            'Pelanggan: ${p.displayCustomerName}\n'
-            'Sales: ${p.owner?.name ?? '-'}\n'
-            'Total Tagihan: ${DecimalPrice.formatIdr(p.totals.netTotal)}\n'
-            'Transfer: ${DecimalPrice.formatIdr(pay.transferAmount)}\n'
-            'Cash Digunakan: ${DecimalPrice.formatIdr(pay.cashApplied)}\n'
-            'Kembalian: ${DecimalPrice.formatIdr(pay.changeAmount)}\n\n'
-            'Setelah difinalisasi, stok berkurang dan transaksi tidak dapat diedit melalui form pesanan.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Batal'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Selesaikan Penjualan'),
-            ),
-          ],
-        ),
+      final confirmed = await showFinalizeSaleConfirmationDialog(
+        context,
+        customerName: p.displayCustomerName,
+        salesName: p.owner?.name ?? '-',
+        totalAmountFormatted: DecimalPrice.formatIdr(p.totals.netTotal),
+        transferAmountFormatted: DecimalPrice.formatIdr(pay.transferAmount),
+        cashAppliedFormatted: DecimalPrice.formatIdr(pay.cashApplied),
+        changeAmountFormatted: DecimalPrice.formatIdr(pay.changeAmount),
       );
       if (confirmed != true || !mounted) return;
     }
@@ -524,21 +509,19 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
       final ok = await showDialog<bool>(
         context: context,
         barrierDismissible: false,
-        builder: (context) => AlertDialog(
-          title: const Text('Peringatan Harga di Bawah Modal'),
-          content: Text(
-            '${failure.message}\n\nTetap lanjutkan finalisasi penjualan?',
+        builder: (context) => ConfirmationDialog(
+          title: 'Peringatan Harga di Bawah Modal',
+          subtitle: 'Periksa kembali harga sebelum melanjutkan.',
+          icon: Icons.warning_amber_rounded,
+          warningText: 'Tetap lanjutkan finalisasi penjualan?',
+          cancelLabel: 'Kembali Periksa',
+          confirmLabel: 'Tetap Finalisasi',
+          child: Text(
+            failure.message,
+            style: Theme.of(
+              context,
+            ).textTheme.bodyMedium?.copyWith(height: 1.5),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Kembali Periksa'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Tetap Finalisasi'),
-            ),
-          ],
         ),
       );
       if (ok == true && mounted) {
