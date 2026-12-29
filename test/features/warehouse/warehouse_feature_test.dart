@@ -274,6 +274,7 @@ void main() {
       for (final title in [
         'Checklist Pengambilan',
         'Barang Gudang Luar',
+        'Pengajuan Pindah Stok',
         'Notifikasi',
       ]) {
         final card = find.ancestor(
@@ -286,7 +287,7 @@ void main() {
         expect(tester.getSize(card).width, closeTo(390 - 24, 0.1));
         expect(tester.getTopLeft(card).dx, closeTo(12, 0.1));
       }
-      expect(find.byIcon(Icons.chevron_right_rounded), findsNWidgets(3));
+      expect(find.byIcon(Icons.chevron_right_rounded), findsNWidgets(4));
     });
 
     testWidgets('titik dua kartu ringkasan checklist sejajar', (tester) async {

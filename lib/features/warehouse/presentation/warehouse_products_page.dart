@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../app/routes.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_filter_widgets.dart';
@@ -203,10 +205,38 @@ class _WarehouseProductsPageState extends ConsumerState<WarehouseProductsPage> {
             ),
           ),
           const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: isUnbound ? null : _addProduct,
-            icon: const Icon(Icons.add, size: 18),
-            label: const Text('Tambah Barang'),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final addButton = FilledButton.icon(
+                onPressed: isUnbound ? null : _addProduct,
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('Tambah Barang'),
+              );
+              final requestButton = OutlinedButton.icon(
+                onPressed: isUnbound
+                    ? null
+                    : () => context.go(AppRoutes.warehouseTransferRequests),
+                icon: const Icon(Icons.send_outlined, size: 18),
+                label: const Text('Ajukan Pindah ke Store'),
+              );
+              if (constraints.maxWidth < 720) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    addButton,
+                    const SizedBox(height: 12),
+                    requestButton,
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: addButton),
+                  const SizedBox(width: 12),
+                  Expanded(child: requestButton),
+                ],
+              );
+            },
           ),
           const SizedBox(height: 16),
           AppFilterBar(

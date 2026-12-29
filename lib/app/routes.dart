@@ -62,6 +62,9 @@ class AppRoutes {
 
   /// Form transfer item dua arah Store <-> gudang (Admin Utama).
   static const String adminStockTransfer = '/admin/transfer-stok';
+
+  /// Persetujuan pengajuan pindah stok Admin Gudang (Admin Utama).
+  static const String adminTransferRequests = '/admin/persetujuan-perpindahan';
   static const String adminWarehouseChecklists = '/admin/checklist-gudang';
   static String adminWarehouseChecklistDetail(int orderId) =>
       '/admin/checklist-gudang/$orderId';
@@ -98,6 +101,10 @@ class AppRoutes {
 
   /// Barang & qty gudang luar yang ditugaskan ke Admin Gudang.
   static const String warehouseProducts = '/gudang/barang';
+
+  /// Pengajuan pindah stok gudang tugas ke Store (Admin Gudang).
+  static const String warehouseTransferRequests =
+      '/gudang/pengajuan-perpindahan';
   static const String warehouseStockMovements = '/gudang/riwayat-stok';
   static const String warehouseNotifications = '/gudang/notifikasi';
 
@@ -229,6 +236,7 @@ class AppRoutes {
         path == adminWarehouseUsers ||
         path == adminStockLocations ||
         path == adminStockTransfer ||
+        path == adminTransferRequests ||
         path == adminWarehouseChecklists ||
         path == adminPrinter ||
         path == adminSettings ||
@@ -243,6 +251,7 @@ class AppRoutes {
         path == warehouseHome ||
         path == warehouseChecklists ||
         path == warehouseProducts ||
+        path == warehouseTransferRequests ||
         path == warehouseStockMovements ||
         path == warehouseNotifications ||
         path == employeeHome;
@@ -549,6 +558,7 @@ class AppRoutes {
         adminEmployees,
         adminStockLocations,
         adminStockTransfer,
+        adminTransferRequests,
         adminWarehouseChecklists,
         adminPrinter,
         adminSettings,
@@ -576,6 +586,7 @@ class AppRoutes {
         warehouseHome,
         warehouseChecklists,
         warehouseProducts,
+        warehouseTransferRequests,
         warehouseStockMovements,
         warehouseNotifications,
       };

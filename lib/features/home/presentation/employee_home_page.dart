@@ -246,6 +246,14 @@ class _EmployeeHomePageState extends ConsumerState<EmployeeHomePage> {
                                 '${user.stockLocationName != null ? ' ${user.stockLocationName}' : ''} saja.',
                       route: AppRoutes.warehouseProducts,
                     ),
+                    _Shortcut(
+                      icon: Icons.send_outlined,
+                      title: 'Pengajuan Pindah Stok',
+                      subtitle:
+                          'Ajukan pindah stok gudang ke Store dan '
+                          'lihat status persetujuannya.',
+                      route: AppRoutes.warehouseTransferRequests,
+                    ),
                   ],
                 ),
               ],

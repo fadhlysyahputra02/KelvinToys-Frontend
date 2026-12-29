@@ -48,6 +48,8 @@ import '../features/sales/presentation/transactions_page.dart';
 import '../features/settings/presentation/admin_settings_page.dart';
 import '../features/stock_locations/presentation/admin_stock_locations_page.dart';
 import '../features/stock_locations/presentation/admin_stock_transfer_page.dart';
+import '../features/stock_locations/presentation/admin_transfer_requests_page.dart';
+import '../features/stock_locations/presentation/warehouse_transfer_requests_page.dart';
 import '../features/warehouse/presentation/warehouse_checklist_detail_page.dart';
 import '../features/warehouse/presentation/warehouse_checklists_page.dart';
 import '../features/warehouse/presentation/warehouse_home_page.dart';
@@ -605,6 +607,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const AdminStockTransferPage(),
           ),
           GoRoute(
+            path: AppRoutes.adminTransferRequests,
+            name: 'admin_transfer_requests',
+            builder: (context, state) => const AdminTransferRequestsPage(),
+          ),
+          GoRoute(
             path: AppRoutes.adminWarehouseChecklists,
             name: 'admin_warehouse_checklists',
             builder: (context, state) =>
@@ -769,6 +776,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: AppRoutes.warehouseProducts,
             name: 'warehouse_products',
             builder: (context, state) => const WarehouseProductsPage(),
+          ),
+          GoRoute(
+            path: AppRoutes.warehouseTransferRequests,
+            name: 'warehouse_transfer_requests',
+            onExit: confirmFormExit,
+            builder: (context, state) => const WarehouseTransferRequestsPage(),
           ),
           GoRoute(
             path: AppRoutes.warehouseStockMovements,

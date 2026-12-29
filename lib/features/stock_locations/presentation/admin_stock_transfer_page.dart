@@ -266,6 +266,12 @@ class _AdminStockTransferPageState
                 onBack: () => context.go(AppRoutes.adminStockLocations),
                 backTooltip: 'Kembali ke Gudang Luar',
                 actions: [
+                  FilledButton.icon(
+                    onPressed: () =>
+                        context.push(AppRoutes.adminTransferRequests),
+                    icon: const Icon(Icons.fact_check_outlined, size: 18),
+                    label: const Text('Persetujuan Perpindahan'),
+                  ),
                   OutlinedButton.icon(
                     onPressed: () => context.push(AppRoutes.adminMovements),
                     icon: const Icon(Icons.history_outlined, size: 18),
