@@ -125,6 +125,7 @@ class StockMovement {
     this.orderNumber,
     this.checklistId,
     this.transferId,
+    this.actorRole,
   });
 
   final int id;
@@ -192,6 +193,11 @@ class StockMovement {
   /// ID checklist/transfer terkait bila payload menyediakannya.
   final int? checklistId;
   final int? transferId;
+
+  /// Role pelaku bila payload menyediakannya (`administrator` /
+  /// `admin_gudang` / `sales`); `null` pada payload lama yang hanya
+  /// mengirim nama + username aktor.
+  final String? actorRole;
 
   StockMovementCategory get category =>
       StockMovementCategory.fromMovementType(movementType);
@@ -282,6 +288,13 @@ class StockMovement {
       fromLocation?.type == StockLocationType.external &&
       toLocation?.type == StockLocationType.store;
 
+  /// Pelaku Admin Utama menarik stok gudang ke Store lewat form
+  /// transfer. Hanya diketahui bila backend mengirim role aktor;
+  /// payload lama tanpa role tetap dibaca sebagai turun qty Admin
+  /// Gudang (narasi lama yang berlaku).
+  bool get isAdminPullToStoreTransfer =>
+      isReturnToStoreTransfer && actorRole == 'administrator';
+
   /// Hapus baris stok gudang luar: qty baris itu kembali ke Store.
   /// Dibedakan dari turun qty biasa lewat catatan/label backend
   /// (`notes`/`reason`/`label` memuat "hapus"); bila backend tidak
@@ -356,9 +369,15 @@ class StockMovement {
               : '$actor menghapus baris stok $from dan memindahkan '
                     'kembali sebanyak $qty pcs ke $to',
         );
-      } else if (isReturnToStoreTransfer && from != null && to != null) {
+      } else if (isReturnToStoreTransfer &&
+          !isAdminPullToStoreTransfer &&
+          from != null &&
+          to != null) {
         // Admin gudang menurunkan qty gudang luarnya; selisihnya
-        // dipindahkan kembali ke Store.
+        // dipindahkan kembali ke Store. Admin Utama yang menarik
+        // stok gudang ke Store jatuh ke narasi transfer biasa di
+        // bawah: memindahkan sebanyak qty dari Gudang [nama] ke
+        // Store, sisa tiap lokasi tetap disebut.
         buffer = StringBuffer(
           actor == '-'
               ? 'Qty $from diturunkan sebanyak $qty pcs dan '
@@ -747,6 +766,7 @@ class StockMovement {
       orderNumber: out.orderNumber ?? incoming.orderNumber,
       checklistId: out.checklistId ?? incoming.checklistId,
       transferId: out.transferId ?? incoming.transferId,
+      actorRole: actor.actorRole ?? out.actorRole ?? incoming.actorRole,
     );
   }
 
@@ -830,6 +850,9 @@ class StockMovement {
         _stringOrNull(actorMap?['name'] ?? json['actor_name']) ?? '-';
     final actorUsername =
         _stringOrNull(actorMap?['username'] ?? json['actor_username']) ?? '-';
+    final actorRole = _stringOrNull(
+      actorMap?['role'] ?? json['actor_role'],
+    )?.toLowerCase();
 
     final occurredAt = _stringOrNull(
       json['occurred_at'] ?? json['created_at'] ?? json['timestamp'],
@@ -919,6 +942,7 @@ class StockMovement {
       ),
       checklistId: _intOrNull(json['checklist_id']),
       transferId: _intOrNull(json['transfer_id']),
+      actorRole: actorRole,
     );
   }
 }

@@ -23,6 +23,7 @@ import 'package:kelvin_toys/features/sales/presentation/warehouse_checklist_pdf_
 import 'package:kelvin_toys/features/sales_management/domain/sales_page_result.dart';
 import 'package:kelvin_toys/features/stock_locations/data/stock_locations_repository.dart';
 import 'package:kelvin_toys/features/stock_locations/domain/stock_location.dart';
+import 'package:kelvin_toys/features/stock_locations/domain/stock_transfer.dart';
 import 'package:kelvin_toys/features/stock_locations/presentation/admin_stock_locations_page.dart';
 import 'package:kelvin_toys/features/stock_locations/presentation/stock_location_widgets.dart';
 import 'package:kelvin_toys/features/warehouse/data/warehouse_repository.dart';
@@ -444,8 +445,27 @@ void main() {
         expect(client.lastData?['to_stock_location_id'], 2);
         expect(client.lastData?['quantity_pieces'], 12);
         expect(client.lastData?['reason'], 'Stok gudang luar menipis');
+        expect(client.lastData?['direction'], 'store_to_warehouse');
         expect(client.lastData?['idempotency_key'], isA<String>());
         expect(transfer.message, isNotEmpty);
+
+        // Tarik dari gudang ke Store: field gudang lama tetap
+        // to_stock_location_id, arah dinyatakan direction.
+        final pull = await repo.transferStock(
+          productId: 100,
+          warehouseStockLocationId: 2,
+          quantityPieces: 3,
+          reason: 'Stok Store menipis',
+          direction: StockTransferDirection.warehouseToStore,
+        );
+        expect(client.calls.last, 'POST /admin/inventory/transfers');
+        expect(client.lastData?['product_id'], 100);
+        expect(client.lastData?['to_stock_location_id'], 2);
+        expect(client.lastData?['quantity_pieces'], 3);
+        expect(client.lastData?['reason'], 'Stok Store menipis');
+        expect(client.lastData?['direction'], 'warehouse_to_store');
+        expect(client.lastData?['idempotency_key'], isA<String>());
+        expect(pull.message, isNotEmpty);
 
         await repo.addExternalWarehouseProduct(
           productId: 100,

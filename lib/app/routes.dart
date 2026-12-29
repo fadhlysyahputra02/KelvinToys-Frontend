@@ -60,7 +60,7 @@ class AppRoutes {
   static const String adminWarehouseUsers = '/admin/pengguna-gudang';
   static const String adminStockLocations = '/admin/gudang-luar';
 
-  /// Form transfer item dari Store ke gudang luar (Admin Utama).
+  /// Form transfer item dua arah Store <-> gudang (Admin Utama).
   static const String adminStockTransfer = '/admin/transfer-stok';
   static const String adminWarehouseChecklists = '/admin/checklist-gudang';
   static String adminWarehouseChecklistDetail(int orderId) =>

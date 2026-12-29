@@ -17,12 +17,15 @@ import '../data/stock_locations_repository.dart';
 import '../domain/stock_location.dart';
 import '../domain/stock_transfer.dart';
 
-/// Admin Utama: transfer item dari Store ke gudang luar.
+/// Admin Utama: transfer item dua arah antara Store dan gudang.
 ///
-/// Pilih barang, gudang luar tujuan, qty, dan alasan. Qty divalidasi
-/// tidak melebihi stok tersedia di Store (fisik dikurangi reservasi)
-/// bila payload produk memuat rincian per lokasi; backend menegakkan
-/// batas yang sama.
+/// Arah dipilih eksplisit di form: Store ke gudang, atau menarik/
+/// menurunkan dari gudang kembali ke Store. Pilih barang, gudang
+/// yang terlibat, qty, dan alasan. Qty divalidasi tidak melebihi
+/// stok tersedia di lokasi asal (fisik dikurangi reservasi) bila
+/// payload produk memuat rincian per lokasi; backend menegakkan
+/// batas yang sama dan errornya ditampilkan apa adanya di form.
+/// Label lokasi gudang tampil `Gudang [nama]` tanpa kata "Luar".
 class AdminStockTransferPage extends ConsumerStatefulWidget {
   const AdminStockTransferPage({super.key});
 
@@ -41,9 +44,10 @@ class _AdminStockTransferPageState
   bool _isSubmitting = false;
   ApiFailure? _error;
   List<Product> _products = const <Product>[];
-  List<StockLocation> _destinations = const <StockLocation>[];
+  List<StockLocation> _warehouses = const <StockLocation>[];
+  StockTransferDirection _direction = StockTransferDirection.storeToWarehouse;
   int? _productId;
-  int? _destinationId;
+  int? _warehouseId;
   String? _formError;
   List<StockTransferRecord> _recentTransfers = const <StockTransferRecord>[];
 
@@ -67,12 +71,22 @@ class _AdminStockTransferPageState
     return null;
   }
 
-  StockLocation? get _selectedDestination {
-    for (final location in _destinations) {
-      if (location.id == _destinationId) return location;
+  StockLocation? get _selectedWarehouse {
+    for (final location in _warehouses) {
+      if (location.id == _warehouseId) return location;
     }
     return null;
   }
+
+  /// Label lokasi asal sesuai arah terpilih.
+  String get _sourceLabel => _direction.isStoreToWarehouse
+      ? 'Store'
+      : (_selectedWarehouse?.transferLabel ?? 'Gudang');
+
+  /// Label lokasi tujuan sesuai arah terpilih.
+  String get _destinationLabel => _direction.isStoreToWarehouse
+      ? (_selectedWarehouse?.transferLabel ?? 'Gudang')
+      : 'Store';
 
   Future<void> _load() async {
     setState(() {
@@ -97,16 +111,15 @@ class _AdminStockTransferPageState
         // Abaikan: daftar transfer terakhir disembunyikan.
       }
       if (!mounted) return;
-      final destinations = locations
+      final warehouses = locations
           .where((location) => location.isExternal && location.isActive)
           .toList();
       setState(() {
-        _destinations = destinations;
+        _warehouses = warehouses;
         _products = products.items;
-        _destinationId =
-            destinations.any((location) => location.id == _destinationId)
-            ? _destinationId
-            : (destinations.isEmpty ? null : destinations.first.id);
+        _warehouseId = warehouses.any((location) => location.id == _warehouseId)
+            ? _warehouseId
+            : (warehouses.isEmpty ? null : warehouses.first.id);
         _productId = _products.any((product) => product.id == _productId)
             ? _productId
             : (_products.isEmpty ? null : _products.first.id);
@@ -124,13 +137,18 @@ class _AdminStockTransferPageState
 
   Future<void> _submit() async {
     final product = _selectedProduct;
-    final destination = _selectedDestination;
-    if (product == null || destination == null) return;
+    final warehouse = _selectedWarehouse;
+    if (product == null || warehouse == null) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
     final quantity = int.tryParse(_qtyController.text.trim());
     final quantityError = validateTransferQuantity(
       quantityPieces: quantity,
-      availablePieces: storeAvailablePieces(product),
+      availablePieces: transferSourceAvailablePieces(
+        product,
+        direction: _direction,
+        warehouseStockLocationId: warehouse.id,
+      ),
+      sourceLabel: _sourceLabel,
     );
     if (quantityError != null) {
       setState(() => _formError = quantityError);
@@ -140,15 +158,20 @@ class _AdminStockTransferPageState
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Transfer stok ke gudang luar?'),
+        title: Text(
+          _direction.isStoreToWarehouse
+              ? 'Transfer stok ke ${warehouse.transferLabel}?'
+              : 'Tarik stok dari ${warehouse.transferLabel} ke Store?',
+        ),
         content: Text(
           '${product.itemCode} — ${product.name}\n'
-          'Dari: Stock Gudang Store\n'
-          'Ke: ${destination.receiptLabel}\n'
+          'Dari: $_sourceLabel\n'
+          'Ke: $_destinationLabel\n'
           'Qty: $quantity pcs\n'
           'Alasan: ${_reasonController.text.trim()}\n\n'
-          'Stok Store berkurang dan stok gudang luar tujuan bertambah '
-          'sebesar qty ini, tercatat di riwayat pergerakan stok.',
+          'Stok $_sourceLabel berkurang dan stok $_destinationLabel '
+          'bertambah sebesar qty ini, tercatat di riwayat pergerakan '
+          'stok.',
         ),
         actions: [
           TextButton(
@@ -171,11 +194,12 @@ class _AdminStockTransferPageState
     try {
       final result = await ref
           .read(stockLocationsRepositoryProvider)
-          .transferStockToExternalWarehouse(
+          .transferStock(
             productId: product.id,
-            destinationStockLocationId: destination.id,
+            warehouseStockLocationId: warehouse.id,
             quantityPieces: quantity!,
             reason: _reasonController.text,
+            direction: _direction,
           );
       if (!mounted) return;
       AppSnackBar.showSuccess(result.message);
@@ -184,7 +208,17 @@ class _AdminStockTransferPageState
       await _load();
     } on ApiFailure catch (failure) {
       if (!mounted) return;
-      setState(() => _formError = failure.message);
+      // Error backend ditampilkan jelas di form, termasuk rincian
+      // per field bila backend mengirimnya (mis. qty melebihi stok
+      // tersedia lokasi asal menurut data server terbaru).
+      final fieldMessages = failure is ValidationFailure
+          ? failure.fieldErrors.values.expand((messages) => messages).toList()
+          : const <String>[];
+      setState(
+        () => _formError = fieldMessages.isEmpty
+            ? failure.message
+            : <String>[failure.message, ...fieldMessages].join('\n'),
+      );
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
@@ -194,12 +228,25 @@ class _AdminStockTransferPageState
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final product = _selectedProduct;
-    final available = product == null ? null : storeAvailablePieces(product);
-    final physical = product == null ? null : storePhysicalPieces(product);
+    final warehouse = _selectedWarehouse;
+    final available = product == null
+        ? null
+        : transferSourceAvailablePieces(
+            product,
+            direction: _direction,
+            warehouseStockLocationId: warehouse?.id,
+          );
+    final physical = product == null
+        ? null
+        : transferSourcePhysicalPieces(
+            product,
+            direction: _direction,
+            warehouseStockLocationId: warehouse?.id,
+          );
     final canSubmit =
         !_isSubmitting &&
         product != null &&
-        _selectedDestination != null &&
+        warehouse != null &&
         available != 0;
 
     return Scaffold(
@@ -213,8 +260,9 @@ class _AdminStockTransferPageState
               PageHeader(
                 title: 'Transfer Stok',
                 subtitle:
-                    'Pindahkan item dari Store ke gudang luar. Qty tidak '
-                    'boleh melebihi stok tersedia di Store.',
+                    'Pindahkan item antara Store dan gudang, dua arah. '
+                    'Qty tidak boleh melebihi stok tersedia di lokasi '
+                    'asal.',
                 onBack: () => context.go(AppRoutes.adminStockLocations),
                 backTooltip: 'Kembali ke Gudang Luar',
                 actions: [
@@ -257,12 +305,12 @@ class _AdminStockTransferPageState
                     ),
                   ),
                 )
-              else if (_destinations.isEmpty)
+              else if (_warehouses.isEmpty)
                 const AppEmptyState(
                   icon: Icons.warehouse_outlined,
-                  title: 'Belum ada gudang luar aktif',
+                  title: 'Belum ada gudang aktif',
                   message:
-                      'Tambah atau aktifkan gudang luar dulu di menu '
+                      'Tambah atau aktifkan gudang dulu di menu '
                       'Gudang Luar sebelum transfer stok.',
                 )
               else if (_products.isEmpty)
@@ -302,23 +350,64 @@ class _AdminStockTransferPageState
                             const SizedBox(height: 12),
                             _StockSummary(
                               product: product,
+                              sourceLabel: _sourceLabel,
                               physical: physical,
                               available: available,
                             ),
                           ],
                           const SizedBox(height: 16),
+                          Text(
+                            'Arah Transfer',
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          SegmentedButton<StockTransferDirection>(
+                            key: const ValueKey('transfer-direction'),
+                            showSelectedIcon: false,
+                            segments: const [
+                              ButtonSegment<StockTransferDirection>(
+                                value: StockTransferDirection.storeToWarehouse,
+                                icon: Icon(
+                                  Icons.arrow_forward_outlined,
+                                  size: 18,
+                                ),
+                                label: Text('Store ke Gudang'),
+                              ),
+                              ButtonSegment<StockTransferDirection>(
+                                value: StockTransferDirection.warehouseToStore,
+                                icon: Icon(Icons.arrow_back_outlined, size: 18),
+                                label: Text('Gudang ke Store'),
+                              ),
+                            ],
+                            selected: <StockTransferDirection>{_direction},
+                            onSelectionChanged: (selection) => setState(() {
+                              _direction = selection.first;
+                              _formError = null;
+                            }),
+                          ),
+                          const SizedBox(height: 16),
+                          _RouteSummary(
+                            sourceLabel: _sourceLabel,
+                            destinationLabel: _destinationLabel,
+                            sourceAvailable: available,
+                          ),
+                          const SizedBox(height: 16),
                           AppFilterDropdown<int>(
-                            label: 'Gudang Luar Tujuan',
-                            value: _destinationId ?? _destinations.first.id,
+                            label: _direction.isStoreToWarehouse
+                                ? 'Gudang Tujuan'
+                                : 'Gudang Asal',
+                            value: _warehouseId ?? _warehouses.first.id,
                             options: [
-                              for (final location in _destinations)
+                              for (final location in _warehouses)
                                 AppFilterOption<int>(
                                   value: location.id,
-                                  label: location.receiptLabel,
+                                  label: location.transferLabel,
                                 ),
                             ],
                             onChanged: (value) => setState(() {
-                              _destinationId = value;
+                              _warehouseId = value;
                               _formError = null;
                             }),
                           ),
@@ -344,17 +433,20 @@ class _AdminStockTransferPageState
                                     (value ?? '').trim(),
                                   ),
                                   availablePieces: available,
+                                  sourceLabel: _sourceLabel,
                                 ),
                               );
                               final reasonField = TextFormField(
                                 key: const ValueKey('transfer-reason'),
                                 controller: _reasonController,
                                 maxLines: 2,
-                                decoration: const InputDecoration(
+                                decoration: InputDecoration(
                                   labelText: 'Alasan Transfer',
-                                  hintText:
-                                      'Contoh: stok display gudang luar menipis',
-                                  border: OutlineInputBorder(),
+                                  hintText: _direction.isStoreToWarehouse
+                                      ? 'Contoh: stok gudang menipis'
+                                      : 'Contoh: stok Store menipis, '
+                                            'tarik dari gudang',
+                                  border: const OutlineInputBorder(),
                                 ),
                                 validator: (value) =>
                                     value == null || value.trim().isEmpty
@@ -401,8 +493,10 @@ class _AdminStockTransferPageState
                               _isSubmitting
                                   ? 'Mentransfer...'
                                   : available == 0
-                                  ? 'Stok tersedia Store kosong'
-                                  : 'Transfer ke Gudang Luar',
+                                  ? 'Stok tersedia di $_sourceLabel kosong'
+                                  : _direction.isStoreToWarehouse
+                                  ? 'Transfer Store ke $_destinationLabel'
+                                  : 'Tarik dari $_sourceLabel ke Store',
                             ),
                           ),
                         ],
@@ -453,14 +547,129 @@ class _AdminStockTransferPageState
   }
 }
 
+/// Ringkasan rute asal -> tujuan yang simetris: dua kotak sama lebar
+/// (web) / sama penuh bertumpuk (mobile) dengan panah di tengah, plus
+/// stok tersedia lokasi asal.
+class _RouteSummary extends StatelessWidget {
+  const _RouteSummary({
+    required this.sourceLabel,
+    required this.destinationLabel,
+    required this.sourceAvailable,
+  });
+
+  final String sourceLabel;
+  final String destinationLabel;
+  final int? sourceAvailable;
+
+  @override
+  Widget build(BuildContext context) {
+    final source = _RouteBox(
+      caption: 'Lokasi Asal',
+      label: sourceLabel,
+      detail: sourceAvailable == null
+          ? 'Stok tersedia belum dikirim server'
+          : 'Stok tersedia: $sourceAvailable pcs',
+    );
+    final destination = _RouteBox(
+      caption: 'Lokasi Tujuan',
+      label: destinationLabel,
+      detail: 'Stok bertambah sebesar qty transfer',
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 720) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              source,
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 4),
+                child: Icon(Icons.arrow_downward_outlined, size: 20),
+              ),
+              destination,
+            ],
+          );
+        }
+        // IntrinsicHeight: dua kotak sama tinggi tanpa stretch
+        // terhadap tinggi tak terbatas kolom scroll.
+        return IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: source),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 8),
+                child: Center(
+                  child: Icon(Icons.arrow_forward_outlined, size: 22),
+                ),
+              ),
+              Expanded(child: destination),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _RouteBox extends StatelessWidget {
+  const _RouteBox({
+    required this.caption,
+    required this.label,
+    required this.detail,
+  });
+
+  final String caption;
+  final String label;
+  final String detail;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppTheme.orangeSoftTint,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.orangeBorderTint),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            caption,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: AppTheme.mutedText,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            label,
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w800,
+              color: AppTheme.deepOrange,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(detail, style: theme.textTheme.bodyMedium),
+        ],
+      ),
+    );
+  }
+}
+
 class _StockSummary extends StatelessWidget {
   const _StockSummary({
     required this.product,
+    required this.sourceLabel,
     required this.physical,
     required this.available,
   });
 
   final Product product;
+  final String sourceLabel;
   final int? physical;
   final int? available;
 
@@ -469,13 +678,13 @@ class _StockSummary extends StatelessWidget {
     final theme = Theme.of(context);
     final lines = <String>[
       if (product.stockLocations.isNotEmpty)
-        for (final location in product.stockLocations) location.breakdownLabel,
+        for (final location in product.stockLocations) _locationLine(location),
       if (product.stockLocations.isEmpty && available != null)
         'Stok tersedia (total semua lokasi): $available pcs. '
             'Rincian per lokasi belum dikirim server; batas qty '
-            'ditegakkan backend terhadap stok Store.',
+            'ditegakkan backend terhadap stok $sourceLabel.',
       if (product.stockLocations.isEmpty && available == null)
-        'Stok tersedia Store belum dikirim server; qty tetap '
+        'Stok tersedia $sourceLabel belum dikirim server; qty tetap '
             'divalidasi backend saat transfer.',
     ];
     return Container(
@@ -500,7 +709,7 @@ class _StockSummary extends StatelessWidget {
             Text(line, style: theme.textTheme.bodyMedium),
           if (physical != null && available != null && physical! > available!)
             Text(
-              'Reservasi di Store: ${physical! - available!} pcs '
+              'Reservasi di $sourceLabel: ${physical! - available!} pcs '
               '(fisik dikurangi tersedia).',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: AppTheme.mutedText,
@@ -509,5 +718,17 @@ class _StockSummary extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  /// `Store: fisik 10 pcs • tersedia 7 pcs • reservasi 3 pcs` /
+  /// `Gudang A: 4 pcs`, label gudang tanpa kata "Luar".
+  String _locationLine(ProductStockLocation location) {
+    final reserved = location.totalReservedPieces;
+    if (reserved > 0 || location.availablePieces != location.physicalPieces) {
+      return '${location.transferLabel}: fisik '
+          '${location.physicalPieces} pcs • tersedia '
+          '${location.availablePieces} pcs • reservasi $reserved pcs';
+    }
+    return '${location.transferLabel}: ${location.physicalPieces} pcs';
   }
 }

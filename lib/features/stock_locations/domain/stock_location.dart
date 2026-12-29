@@ -71,6 +71,29 @@ String stockLocationDisplayLabel({
       : 'Gudang Luar $trimmed';
 }
 
+/// Label lokasi untuk form/riwayat transfer Admin Utama:
+/// Store tetap `Store`, gudang cukup `Gudang [nama]` (mis.
+/// `Gudang CC-02`) tanpa kata "Luar" — termasuk nama yang terlanjur
+/// berawalan `Gudang Luar`/`Stock Gudang Luar`, dan nama yang sudah
+/// berawalan `Gudang` tidak didobelkan.
+String stockLocationTransferLabel({
+  required StockLocationType type,
+  String? name,
+}) {
+  if (type == StockLocationType.store) return 'Store';
+  var trimmed = name?.trim() ?? '';
+  for (final prefix in const ['stock gudang luar', 'gudang luar']) {
+    if (trimmed.toLowerCase().startsWith(prefix)) {
+      trimmed = trimmed.substring(prefix.length).trim();
+      break;
+    }
+  }
+  if (trimmed.isEmpty) return 'Gudang';
+  if (trimmed.toLowerCase() == 'gudang') return 'Gudang';
+  if (trimmed.toLowerCase().startsWith('gudang ')) return trimmed;
+  return 'Gudang $trimmed';
+}
+
 /// Nama lokasi saja untuk kolom/card Lokasi Stok daftar barang:
 /// Store tetap `Store`, gudang luar hanya namanya (`CC-02`), tanpa
 /// awalan `Gudang Luar`. Awalan yang terlanjur jadi bagian nama
@@ -114,6 +137,10 @@ class StockLocation {
 
   bool get isExternal => type == StockLocationType.external;
   String get displayLabel => stockLocationDisplayLabel(type: type, name: name);
+
+  /// `Store` / `Gudang [nama]` untuk form transfer, tanpa "Luar".
+  String get transferLabel =>
+      stockLocationTransferLabel(type: type, name: name);
   String get receiptLabel =>
       stockLocationReceiptLabel(type: type, name: name, backendLabel: label);
 
@@ -181,7 +208,13 @@ class ProductStockLocation {
   final int heldPieces;
   final String? label;
 
+  bool get isExternal => type == StockLocationType.external;
+
   String get displayLabel => stockLocationDisplayLabel(type: type, name: name);
+
+  /// `Store` / `Gudang [nama]` untuk form transfer, tanpa "Luar".
+  String get transferLabel =>
+      stockLocationTransferLabel(type: type, name: name);
 
   /// Nama lokasi saja (`Store` / `CC-02`) untuk rincian Lokasi Stok.
   String get shortLabel => stockLocationShortLabel(type: type, name: name);

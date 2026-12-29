@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kelvin_toys/core/network/api_failure.dart';
 import 'package:kelvin_toys/features/auth/domain/user_account.dart';
 import 'package:kelvin_toys/features/auth/presentation/auth_controller.dart';
 import 'package:kelvin_toys/features/inventory/data/inventory_repository.dart';
@@ -148,10 +149,35 @@ class _FakeWarehouseRepository implements WarehouseRepository {
 
 class _FakeStockLocationsRepository implements StockLocationsRepository {
   Map<String, dynamic>? lastTransfer;
+  ApiFailure? transferFailure;
 
   @override
   Future<List<StockLocation>> fetchStockLocations() async =>
       const <StockLocation>[_store, _externalA, _externalB];
+
+  @override
+  Future<StockTransferResult> transferStock({
+    required int productId,
+    required int warehouseStockLocationId,
+    required int quantityPieces,
+    required String reason,
+    required StockTransferDirection direction,
+  }) async {
+    final failure = transferFailure;
+    if (failure != null) throw failure;
+    lastTransfer = <String, dynamic>{
+      'productId': productId,
+      'warehouseStockLocationId': warehouseStockLocationId,
+      'destinationStockLocationId': warehouseStockLocationId,
+      'quantityPieces': quantityPieces,
+      'reason': reason,
+      'direction': direction,
+    };
+    return const StockTransferResult(
+      message: 'Transfer stok berhasil dicatat.',
+      transferId: 99,
+    );
+  }
 
   @override
   Future<StockTransferResult> transferStockToExternalWarehouse({
@@ -159,16 +185,13 @@ class _FakeStockLocationsRepository implements StockLocationsRepository {
     required int destinationStockLocationId,
     required int quantityPieces,
     required String reason,
-  }) async {
-    lastTransfer = <String, dynamic>{
-      'productId': productId,
-      'destinationStockLocationId': destinationStockLocationId,
-      'quantityPieces': quantityPieces,
-      'reason': reason,
-    };
-    return const StockTransferResult(
-      message: 'Transfer stok ke gudang luar berhasil dicatat.',
-      transferId: 99,
+  }) {
+    return transferStock(
+      productId: productId,
+      warehouseStockLocationId: destinationStockLocationId,
+      quantityPieces: quantityPieces,
+      reason: reason,
+      direction: StockTransferDirection.storeToWarehouse,
     );
   }
 
@@ -552,7 +575,7 @@ void main() {
     });
   });
 
-  group('transfer stok store ke gudang luar', () {
+  group('transfer stok dua arah store dan gudang', () {
     test('validasi qty terhadap stok tersedia store', () {
       const product = Product(
         id: 5,
@@ -642,7 +665,7 @@ void main() {
       await tester.enterText(find.byKey(const ValueKey('transfer-qty')), '5');
       await tester.tap(find.byKey(const ValueKey('transfer-submit')));
       await tester.pumpAndSettle();
-      expect(find.text('Transfer stok ke gudang luar?'), findsOneWidget);
+      expect(find.text('Transfer stok ke Gudang A?'), findsOneWidget);
       await tester.tap(find.text('Ya, transfer'));
       await tester.pumpAndSettle();
 
@@ -650,6 +673,220 @@ void main() {
       expect(locationsRepo.lastTransfer?['destinationStockLocationId'], 2);
       expect(locationsRepo.lastTransfer?['quantityPieces'], 5);
       expect(locationsRepo.lastTransfer?['reason'], 'Stok gudang luar menipis');
+      expect(
+        locationsRepo.lastTransfer?['direction'],
+        StockTransferDirection.storeToWarehouse,
+      );
+    });
+
+    test('validasi qty tarik gudang ke store terhadap stok gudang asal', () {
+      const product = Product(
+        id: 5,
+        itemCode: 'KT-001',
+        name: 'Boneka',
+        piecesPerBox: 12,
+        sellingPricePiece: '10000',
+        sellingPriceBox: '110000',
+        isActive: true,
+        version: 1,
+        stockLocations: <ProductStockLocation>[
+          ProductStockLocation(
+            id: 1,
+            name: 'Store',
+            type: StockLocationType.store,
+            quantityPieces: 10,
+            availablePieces: 7,
+          ),
+          ProductStockLocation(
+            id: 2,
+            name: 'Gudang Luar A',
+            type: StockLocationType.external,
+            quantityPieces: 6,
+            physicalPieces: 6,
+            availablePieces: 4,
+            reservedPieces: 2,
+          ),
+        ],
+        totalAvailablePieces: 11,
+      );
+      expect(warehouseAvailablePieces(product, warehouseStockLocationId: 2), 4);
+      expect(warehousePhysicalPieces(product, warehouseStockLocationId: 2), 6);
+      // Gudang lain yang belum punya baris stok barang ini: 0.
+      expect(warehouseAvailablePieces(product, warehouseStockLocationId: 3), 0);
+      expect(
+        transferSourceAvailablePieces(
+          product,
+          direction: StockTransferDirection.warehouseToStore,
+          warehouseStockLocationId: 2,
+        ),
+        4,
+      );
+      expect(
+        transferSourceAvailablePieces(
+          product,
+          direction: StockTransferDirection.storeToWarehouse,
+          warehouseStockLocationId: 2,
+        ),
+        7,
+      );
+      expect(
+        validateTransferQuantity(
+          quantityPieces: 5,
+          availablePieces: 4,
+          sourceLabel: 'Gudang A',
+        ),
+        contains('melebihi stok tersedia di Gudang A (4 pcs)'),
+      );
+      expect(
+        validateTransferQuantity(
+          quantityPieces: 4,
+          availablePieces: 4,
+          sourceLabel: 'Gudang A',
+        ),
+        isNull,
+      );
+      // Label lokasi transfer: Gudang [nama] tanpa kata Luar.
+      expect(_externalA.transferLabel, 'Gudang A');
+      expect(product.stockLocations.last.transferLabel, 'Gudang A');
+      expect(_store.transferLabel, 'Store');
+      expect(
+        StockTransferDirection.storeToWarehouse.apiValue,
+        'store_to_warehouse',
+      );
+      expect(
+        StockTransferDirection.warehouseToStore.apiValue,
+        'warehouse_to_store',
+      );
+    });
+
+    Future<_FakeStockLocationsRepository> pumpTransferPage(
+      WidgetTester tester, {
+      Size size = const Size(1000, 1600),
+    }) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final locationsRepo = _FakeStockLocationsRepository();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            stockLocationsRepositoryProvider.overrideWithValue(locationsRepo),
+            productsRepositoryProvider.overrideWithValue(
+              _FakeProductsRepository(),
+            ),
+            authControllerProvider.overrideWith(
+              () => _FakeAuthController(_adminUser),
+            ),
+          ],
+          child: const MaterialApp(home: AdminStockTransferPage()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return locationsRepo;
+    }
+
+    testWidgets(
+      'form transfer gudang ke store: asal/tujuan jelas, qty dibatasi '
+      'stok gudang, direction terkirim',
+      (tester) async {
+        final locationsRepo = await pumpTransferPage(tester);
+
+        // Arah awal Store ke Gudang, label gudang tanpa kata Luar.
+        expect(find.text('Store ke Gudang'), findsOneWidget);
+        expect(find.text('Gudang ke Store'), findsOneWidget);
+        expect(find.text('Gudang Tujuan'), findsOneWidget);
+        expect(find.textContaining('Gudang Luar'), findsNothing);
+
+        await tester.tap(find.text('Gudang ke Store'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Gudang Asal'), findsOneWidget);
+        expect(find.text('Lokasi Asal'), findsOneWidget);
+        expect(find.text('Lokasi Tujuan'), findsOneWidget);
+        expect(find.text('Gudang A'), findsWidgets);
+        expect(find.text('Stok tersedia: 4 pcs'), findsOneWidget);
+        expect(find.textContaining('Gudang Luar'), findsNothing);
+        expect(find.text('Tarik dari Gudang A ke Store'), findsOneWidget);
+
+        // Qty melebihi stok tersedia gudang asal ditolak di form.
+        await tester.enterText(find.byKey(const ValueKey('transfer-qty')), '5');
+        await tester.enterText(
+          find.byKey(const ValueKey('transfer-reason')),
+          'Stok Store menipis',
+        );
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('transfer-submit')),
+        );
+        await tester.tap(find.byKey(const ValueKey('transfer-submit')));
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('melebihi stok tersedia di Gudang A (4 pcs)'),
+          findsOneWidget,
+        );
+        expect(locationsRepo.lastTransfer, isNull);
+
+        await tester.enterText(find.byKey(const ValueKey('transfer-qty')), '3');
+        await tester.tap(find.byKey(const ValueKey('transfer-submit')));
+        await tester.pumpAndSettle();
+        expect(find.text('Tarik stok dari Gudang A ke Store?'), findsOneWidget);
+        expect(find.textContaining('Dari: Gudang A'), findsOneWidget);
+        expect(find.textContaining('Ke: Store'), findsOneWidget);
+        await tester.tap(find.text('Ya, transfer'));
+        await tester.pumpAndSettle();
+
+        expect(locationsRepo.lastTransfer?['productId'], 5);
+        expect(locationsRepo.lastTransfer?['warehouseStockLocationId'], 2);
+        expect(locationsRepo.lastTransfer?['quantityPieces'], 3);
+        expect(locationsRepo.lastTransfer?['reason'], 'Stok Store menipis');
+        expect(
+          locationsRepo.lastTransfer?['direction'],
+          StockTransferDirection.warehouseToStore,
+        );
+      },
+    );
+
+    testWidgets('error backend transfer tampil jelas di form', (tester) async {
+      final locationsRepo = await pumpTransferPage(tester);
+      locationsRepo.transferFailure = const ValidationFailure(
+        message: 'Qty melebihi stok tersedia di Gudang A.',
+        fieldErrors: <String, List<String>>{
+          'quantity_pieces': <String>['Stok tersedia Gudang A tinggal 2 pcs.'],
+        },
+      );
+
+      await tester.tap(find.text('Gudang ke Store'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('transfer-qty')), '3');
+      await tester.enterText(
+        find.byKey(const ValueKey('transfer-reason')),
+        'Stok Store menipis',
+      );
+      await tester.ensureVisible(find.byKey(const ValueKey('transfer-submit')));
+      await tester.tap(find.byKey(const ValueKey('transfer-submit')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ya, transfer'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('Qty melebihi stok tersedia di Gudang A.'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Stok tersedia Gudang A tinggal 2 pcs.'),
+        findsOneWidget,
+      );
+      expect(locationsRepo.lastTransfer, isNull);
+    });
+
+    testWidgets('form transfer mobile sempit tidak overflow', (tester) async {
+      await pumpTransferPage(tester, size: const Size(390, 1600));
+      expect(find.text('Store ke Gudang'), findsOneWidget);
+      expect(find.text('Gudang ke Store'), findsOneWidget);
+      await tester.tap(find.text('Gudang ke Store'));
+      await tester.pumpAndSettle();
+      expect(find.text('Lokasi Asal'), findsOneWidget);
+      expect(find.text('Lokasi Tujuan'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 
@@ -699,6 +936,74 @@ void main() {
         StockMovementCategory.other,
       );
     });
+
+    test(
+      'narasi transfer dua arah: admin utama tarik vs admin gudang turun',
+      () {
+        Map<String, dynamic> pullJson(
+          String role,
+          String username,
+        ) => <String, dynamic>{
+          'id': 21,
+          'product_id': 5,
+          'product': <String, dynamic>{'item_code': 'KT-001', 'name': 'Boneka'},
+          'type': 'transfer',
+          'movement_type': 'transfer',
+          'quantity': 3,
+          'quantity_delta': 0,
+          'from_location': <String, dynamic>{
+            'id': 2,
+            'name': 'Gudang Luar A',
+            'type': 'external',
+          },
+          'to_location': <String, dynamic>{
+            'id': 1,
+            'name': 'Store',
+            'type': 'store',
+          },
+          'from_balance_before': 4,
+          'from_balance_after': 1,
+          'to_balance_before': 7,
+          'to_balance_after': 10,
+          'total_before': 11,
+          'total_after': 11,
+          'actor': <String, dynamic>{
+            'name': username,
+            'username': username,
+            'role': role,
+          },
+          'occurred_at': '2026-12-29T12:00:00+07:00',
+        };
+
+        // Admin Utama menarik dari gudang ke Store: narasi transfer
+        // biasa, label Gudang A tanpa kata Luar, sisa tiap lokasi.
+        final pull = StockMovement.fromJson(pullJson('administrator', 'admin'));
+        expect(pull.isReturnToStoreTransfer, isTrue);
+        expect(pull.isAdminPullToStoreTransfer, isTrue);
+        expect(
+          pull.narrativeLabel,
+          'admin memindahkan sebanyak 3 pcs dari Gudang A ke Store, '
+          'sisa Gudang A 1 pcs, Store jadi 10 pcs.',
+        );
+        expect(pull.locationLabel, 'Gudang A → Store');
+        expect(
+          pull.balanceSummaryLabel,
+          'Gudang A 4→1 pcs • Store 7→10 pcs • Total tetap 11 pcs',
+        );
+
+        // Admin Gudang menurunkan qty gudangnya: narasi lama tetap.
+        final turun = StockMovement.fromJson(
+          pullJson('admin_gudang', 'gudang_a'),
+        );
+        expect(turun.isAdminPullToStoreTransfer, isFalse);
+        expect(
+          turun.narrativeLabel,
+          'gudang_a menurunkan qty Gudang A sebanyak 3 pcs dan '
+          'memindahkan kembali ke Store, sisa Gudang A 1 pcs, '
+          'Store jadi 10 pcs.',
+        );
+      },
+    );
 
     testWidgets('filter jenis pergerakan dan lokasi menyaring daftar', (
       tester,
