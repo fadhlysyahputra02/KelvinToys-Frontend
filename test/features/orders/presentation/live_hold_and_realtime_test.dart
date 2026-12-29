@@ -542,14 +542,23 @@ void main() {
         await tester.pump();
         expect(ordersRepo.heartbeatCalls, greaterThanOrEqualTo(1));
         expect(find.text('Hold kedaluwarsa'), findsOneWidget);
-        expect(find.text('Ambil Ulang Hold'), findsOneWidget);
+        // No separate reacquire button: the banner directs Sales to the
+        // single Cek Ketersediaan button in Daftar Barang.
+        expect(find.text('Ambil Ulang Hold'), findsNothing);
+        expect(
+          find.textContaining('Tekan Cek Ketersediaan di Daftar Barang'),
+          findsOneWidget,
+        );
+        expect(find.text('Cek Ketersediaan'), findsOneWidget);
 
-        // Reacquire restores active hold
-        await tester.tap(find.text('Ambil Ulang Hold'));
+        // Cek Ketersediaan reacquires the expired hold without a qty edit
+        await tester.ensureVisible(find.text('Cek Ketersediaan'));
+        await tester.tap(find.text('Cek Ketersediaan'));
         await tester.pump();
         await tester.pump();
         expect(ordersRepo.reacquireCalls, 1);
         expect(find.text('Ditahan sementara'), findsOneWidget);
+        expect(find.text('Hold kedaluwarsa'), findsNothing);
 
         // Save Draft releases hold with current holdRevision without deleting draft
         await tester.ensureVisible(find.text('Simpan Draft'));

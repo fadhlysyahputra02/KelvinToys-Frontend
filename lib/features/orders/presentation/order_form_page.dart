@@ -753,6 +753,15 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
   /// holds for the quantities already shown, without first changing qty.
   Future<void> _checkAvailability() async {
     if (!_isLiveHoldEnabled || _lines.isEmpty || _isSubmitting) return;
+    // Expired holds recover through the reacquire endpoint, now driven by
+    // this same button instead of a separate banner action.
+    if (_hasAnyExpiredHold && _orderId != null) {
+      await _reacquireExpiredHolds();
+      if (!mounted || _isSubmitting) return;
+      if (_lines.every((line) => line.holdStatus == LineHoldStatus.active)) {
+        return;
+      }
+    }
     if (ref.read(connectionStatusProvider).isApiOffline) {
       setState(() {
         for (final line in _lines) {
@@ -1772,25 +1781,12 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
                             color: colorScheme.errorContainer,
                             child: Padding(
                               padding: const EdgeInsets.all(14),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      'Hold stok sementara telah kedaluwarsa. Ambil ulang hold sebelum konfirmasi.',
-                                      style: TextStyle(
-                                        color: colorScheme.onErrorContainer,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  FilledButton(
-                                    onPressed: _isSubmitting
-                                        ? null
-                                        : _reacquireExpiredHolds,
-                                    child: const Text('Ambil Ulang Hold'),
-                                  ),
-                                ],
+                              child: Text(
+                                'Hold stok sementara telah kedaluwarsa. Tekan Cek Ketersediaan di Daftar Barang untuk mengambil ulang hold sebelum konfirmasi.',
+                                style: TextStyle(
+                                  color: colorScheme.onErrorContainer,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
                           ),
