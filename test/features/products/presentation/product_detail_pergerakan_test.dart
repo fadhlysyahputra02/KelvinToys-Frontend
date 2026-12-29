@@ -278,12 +278,12 @@ void main() {
     expect(transfer.eventQuantity, 10);
     expect(
       transfer.narrativeLabel,
-      'gudang1 memindahkan sebanyak 10 pcs dari Store ke Gudang Luar 1, '
-      'sisa Store 10 pcs, Gudang Luar 1 jadi 10 pcs.',
+      'gudang1 memindahkan sebanyak 10 pcs dari Store ke Gudang 1, '
+      'sisa Store 10 pcs, Gudang 1 jadi 10 pcs.',
     );
     expect(
       transfer.balanceSummaryLabel,
-      'Store 20→10 pcs • Gudang Luar 1 0→10 pcs • Total tetap 20 pcs',
+      'Store 20→10 pcs • Gudang 1 0→10 pcs • Total tetap 20 pcs',
     );
     expect(transfer.actorLabel, 'Gudang Satu (gudang1)');
     expect(transfer.referenceDisplay, 'Transfer stok #7');
@@ -295,26 +295,26 @@ void main() {
     expect(
       checklist.narrativeLabel,
       'gudang1 menyelesaikan checklist pesanan ORD-20261228-001 di '
-      'Gudang Luar 1: stok berkurang 5 pcs, sisa Gudang Luar 1 4 pcs.',
+      'Gudang 1: stok berkurang 5 pcs, sisa Gudang 1 4 pcs.',
     );
     expect(
       checklist.balanceSummaryLabel,
-      'Gudang Luar 1: 9 → 4 pcs • Total 19→14 pcs',
+      'Gudang 1: 9 → 4 pcs • Total 19→14 pcs',
     );
-    expect(checklist.locationLabel, 'Gudang Luar 1');
+    expect(checklist.locationLabel, 'Gudang 1');
 
     final turun = StockMovement.fromJson(_turunQtyJson());
     expect(turun.isReturnToStoreTransfer, isTrue);
     expect(turun.isExternalStockRowDeletion, isFalse);
     expect(
       turun.narrativeLabel,
-      'gudang1 menurunkan qty Gudang Luar 1 sebanyak 4 pcs dan '
-      'memindahkan kembali ke Store, sisa Gudang Luar 1 6 pcs, '
+      'gudang1 menurunkan qty Gudang 1 sebanyak 4 pcs dan '
+      'memindahkan kembali ke Store, sisa Gudang 1 6 pcs, '
       'Store jadi 14 pcs.',
     );
     expect(
       turun.balanceSummaryLabel,
-      'Gudang Luar 1 10→6 pcs • Store 10→14 pcs • Total tetap 20 pcs',
+      'Gudang 1 10→6 pcs • Store 10→14 pcs • Total tetap 20 pcs',
     );
 
     final hapus = StockMovement.fromJson(_hapusBarisJson());
@@ -322,13 +322,13 @@ void main() {
     expect(hapus.isExternalStockRowDeletion, isTrue);
     expect(
       hapus.narrativeLabel,
-      'gudang1 menghapus baris stok Gudang Luar 1 dan memindahkan '
-      'kembali sebanyak 6 pcs ke Store, sisa Gudang Luar 1 0 pcs, '
+      'gudang1 menghapus baris stok Gudang 1 dan memindahkan '
+      'kembali sebanyak 6 pcs ke Store, sisa Gudang 1 0 pcs, '
       'Store jadi 20 pcs.',
     );
     expect(
       hapus.balanceSummaryLabel,
-      'Gudang Luar 1 6→0 pcs • Store 14→20 pcs • Total tetap 20 pcs',
+      'Gudang 1 6→0 pcs • Store 14→20 pcs • Total tetap 20 pcs',
     );
   });
 
@@ -365,7 +365,7 @@ void main() {
 
       const transferNarrative =
           'gudang1 memindahkan sebanyak 10 pcs dari Store ke '
-          'Gudang Luar 1, sisa Store 10 pcs, Gudang Luar 1 jadi 10 pcs.';
+          'Gudang 1, sisa Store 10 pcs, Gudang 1 jadi 10 pcs.';
 
       // Transfer: narasi, chip qty, saldo asal/tujuan/total, pelaku
       // nama + username, waktu WIB lengkap, lokasi, referensi, alasan.
@@ -374,11 +374,11 @@ void main() {
       expect(find.text('Transfer Stok'), findsOneWidget);
       expect(
         find.text(
-          'Store 20→10 pcs • Gudang Luar 1 0→10 pcs • Total tetap 20 pcs',
+          'Store 20→10 pcs • Gudang 1 0→10 pcs • Total tetap 20 pcs',
         ),
         findsOneWidget,
       );
-      expect(find.text('Store → Gudang Luar 1'), findsWidgets);
+      expect(find.text('Store → Gudang 1'), findsWidgets);
       expect(find.text('28 Desember 2026 • 23.05 WIB'), findsOneWidget);
       expect(find.text('Transfer stok #7'), findsOneWidget);
       expect(find.text('Pindahan stok ke gudang luar'), findsOneWidget);
@@ -387,14 +387,14 @@ void main() {
       expect(
         find.text(
           'gudang1 menyelesaikan checklist pesanan ORD-20261228-001 di '
-          'Gudang Luar 1: stok berkurang 5 pcs, sisa Gudang Luar 1 4 pcs.',
+          'Gudang 1: stok berkurang 5 pcs, sisa Gudang 1 4 pcs.',
         ),
         findsOneWidget,
       );
       expect(find.text('-5 pcs'), findsOneWidget);
       expect(find.text('Checklist Pesanan'), findsOneWidget);
       expect(
-        find.text('Gudang Luar 1: 9 → 4 pcs • Total 19→14 pcs'),
+        find.text('Gudang 1: 9 → 4 pcs • Total 19→14 pcs'),
         findsOneWidget,
       );
       expect(find.text('28 Desember 2026 • 23.20 WIB'), findsOneWidget);
@@ -403,8 +403,8 @@ void main() {
       // Turun qty gudang luar kembali ke Store.
       expect(
         find.text(
-          'gudang1 menurunkan qty Gudang Luar 1 sebanyak 4 pcs dan '
-          'memindahkan kembali ke Store, sisa Gudang Luar 1 6 pcs, '
+          'gudang1 menurunkan qty Gudang 1 sebanyak 4 pcs dan '
+          'memindahkan kembali ke Store, sisa Gudang 1 6 pcs, '
           'Store jadi 14 pcs.',
           skipOffstage: false,
         ),
@@ -414,7 +414,7 @@ void main() {
       expect(find.text('Turun Qty ke Store'), findsOneWidget);
       expect(
         find.text(
-          'Gudang Luar 1 10→6 pcs • Store 10→14 pcs • Total tetap 20 pcs',
+          'Gudang 1 10→6 pcs • Store 10→14 pcs • Total tetap 20 pcs',
         ),
         findsOneWidget,
       );
@@ -425,8 +425,8 @@ void main() {
       // Hapus baris stok gudang luar, qty kembali ke Store.
       expect(
         find.text(
-          'gudang1 menghapus baris stok Gudang Luar 1 dan memindahkan '
-          'kembali sebanyak 6 pcs ke Store, sisa Gudang Luar 1 0 pcs, '
+          'gudang1 menghapus baris stok Gudang 1 dan memindahkan '
+          'kembali sebanyak 6 pcs ke Store, sisa Gudang 1 0 pcs, '
           'Store jadi 20 pcs.',
           skipOffstage: false,
         ),
@@ -436,11 +436,11 @@ void main() {
       expect(find.text('Hapus Baris Stok'), findsOneWidget);
       expect(
         find.text(
-          'Gudang Luar 1 6→0 pcs • Store 14→20 pcs • Total tetap 20 pcs',
+          'Gudang 1 6→0 pcs • Store 14→20 pcs • Total tetap 20 pcs',
         ),
         findsOneWidget,
       );
-      expect(find.text('Gudang Luar 1 → Store'), findsWidgets);
+      expect(find.text('Gudang 1 → Store'), findsWidgets);
       expect(find.text('29 Desember 2026 • 09.30 WIB'), findsOneWidget);
       expect(find.text('Transfer stok #9'), findsOneWidget);
       expect(

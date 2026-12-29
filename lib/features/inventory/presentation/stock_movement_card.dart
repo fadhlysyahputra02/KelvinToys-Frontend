@@ -84,33 +84,25 @@ class StockMovementCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Chip(
-                  label: Text(_deltaLabel),
-                  visualDensity: VisualDensity.compact,
-                ),
+                _InfoChip(label: _deltaLabel),
               ],
             ),
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
-              runSpacing: 6,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Chip(
-                  avatar: const Icon(Icons.category_outlined, size: 16),
-                  label: Text(_typeLabel),
-                  visualDensity: VisualDensity.compact,
-                ),
+                _InfoChip(icon: Icons.category_outlined, label: _typeLabel),
                 if (movement.locationLabel != null)
-                  Chip(
-                    avatar: const Icon(Icons.location_on_outlined, size: 16),
-                    label: Text(movement.locationLabel!),
-                    visualDensity: VisualDensity.compact,
+                  _InfoChip(
+                    icon: Icons.location_on_outlined,
+                    label: movement.locationLabel!,
                   ),
                 if (bucket != null)
-                  Chip(
-                    avatar: const Icon(Icons.inventory_2_outlined, size: 16),
-                    label: Text(bucket.displayLabel),
-                    visualDensity: VisualDensity.compact,
+                  _InfoChip(
+                    icon: Icons.inventory_2_outlined,
+                    label: bucket.displayLabel,
                   ),
               ],
             ),
@@ -158,6 +150,50 @@ class _DetailLine extends StatelessWidget {
           Text(':', style: labelStyle),
           const SizedBox(width: 8),
           Expanded(child: Text(value, style: theme.textTheme.bodyMedium)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Chip informasi kartu pergerakan dengan ukuran seragam: tinggi,
+/// padding, ikon, dan baseline teks sama untuk semua chip supaya
+/// sejajar dan simetris di web maupun mobile saat wrap.
+class _InfoChip extends StatelessWidget {
+  const _InfoChip({required this.label, this.icon});
+
+  final String label;
+  final IconData? icon;
+
+  static const double height = 32;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      key: const ValueKey('stock-movement-info-chip'),
+      height: height,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        border: Border.all(color: theme.dividerColor),
+        borderRadius: BorderRadius.circular(height / 2),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 16),
+            const SizedBox(width: 6),
+          ],
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelLarge?.copyWith(height: 1),
+            ),
+          ),
         ],
       ),
     );

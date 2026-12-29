@@ -207,18 +207,24 @@ class StockMovement {
           fromBalanceBefore != null ||
           toBalanceBefore != null);
 
-  /// Nama lokasi yang enak dibaca: `Store`, `Gudang Luar 1`.
-  /// Nama backend yang sudah memuat awalan itu dipakai apa adanya,
-  /// nama pendek gudang luar (`A`) dilengkapi jadi `Gudang Luar A`.
+  /// Nama lokasi yang enak dibaca: `Store`, `Gudang CC-02`.
+  /// Kata `Luar` tidak ditampilkan di riwayat pergerakan; nama
+  /// backend `Gudang Luar CC-02` dipendekkan jadi `Gudang CC-02`,
+  /// nama pendek (`CC-02`) dilengkapi jadi `Gudang CC-02`.
   static String displayLocationName(StockLocation location) {
     final name = location.name.trim();
     if (location.type == StockLocationType.store) {
       if (name.isEmpty || name.toLowerCase() == 'store') return 'Store';
       return name;
     }
-    if (name.isEmpty) return 'Gudang Luar';
-    if (name.toLowerCase().startsWith('gudang luar')) return name;
-    return 'Gudang Luar $name';
+    if (name.isEmpty) return 'Gudang';
+    final lower = name.toLowerCase();
+    if (lower == 'gudang luar') return 'Gudang';
+    if (lower.startsWith('gudang luar ')) {
+      return 'Gudang ${name.substring('gudang luar '.length).trim()}';
+    }
+    if (lower.startsWith('gudang ')) return name;
+    return 'Gudang $name';
   }
 
   String? get fromLocationLabel =>
@@ -227,7 +233,7 @@ class StockMovement {
   String? get toLocationLabel =>
       toLocation == null ? null : displayLocationName(toLocation!);
 
-  /// `Store → Gudang Luar 1`, atau lokasi tunggal.
+  /// `Store → Gudang 1`, atau lokasi tunggal.
   String? get locationLabel {
     if (fromLocation != null && toLocation != null) {
       return '$fromLocationLabel → $toLocationLabel';
@@ -325,12 +331,12 @@ class StockMovement {
   /// untuk semua jenis pergerakan.
   ///
   /// Transfer: `gudang1 memindahkan sebanyak 10 pcs dari Store ke
-  /// Gudang Luar 1, sisa Store 10 pcs, Gudang Luar 1 jadi 10 pcs.`
+  /// Gudang 1, sisa Store 10 pcs, Gudang 1 jadi 10 pcs.`
   /// Turun qty/hapus baris gudang luar: `gudang1 menurunkan qty
-  /// Gudang Luar 1 sebanyak 4 pcs dan memindahkan kembali ke Store,
-  /// sisa Gudang Luar 1 6 pcs, Store jadi 14 pcs.`
+  /// Gudang 1 sebanyak 4 pcs dan memindahkan kembali ke Store,
+  /// sisa Gudang 1 6 pcs, Store jadi 14 pcs.`
   /// Checklist: `gudang1 menyelesaikan checklist pesanan ORD-001 di
-  /// Gudang Luar 1: stok berkurang 5 pcs, sisa Gudang Luar 1 4 pcs.`
+  /// Gudang 1: stok berkurang 5 pcs, sisa Gudang 1 4 pcs.`
   /// Event lain: label Indonesia + arah perubahan + sisa lokasi.
   /// Bagian yang datanya tidak dikirim backend dilewati, tidak
   /// dikarang.
@@ -438,7 +444,7 @@ class StockMovement {
 
   /// Judul baris riwayat.
   ///
-  /// Transfer gabungan: `Dipindahkan 9 pcs dari Store ke Gudang Luar 1`.
+  /// Transfer gabungan: `Dipindahkan 9 pcs dari Store ke Gudang 1`.
   /// Event lain: label Indonesia backend, atau hasil pemetaan
   /// snake_case lama — tidak pernah label mentah.
   String get headlineLabel {
@@ -462,7 +468,7 @@ class StockMovement {
 
   /// Ringkasan saldo satu baris.
   ///
-  /// Transfer gabungan: `Store 69→60 pcs • Gudang Luar 1 0→9 pcs •
+  /// Transfer gabungan: `Store 69→60 pcs • Gudang 1 0→9 pcs •
   /// Total tetap 69 pcs`. Event lain: `69 → 60 pcs` (dengan nama
   /// lokasi di depannya bila lokasinya diketahui).
   String get balanceSummaryLabel {
@@ -992,7 +998,7 @@ StockLocation? _locationFrom(
     id: parsedId ?? 0,
     name:
         parsedName ??
-        (locationType == StockLocationType.store ? 'Store' : 'Gudang Luar'),
+        (locationType == StockLocationType.store ? 'Store' : 'Gudang'),
     type: locationType,
   );
 }
