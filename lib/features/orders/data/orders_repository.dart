@@ -81,6 +81,14 @@ abstract interface class OrdersRepository {
     required String reason,
   });
 
+  /// Menghapus permanen draft pesanan.
+  ///
+  /// Sales pemilik memakai `DELETE /orders/{id}`; admin utama memakai
+  /// `DELETE /admin/orders/{id}` ([asAdmin] true). Backend yang
+  /// menegakkan kepemilikan/toko dan status draft; hold stok draft
+  /// dilepas oleh backend.
+  Future<void> deleteDraftOrder({required int orderId, required bool asAdmin});
+
   Future<ProductBookingsSummary> fetchProductBookings(int productId);
 }
 
@@ -329,6 +337,25 @@ class ApiOrdersRepository implements OrdersRepository {
       },
     );
     return OrderMutationResult.fromJson(json);
+  }
+
+  @override
+  Future<void> deleteDraftOrder({
+    required int orderId,
+    required bool asAdmin,
+  }) async {
+    final endpoint = asAdmin ? adminOrdersEndpoint : ordersEndpoint;
+    final json = await _apiClient.delete('$endpoint/$orderId');
+    // Backend boleh menjawab 200/204: body kosong diterima, tetapi body
+    // JSON yang menyatakan gagal tidak boleh dianggap berhasil.
+    if (json is Map<String, dynamic> && json['success'] == false) {
+      final message = json['message'];
+      throw InvalidResponseFormatFailure(
+        message: message is String && message.trim().isNotEmpty
+            ? message.trim()
+            : 'Draft pesanan gagal dihapus.',
+      );
+    }
   }
 
   @override

@@ -175,6 +175,11 @@ class _FakeProductsRepo implements ProductsRepository {
 }
 
 class _FakeLiveHoldOrdersRepo implements OrdersRepository {
+  @override
+  Future<void> deleteDraftOrder({
+    required int orderId,
+    required bool asAdmin,
+  }) => throw UnimplementedError();
   int createDraftCalls = 0;
   final List<int> holdQuantitiesSent = <int>[];
   final List<int> holdVersionsSent = <int>[];

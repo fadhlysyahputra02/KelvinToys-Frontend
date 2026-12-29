@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/routes.dart';
+import '../../../core/network/api_failure.dart';
 import '../../../core/widgets/app_filter_widgets.dart';
+import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
 import '../../../core/widgets/status_badge.dart';
@@ -14,6 +16,7 @@ import '../../auth/presentation/auth_controller.dart';
 import '../../sales_management/data/sales_management_repository.dart';
 import '../domain/order.dart';
 import 'orders_controller.dart';
+import 'widgets/delete_draft_order_dialog.dart';
 
 class OrdersPage extends ConsumerStatefulWidget {
   const OrdersPage({
@@ -155,12 +158,33 @@ class _OrdersPageState extends ConsumerState<OrdersPage>
     }
   }
 
+  Future<void> _deleteDraft(
+    Order order,
+    OrdersListController controller,
+  ) async {
+    final confirmed = await showDeleteDraftOrderDialog(context, order: order);
+    if (!confirmed || !mounted) return;
+    try {
+      await controller.deleteDraft(order);
+      if (!mounted) return;
+      AppSnackBar.showSuccess(
+        'Draft ${order.orderNumber} berhasil dihapus.',
+        context: context,
+      );
+    } on ApiFailure catch (failure) {
+      if (!mounted) return;
+      AppSnackBar.showError(
+        'Draft ${order.orderNumber} gagal dihapus: ${failure.message}',
+        context: context,
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authControllerProvider);
-    final role = authState is AuthAuthenticated
-        ? authState.user.role
-        : UserRole.sales;
+    final currentUser = authState is AuthAuthenticated ? authState.user : null;
+    final role = currentUser?.role ?? UserRole.sales;
     final isAdmin = role == UserRole.administrator;
     final state = ref.watch(ordersListControllerProvider);
     final controller = ref.read(ordersListControllerProvider.notifier);
@@ -312,6 +336,12 @@ class _OrdersPageState extends ConsumerState<OrdersPage>
                   (order) => _OrderListCard(
                     order: order,
                     isAdmin: isAdmin,
+                    canDelete: canDeleteDraftOrder(
+                      order: order,
+                      user: currentUser,
+                    ),
+                    isDeleting: state.deletingOrderIds.contains(order.id),
+                    onDelete: () => _deleteDraft(order, controller),
                     onTap: () async {
                       final mutated = await context.push<bool>(
                         AppRoutes.orderDetailFor(role, order.id),
@@ -396,11 +426,17 @@ class _OrderListCard extends StatelessWidget {
   const _OrderListCard({
     required this.order,
     required this.isAdmin,
+    required this.canDelete,
+    required this.isDeleting,
+    required this.onDelete,
     required this.onTap,
   });
 
   final Order order;
   final bool isAdmin;
+  final bool canDelete;
+  final bool isDeleting;
+  final VoidCallback onDelete;
   final VoidCallback onTap;
 
   @override
@@ -487,6 +523,18 @@ class _OrderListCard extends StatelessWidget {
                     Text('Dibatalkan admin: ${order.cancelledBy!.name}'),
                 ],
               ),
+              if (canDelete) ...[
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    DeleteDraftOrderButton(
+                      onPressed: onDelete,
+                      isDeleting: isDeleting,
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),

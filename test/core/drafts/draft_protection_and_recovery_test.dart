@@ -373,6 +373,11 @@ class _FakeCustomersRepo implements CustomersRepository {
 }
 
 class _FakeOrdersRepo implements OrdersRepository {
+  @override
+  Future<void> deleteDraftOrder({
+    required int orderId,
+    required bool asAdmin,
+  }) => throw UnimplementedError();
   int putHoldCalls = 0;
 
   @override
