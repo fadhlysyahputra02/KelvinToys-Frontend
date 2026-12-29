@@ -32,19 +32,31 @@ enum StockLocationType {
 }
 
 /// Keterangan lokasi untuk struk/checklist gudang.
-/// Store: `Stock Gudang Store`; luar: `Stock Gudang Luar [nama]`.
+/// Store: `Stock Gudang Store`; gudang luar cukup nama gudangnya:
+/// `Stock Gudang [nama]` (mis. `Stock Gudang CC-02`), tanpa kata
+/// "Luar" — termasuk label backend lama `Stock Gudang Luar [nama]`
+/// dan nama gudang yang terlanjur berawalan `Gudang Luar`.
 String stockLocationReceiptLabel({
   required StockLocationType type,
   String? name,
   String? backendLabel,
 }) {
-  final label = backendLabel?.trim();
-  if (label != null && label.isNotEmpty) return label;
   if (type == StockLocationType.store) return 'Stock Gudang Store';
-  final trimmed = name?.trim();
-  return trimmed == null || trimmed.isEmpty
-      ? 'Stock Gudang Luar'
-      : 'Stock Gudang Luar $trimmed';
+  var trimmed = name?.trim() ?? '';
+  for (final prefix in const ['stock gudang luar', 'gudang luar']) {
+    if (trimmed.toLowerCase().startsWith(prefix)) {
+      trimmed = trimmed.substring(prefix.length).trim();
+      break;
+    }
+  }
+  if (trimmed.isNotEmpty) return 'Stock Gudang $trimmed';
+  final label = backendLabel?.trim() ?? '';
+  const legacyPrefix = 'stock gudang luar';
+  if (label.toLowerCase().startsWith(legacyPrefix)) {
+    final rest = label.substring(legacyPrefix.length).trim();
+    return rest.isEmpty ? 'Stock Gudang' : 'Stock Gudang $rest';
+  }
+  return label.isEmpty ? 'Stock Gudang' : label;
 }
 
 /// Keterangan lokasi singkat untuk daftar item admin.

@@ -338,7 +338,7 @@ void main() {
       });
       expect(detail.displayGroups.map((g) => g.label), <String>[
         'Stock Gudang Store',
-        'Stock Gudang Luar A',
+        'Stock Gudang A',
       ]);
       expect(detail.displayGroups.first.items.single.totalPieces, 10);
       expect(detail.displayGroups.last.items.single.totalPieces, 5);
@@ -353,7 +353,7 @@ void main() {
       expect(checklists, hasLength(2));
       expect(checklists.first.receiptLocationLabel, 'Stock Gudang Store');
       expect(checklists.first.items.single.totalPieces, 10);
-      expect(checklists.last.receiptLocationLabel, 'Stock Gudang Luar A');
+      expect(checklists.last.receiptLocationLabel, 'Stock Gudang A');
       expect(checklists.last.items.map((i) => i.totalPieces), <int>[5, 3]);
       expect(checklists.last.totalPieces, 8);
     });
@@ -392,7 +392,7 @@ void main() {
         ]);
         final text = _pdfText(combined.bytes);
         expect(text, contains('Stock Gudang Store'));
-        expect(text, contains('Stock Gudang Luar A'));
+        expect(text, contains('Stock Gudang A'));
         // Struk konsumen agregat: item tampil sekali dengan qty utuh,
         // tanpa rincian lokasi di bagian konsumen (label lokasi hanya
         // muncul di checklist).
@@ -587,7 +587,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
 
       expect(find.text('Stock Gudang Store'), findsOneWidget);
-      expect(find.text('Stock Gudang Luar A'), findsOneWidget);
+      expect(find.text('Stock Gudang A'), findsOneWidget);
       expect(find.textContaining('10 pcs'), findsWidgets);
       expect(find.textContaining('5 pcs'), findsWidgets);
     });

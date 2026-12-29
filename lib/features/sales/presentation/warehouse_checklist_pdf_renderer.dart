@@ -381,21 +381,6 @@ class WarehouseChecklistPdfRenderer {
             fontWeight: pw.FontWeight.bold,
           ),
         ),
-        pw.SizedBox(height: 3),
-        pw.Container(
-          padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-          decoration: pw.BoxDecoration(
-            border: pw.Border.all(color: PdfColors.black, width: 0.9),
-          ),
-          child: pw.Text(
-            'UNTUK BAGIAN GUDANG',
-            textAlign: pw.TextAlign.center,
-            style: pw.TextStyle(
-              fontSize: config.bodyFontSize,
-              fontWeight: pw.FontWeight.bold,
-            ),
-          ),
-        ),
         pw.SizedBox(height: 6),
         buildReceiptInfoRow(
           config: config,

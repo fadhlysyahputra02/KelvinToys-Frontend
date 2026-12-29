@@ -81,7 +81,7 @@ class WarehouseChecklistData {
   final StockLocationType locationType;
   final String? locationLabel;
 
-  /// `Stock Gudang Store` / `Stock Gudang Luar [nama]`.
+  /// `Stock Gudang Store` / `Stock Gudang [nama]`.
   String get receiptLocationLabel => stockLocationReceiptLabel(
     type: locationType,
     name: locationName,
