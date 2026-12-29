@@ -8,6 +8,7 @@ import 'package:kelvin_toys/features/auth/data/auth_repository.dart';
 import 'package:kelvin_toys/features/auth/domain/user_account.dart';
 import 'package:kelvin_toys/features/auth/presentation/auth_controller.dart';
 import 'package:kelvin_toys/features/printer/data/pdf_raster_escpos.dart';
+import 'package:kelvin_toys/features/printer/data/pdf_preview_zoom_store.dart';
 import 'package:kelvin_toys/features/printer/data/printer_repository.dart';
 import 'package:kelvin_toys/features/printer/data/printer_settings_store.dart';
 import 'package:kelvin_toys/features/printer/domain/printer_device.dart';
@@ -441,6 +442,71 @@ void main() {
       },
     );
 
+    testWidgets('mode checklist tanpa tombol Cetak via PDF dan Unduh PDF, '
+        'cetak Bluetooth dan slide zoom tetap ada', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(900, 1800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      const webPrinter = PrinterDevice(
+        name: 'Printer Bluetooth (Chrome)',
+        macAddress: 'web-serial:0',
+      );
+      final printerRepo = FakePrinterRepository(
+        usesChooser: true,
+        devices: const <PrinterDevice>[webPrinter],
+      )..connected = true;
+      final container = ProviderContainer(
+        overrides: [
+          appConfigProvider.overrideWithValue(
+            AppConfig.fromRaw('http://localhost:8000/api/v1'),
+          ),
+          authRepositoryProvider.overrideWithValue(_FakeAuthRepo()),
+          salesRepositoryProvider.overrideWithValue(_FakeSalesRepo()),
+          invoicePrintDelegateProvider.overrideWithValue(_FakePdfDelegate()),
+          pdfPageRasterizerProvider.overrideWithValue(FakePdfPageRasterizer()),
+          printerRepositoryProvider.overrideWithValue(printerRepo),
+          printerSettingsStoreProvider.overrideWithValue(
+            FakePrinterSettingsStore(saved: webPrinter),
+          ),
+          pdfPreviewZoomStoreProvider.overrideWithValue(_FakeZoomStore()),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(authControllerProvider.notifier).restoreSession();
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            home: InvoicePreviewPage(saleId: 12, useNativePdfPreview: false),
+          ),
+        ),
+      );
+      await _pumpFrames(tester);
+
+      // Mode gabungan: tombol PDF cadangan tetap ada.
+      expect(find.text('Cetak via PDF (Gabungan, Cadangan)'), findsOneWidget);
+      expect(find.text('Unduh PDF (Gabungan)'), findsOneWidget);
+      // Slide zoom pratinjau invoice tampil.
+      expect(find.byType(Slider), findsOneWidget);
+
+      // Beralih ke mode Checklist Gudang.
+      await tester.ensureVisible(find.text('Checklist Gudang').last);
+      await tester.tap(find.text('Checklist Gudang').last);
+      await _pumpFrames(tester);
+
+      expect(
+        find.textContaining('Cetak via PDF (Checklist Gudang'),
+        findsNothing,
+      );
+      expect(find.textContaining('Unduh PDF (Checklist Gudang'), findsNothing);
+      // Cetak checklist langsung (Bluetooth) dan pratinjau tetap ada.
+      expect(find.text('Cetak Checklist Gudang Saja'), findsOneWidget);
+      expect(find.byType(PdfFormatPreview), findsOneWidget);
+      expect(find.byType(Slider), findsOneWidget);
+
+      await container.read(authControllerProvider.notifier).logout();
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets('print preview uses legacy PDF format document, follows '
         'mode and paper width, no PDF text on Android', (tester) async {
       await tester.binding.setSurfaceSize(const Size(420, 2400));
@@ -586,4 +652,23 @@ bool _containsSequence(List<int> bytes, List<int> sequence) {
     if (match) return true;
   }
   return false;
+}
+
+Future<void> _pumpFrames(WidgetTester tester) async {
+  await tester.runAsync(
+    () => Future<void>.delayed(const Duration(seconds: 1)),
+  );
+  for (var i = 0; i < 30; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+class _FakeZoomStore implements PdfPreviewZoomStore {
+  double? saved;
+
+  @override
+  Future<double?> readZoom() async => saved;
+
+  @override
+  Future<void> saveZoom(double zoom) async => saved = zoom;
 }

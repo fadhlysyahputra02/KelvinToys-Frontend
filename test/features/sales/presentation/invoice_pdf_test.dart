@@ -585,7 +585,7 @@ void main() {
         expect(raw, contains('%PDF-'));
         expect(extractedText, contains('KELVIN TOYS'));
         expect(extractedText, contains('CHECKLIST BARANG'));
-        expect(extractedText, contains('UNTUK BAGIAN GUDANG'));
+        expect(extractedText, isNot(contains('UNTUK BAGIAN GUDANG')));
         expect(extractedText, contains('SL-20261215101530-AB12CD'));
         expect(extractedText, contains('01. Mainan Edukasi'));
         expect(extractedText, contains('Kode: KT-001'));

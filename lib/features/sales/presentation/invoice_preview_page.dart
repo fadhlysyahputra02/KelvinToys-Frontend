@@ -385,7 +385,9 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
     final choice = await showNoPrinterDialog(
       context,
       allowChooser: _usesWebSerial,
-      allowPdf: kIsWeb || _usesWebSerial,
+      allowPdf:
+          (kIsWeb || _usesWebSerial) &&
+          mode != SalesPrintDocumentMode.checklistOnly,
     );
     if (!mounted) return;
     switch (choice) {
@@ -476,7 +478,9 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
       context,
       message: message ?? printer.message,
       canReconnect: printer.selectedDevice != null,
-      allowPdf: kIsWeb || _usesWebSerial,
+      allowPdf:
+          (kIsWeb || _usesWebSerial) &&
+          mode != SalesPrintDocumentMode.checklistOnly,
     );
     if (!mounted || choice == null) return;
     switch (choice) {
@@ -886,7 +890,10 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
               onPressed: () =>
                   _onPrintModePressed(SalesPrintDocumentMode.checklistOnly),
             ),
-            if (kIsWeb || _usesWebSerial) ...[
+            // Checklist tidak memakai tombol PDF: cetak checklist
+            // langsung ke printer Bluetooth saja.
+            if ((kIsWeb || _usesWebSerial) &&
+                _previewMode != SalesPrintDocumentMode.checklistOnly) ...[
               const SizedBox(height: 10),
               SizedBox(
                 height: 52,
@@ -1007,6 +1014,7 @@ class _InvoicePreviewPageState extends ConsumerState<InvoicePreviewPage> {
                     bytes: activePayload.bytes,
                     pageCount: activePayload.output.pageFormats.length,
                     useNativePdfPreview: widget.useNativePdfPreview,
+                    showZoomSlider: true,
                   ),
               ],
             ),

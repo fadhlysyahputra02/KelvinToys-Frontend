@@ -507,8 +507,8 @@ void main() {
       );
 
       expect(find.text('Stock Gudang Store'), findsOneWidget);
-      expect(find.text('Stock Gudang Luar A'), findsOneWidget);
-      expect(find.text('Stock Gudang Luar B'), findsOneWidget);
+      expect(find.text('Stock Gudang A'), findsOneWidget);
+      expect(find.text('Stock Gudang B'), findsOneWidget);
       expect(
         find.text('Menunggu checklist — stok belum berkurang'),
         findsNWidgets(2),
@@ -743,7 +743,7 @@ void main() {
       // Filter lokasi gudang luar A tetap menampilkan transfer ke A.
       await tester.tap(find.text('Semua lokasi'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Stock Gudang Luar A').last);
+      await tester.tap(find.text('Stock Gudang A').last);
       await tester.pumpAndSettle();
       expect(inventoryRepo.lastLocationId, 2);
       expect(find.textContaining('KT-001'), findsOneWidget);
