@@ -707,18 +707,22 @@ void main() {
         final incoming = StreamController<dynamic>.broadcast();
         final outgoing = StreamController<dynamic>.broadcast();
         final readyCompleter = Completer<void>()..complete();
+        final config = AppConfig.fromRaw(
+          'http://localhost:8000/api/v1',
+          reverbAppKey: '59a154c157d767bf89bb',
+          reverbHost: '127.0.0.1',
+          reverbPort: '8081',
+          reverbScheme: 'ws',
+        );
 
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
-              appConfigProvider.overrideWithValue(
-                AppConfig.fromRaw(
-                  'http://localhost:8000/api/v1',
-                  reverbAppKey: '59a154c157d767bf89bb',
-                  reverbHost: '127.0.0.1',
-                  reverbPort: '8081',
-                  reverbScheme: 'ws',
-                ),
+              appConfigProvider.overrideWithValue(config),
+              // /realtime-config tidak tersedia: connect fallback ke key
+              // tertanam tanpa menunggu jaringan sungguhan.
+              apiClientProvider.overrideWithValue(
+                _NoRealtimeConfigApiClient(config),
               ),
               authRepositoryProvider.overrideWithValue(_FakeAuthRepo(_salesA)),
               webSocketChannelFactoryProvider.overrideWithValue((uri) {
@@ -769,7 +773,7 @@ void main() {
           reverbPort: '8081',
           reverbScheme: 'ws',
         );
-        final apiClient = ApiClient(config: config);
+        final apiClient = _NoRealtimeConfigApiClient(config);
         var attempt = 0;
 
         final client = WebSocketReverbClient(
@@ -818,6 +822,21 @@ void main() {
       },
     );
   });
+}
+
+/// ApiClient yang selalu gagal mengambil /realtime-config, sehingga
+/// WebSocketReverbClient fallback ke key tertanam.
+class _NoRealtimeConfigApiClient extends ApiClient {
+  _NoRealtimeConfigApiClient(AppConfig config) : super(config: config);
+
+  @override
+  Future<dynamic> get(
+    String endpoint, {
+    Map<String, dynamic>? queryParameters,
+    bool notifyAuthFailure = true,
+  }) async {
+    throw Exception('realtime-config tidak tersedia');
+  }
 }
 
 class _FakeWebSocketSink implements WebSocketSink {

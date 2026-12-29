@@ -8,6 +8,7 @@ import 'package:kelvin_toys/app/back_navigation.dart';
 import 'package:kelvin_toys/app/router.dart';
 import 'package:kelvin_toys/app/routes.dart';
 import 'package:kelvin_toys/core/config/app_config.dart';
+import 'package:kelvin_toys/core/network/api_client.dart';
 import 'package:kelvin_toys/core/realtime/reverb_client.dart';
 import 'package:kelvin_toys/core/widgets/app_snackbar.dart';
 import 'package:kelvin_toys/features/auth/data/auth_repository.dart';
@@ -376,6 +377,21 @@ class _FakeSalesManagementRepo implements SalesManagementRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// ApiClient yang selalu gagal mengambil /realtime-config, sehingga
+/// WebSocketReverbClient fallback ke key tertanam tanpa jaringan sungguhan.
+class _NoRealtimeConfigApiClient extends ApiClient {
+  _NoRealtimeConfigApiClient(AppConfig config) : super(config: config);
+
+  @override
+  Future<dynamic> get(
+    String endpoint, {
+    Map<String, dynamic>? queryParameters,
+    bool notifyAuthFailure = true,
+  }) async {
+    throw Exception('realtime-config tidak tersedia');
+  }
+}
+
 class _FakeWebSocketSink implements WebSocketSink {
   _FakeWebSocketSink(this._inner);
   final StreamSink<dynamic> _inner;
@@ -530,20 +546,20 @@ Widget _buildTestApp({
   Future<void> Function()? exitAction,
   DateTime Function()? backClock,
 }) {
+  final config = AppConfig.fromRaw(
+    'http://localhost:8000/api/v1',
+    reverbAppKey: wsFactory != null ? 'test-key' : '',
+    reverbHost: '127.0.0.1',
+    reverbPort: '8081',
+    reverbScheme: 'ws',
+  );
   return ProviderScope(
     overrides: [
       if (exitAction != null)
         appExitActionProvider.overrideWithValue(exitAction),
       if (backClock != null) backExitClockProvider.overrideWithValue(backClock),
-      appConfigProvider.overrideWithValue(
-        AppConfig.fromRaw(
-          'http://localhost:8000/api/v1',
-          reverbAppKey: wsFactory != null ? 'test-key' : '',
-          reverbHost: '127.0.0.1',
-          reverbPort: '8081',
-          reverbScheme: 'ws',
-        ),
-      ),
+      appConfigProvider.overrideWithValue(config),
+      apiClientProvider.overrideWithValue(_NoRealtimeConfigApiClient(config)),
       authRepositoryProvider.overrideWithValue(authRepo),
       warehouseRepositoryProvider.overrideWithValue(_FakeWarehouseRepo()),
       stockLocationsRepositoryProvider.overrideWithValue(

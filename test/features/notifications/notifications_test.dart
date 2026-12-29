@@ -39,6 +39,17 @@ const _sales = UserAccount(
   storeName: 'Kelvin Toys',
 );
 
+const _warehouseAdmin = UserAccount(
+  id: 3,
+  name: 'Gudang Luar',
+  username: 'gudang',
+  role: UserRole.warehouseAdmin,
+  isActive: true,
+  storeId: 1,
+  storeName: 'Kelvin Toys',
+  stockLocationId: 7,
+);
+
 AppNotification _notif(
   int id, {
   String? title,
@@ -91,6 +102,12 @@ class _FakeNotificationsRepo implements NotificationsRepository {
   int markAllCalls = 0;
   int fetchCalls = 0;
 
+  /// Bila diisi, fetch berikutnya menahan responsnya (snapshot diambil
+  /// saat request dimulai) sampai completer ini diselesaikan; untuk
+  /// mensimulasikan snapshot server yang lebih tua dari event realtime
+  /// atau tandai-dibaca yang terjadi selama request berjalan.
+  Completer<void>? fetchGate;
+
   int get _unread => items.where((item) => item.isUnread).length;
 
   @override
@@ -110,12 +127,18 @@ class _FakeNotificationsRepo implements NotificationsRepository {
             start,
             (start + perPage) > source.length ? source.length : start + perPage,
           );
-    return NotificationPageResult(
+    final result = NotificationPageResult(
       items: slice,
       unreadCount: _unread,
       currentPage: page,
       hasMore: start + slice.length < source.length,
     );
+    final gate = fetchGate;
+    if (gate != null) {
+      fetchGate = null;
+      await gate.future;
+    }
+    return result;
   }
 
   @override
@@ -449,6 +472,57 @@ void main() {
       expect(repo.markAllCalls, 1);
     });
 
+    test('polling/refresh setelah muat awal men-toast notifikasi unread '
+        'baru sekali saja; muat awal tidak men-toast yang lama', () async {
+      final repo = _FakeNotificationsRepo([_notif(1), _notif(2)]);
+      final reverb = _FakeReverbClient();
+      final container = _container(
+        authRepo: _FakeAuthRepo(_admin),
+        notificationsRepo: repo,
+        reverb: reverb,
+      );
+
+      container.read(notificationsControllerProvider);
+      await _settle();
+      var state = container.read(notificationsControllerProvider);
+      // Muat awal: dua unread lama tidak jadi pop-up.
+      expect(state.unreadCount, 2);
+      expect(state.toastQueue, isEmpty);
+
+      // Realtime mati; notifikasi baru hanya ketahuan lewat polling.
+      repo.items = [_notif(3), ...repo.items];
+      await container
+          .read(notificationsControllerProvider.notifier)
+          .refresh(silent: true);
+      state = container.read(notificationsControllerProvider);
+      expect(state.items.first.id, 3);
+      expect(state.unreadCount, 3);
+      expect(state.activeToast?.id, 3);
+
+      // Polling berikutnya tidak men-toast ulang item yang sama.
+      await container
+          .read(notificationsControllerProvider.notifier)
+          .refresh(silent: true);
+      state = container.read(notificationsControllerProvider);
+      expect(state.toastQueue, hasLength(1));
+
+      // Event realtime duplikat untuk item yang sama juga tidak dobel.
+      reverb.emitNotification(_notif(3), unreadCount: 3);
+      await _settle();
+      state = container.read(notificationsControllerProvider);
+      expect(state.toastQueue, hasLength(1));
+
+      // Item yang sudah di-toast realtime tidak di-toast lagi oleh polling.
+      reverb.emitNotification(_notif(4), unreadCount: 4);
+      await _settle();
+      repo.items = [_notif(4), ...repo.items];
+      await container
+          .read(notificationsControllerProvider.notifier)
+          .refresh(silent: true);
+      state = container.read(notificationsControllerProvider);
+      expect(state.toastQueue.map((toast) => toast.id), [3, 4]);
+    });
+
     test('pagination sederhana memuat halaman berikutnya', () async {
       final repo = _FakeNotificationsRepo([
         for (var i = 1; i <= 25; i++) _notif(i, read: true),
@@ -469,6 +543,175 @@ void main() {
       state = container.read(notificationsControllerProvider);
       expect(state.items, hasLength(25));
       expect(state.hasMore, isFalse);
+    });
+
+    test('refresh/polling menggabungkan, bukan menimpa: halaman yang '
+        'sudah dimuat dan urutan terbaru-dulu dipertahankan', () async {
+      final repo = _FakeNotificationsRepo([
+        for (var i = 1; i <= 25; i++) _notif(i, read: true),
+      ]);
+      final container = _container(
+        authRepo: _FakeAuthRepo(_admin),
+        notificationsRepo: repo,
+        reverb: _FakeReverbClient(),
+      );
+
+      container.read(notificationsControllerProvider);
+      await _settle();
+      await container.read(notificationsControllerProvider.notifier).loadMore();
+      expect(
+        container.read(notificationsControllerProvider).items,
+        hasLength(25),
+      );
+
+      // Notifikasi baru masuk; polling hanya mengambil halaman pertama,
+      // tetapi 5 item halaman kedua tidak boleh hilang dari daftar.
+      repo.items = [_notif(26), ...repo.items];
+      await container
+          .read(notificationsControllerProvider.notifier)
+          .refresh(silent: true);
+      final state = container.read(notificationsControllerProvider);
+      expect(state.items, hasLength(26));
+      expect(state.items.first.id, 26);
+      expect(state.items.map((item) => item.id).toSet(), hasLength(26));
+      expect(state.unreadCount, 1);
+      expect(state.currentPage, 2);
+      expect(state.hasMore, isFalse);
+    });
+
+    test('event realtime selama refresh berjalan tidak hilang ditimpa '
+        'snapshot server yang lebih tua, dan tidak dobel', () async {
+      final repo = _FakeNotificationsRepo([_notif(1)]);
+      final reverb = _FakeReverbClient();
+      final container = _container(
+        authRepo: _FakeAuthRepo(_admin),
+        notificationsRepo: repo,
+        reverb: reverb,
+      );
+
+      container.read(notificationsControllerProvider);
+      await _settle();
+      expect(container.read(notificationsControllerProvider).unreadCount, 1);
+
+      // Polling mulai; snapshot-nya belum memuat notifikasi 99.
+      final gate = Completer<void>();
+      repo.fetchGate = gate;
+      final refreshing = container
+          .read(notificationsControllerProvider.notifier)
+          .refresh(silent: true);
+      await _settle();
+
+      // Event realtime 99 sampai dan langsung tampil sebelum polling
+      // selesai.
+      reverb.emitNotification(_notif(99), unreadCount: 2);
+      await _settle();
+      var state = container.read(notificationsControllerProvider);
+      expect(state.items.first.id, 99);
+      expect(state.unreadCount, 2);
+      expect(state.toastQueue.map((toast) => toast.id), [99]);
+
+      // Snapshot lama selesai: 99 tetap ada, badge tetap 2, toast tetap
+      // satu.
+      gate.complete();
+      await refreshing;
+      state = container.read(notificationsControllerProvider);
+      expect(state.items.map((item) => item.id), [99, 1]);
+      expect(state.unreadCount, 2);
+      expect(state.toastQueue, hasLength(1));
+
+      // Polling berikutnya yang sudah memuat 99 juga tidak mendobelkan
+      // daftar maupun toast.
+      repo.items = [_notif(99), ...repo.items];
+      await container
+          .read(notificationsControllerProvider.notifier)
+          .refresh(silent: true);
+      state = container.read(notificationsControllerProvider);
+      expect(state.items.where((item) => item.id == 99), hasLength(1));
+      expect(state.unreadCount, 2);
+      expect(state.toastQueue, hasLength(1));
+    });
+
+    test('tandai dibaca selama refresh berjalan tidak dihidupkan lagi '
+        'oleh snapshot lama; badge tetap sinkron', () async {
+      final repo = _FakeNotificationsRepo([_notif(1), _notif(2)]);
+      final container = _container(
+        authRepo: _FakeAuthRepo(_admin),
+        notificationsRepo: repo,
+        reverb: _FakeReverbClient(),
+      );
+
+      container.read(notificationsControllerProvider);
+      await _settle();
+      expect(container.read(notificationsControllerProvider).unreadCount, 2);
+
+      final gate = Completer<void>();
+      repo.fetchGate = gate;
+      final refreshing = container
+          .read(notificationsControllerProvider.notifier)
+          .refresh(silent: true);
+      await _settle();
+
+      expect(
+        await container
+            .read(notificationsControllerProvider.notifier)
+            .markRead(1),
+        isTrue,
+      );
+      var state = container.read(notificationsControllerProvider);
+      expect(state.unreadCount, 1);
+
+      // Snapshot refresh masih menganggap item 1 belum dibaca.
+      gate.complete();
+      await refreshing;
+      state = container.read(notificationsControllerProvider);
+      expect(state.items.firstWhere((item) => item.id == 1).isUnread, isFalse);
+      expect(state.unreadCount, 1);
+    });
+
+    test('event duplikat setelah item dibaca tidak menghidupkan lagi '
+        'badge/toast, dan urutan mengikuti created_at', () async {
+      final repo = _FakeNotificationsRepo([
+        _notif(1, createdAt: DateTime(2026, 12, 29, 9)),
+      ]);
+      final reverb = _FakeReverbClient();
+      final container = _container(
+        authRepo: _FakeAuthRepo(_admin),
+        notificationsRepo: repo,
+        reverb: reverb,
+      );
+
+      container.read(notificationsControllerProvider);
+      await _settle();
+      await container
+          .read(notificationsControllerProvider.notifier)
+          .markRead(1);
+      expect(container.read(notificationsControllerProvider).unreadCount, 0);
+
+      // Payload event lama (masih unread) datang terlambat.
+      reverb.emitNotification(
+        _notif(1, createdAt: DateTime(2026, 12, 29, 9)),
+        unreadCount: 1,
+      );
+      await _settle();
+      var state = container.read(notificationsControllerProvider);
+      expect(state.items.single.isUnread, isFalse);
+      expect(state.unreadCount, 0);
+      expect(state.toastQueue, isEmpty);
+
+      // Event yang created_at-nya lebih tua menyisip di bawah yang
+      // lebih baru, bukan asal menumpuk di atas.
+      reverb.emitNotification(
+        _notif(2, createdAt: DateTime(2026, 12, 29, 10)),
+        unreadCount: 1,
+      );
+      reverb.emitNotification(
+        _notif(3, createdAt: DateTime(2026, 12, 29, 9, 30)),
+        unreadCount: 2,
+      );
+      await _settle();
+      state = container.read(notificationsControllerProvider);
+      expect(state.items.map((item) => item.id), [2, 3, 1]);
+      expect(state.unreadCount, 2);
     });
 
     test('logout membersihkan state dan melepas langganan; ganti user '
@@ -582,11 +825,14 @@ void main() {
       expect(find.text('Toast kedua'), findsNothing);
 
       // Awal animasi: masih bergeser ke kanan dari posisi akhir.
+      // .first = SlideTransition toast itu sendiri, bukan transisi rute.
       final slide = tester.widget<SlideTransition>(
-        find.ancestor(
-          of: find.byKey(const ValueKey<String>('notification-toast')),
-          matching: find.byType(SlideTransition),
-        ),
+        find
+            .ancestor(
+              of: find.byKey(const ValueKey<String>('notification-toast')),
+              matching: find.byType(SlideTransition),
+            )
+            .first,
       );
       expect(slide.position.value.dx, greaterThan(0));
 
@@ -604,6 +850,36 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pump();
       expect(find.text('Toast kedua'), findsNothing);
+    });
+
+    testWidgets('polling berkala memunculkan toast tanpa event realtime', (
+      tester,
+    ) async {
+      final repo = _FakeNotificationsRepo([_notif(1, title: 'Lama')]);
+      await tester.pumpWidget(
+        harness(
+          authRepo: _FakeAuthRepo(_admin),
+          repo: repo,
+          reverb: _FakeReverbClient(),
+          child: const Stack(
+            children: [SizedBox.expand(), NotificationToastOverlay()],
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      // Muat awal tidak memunculkan pop-up untuk notifikasi lama.
+      expect(find.text('Lama'), findsNothing);
+      final fetchCallsAfterInitial = repo.fetchCalls;
+
+      repo.items = [_notif(2, title: 'Dari polling'), ...repo.items];
+      await tester.pump(NotificationsController.pollingInterval);
+      await tester.pump();
+      await tester.pump();
+
+      expect(repo.fetchCalls, greaterThan(fetchCallsAfterInitial));
+      expect(find.text('Dari polling'), findsOneWidget);
     });
 
     testWidgets('klik toast menandai dibaca dan membuka target_path', (
@@ -758,6 +1034,172 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text('Detail pesanan 5'), findsOneWidget);
+    });
+
+    testWidgets('halaman Notifikasi terbuka: event realtime langsung '
+        'tampil di atas tanpa reload, badge sinkron, tidak dobel dengan '
+        'polling, tandai dibaca sinkron', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final repo = _FakeNotificationsRepo([
+        _notif(1, title: 'Lama belum dibaca', targetPath: null),
+      ]);
+      final reverb = _FakeReverbClient();
+      await tester.pumpWidget(
+        harness(
+          authRepo: _FakeAuthRepo(_admin),
+          repo: repo,
+          reverb: reverb,
+          child: Column(
+            children: [
+              NotificationBellButton(onTap: () {}),
+              const Expanded(child: NotificationsPage()),
+            ],
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('Lama belum dibaca'), findsOneWidget);
+      expect(find.text('1'), findsOneWidget); // badge lonceng
+      expect(find.text('1 notifikasi belum dibaca.'), findsOneWidget);
+
+      // Event realtime masuk saat halaman sedang terbuka.
+      reverb.emitNotification(
+        _notif(2, title: 'Baru realtime', targetPath: null),
+        unreadCount: 2,
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('Baru realtime'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Baru realtime')).dy,
+        lessThan(tester.getTopLeft(find.text('Lama belum dibaca')).dy),
+      );
+      expect(find.text('2'), findsOneWidget); // badge ikut naik
+      expect(find.text('2 notifikasi belum dibaca.'), findsOneWidget);
+      expect(find.text('Belum dibaca'), findsNWidgets(2));
+
+      // Polling menemukan item yang sama + event duplikat: tetap satu.
+      repo.items = [
+        _notif(2, title: 'Baru realtime', targetPath: null),
+        ...repo.items,
+      ];
+      await tester.pump(NotificationsController.pollingInterval);
+      await tester.pump();
+      await tester.pump();
+      reverb.emitNotification(
+        _notif(2, title: 'Baru realtime', targetPath: null),
+        unreadCount: 2,
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('Baru realtime'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('notification-tile-2')),
+        findsOneWidget,
+      );
+      expect(find.text('2'), findsOneWidget);
+
+      // Klik item: titik belum dibaca hilang, badge dan subtitle turun.
+      await tester.tap(
+        find.byKey(const ValueKey<String>('notification-item-2')),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(repo.markedRead, [2]);
+      expect(
+        find.byKey(const ValueKey<String>('notification-unread-dot-2')),
+        findsNothing,
+      );
+      expect(find.text('1'), findsOneWidget);
+      expect(find.text('1 notifikasi belum dibaca.'), findsOneWidget);
+
+      // Tandai semua: badge hilang, tidak ada label belum dibaca.
+      await tester.tap(
+        find.byKey(const ValueKey<String>('notifications-mark-all-read')),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(repo.markAllCalls, 1);
+      expect(
+        find.byKey(const ValueKey<String>('notification-badge')),
+        findsNothing,
+      );
+      expect(find.text('Semua notifikasi sudah dibaca.'), findsOneWidget);
+      expect(find.text('Belum dibaca'), findsNothing);
+    });
+
+    testWidgets('halaman Notifikasi admin gudang terbuka: polling '
+        'menemukan notifikasi baru langsung tampil, event duplikat '
+        'tidak mendobelkan', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final repo = _FakeNotificationsRepo([
+        _notif(1, title: 'Sudah dibaca', read: true, targetPath: null),
+      ]);
+      final reverb = _FakeReverbClient();
+      await tester.pumpWidget(
+        harness(
+          authRepo: _FakeAuthRepo(_warehouseAdmin),
+          repo: repo,
+          reverb: reverb,
+          child: Column(
+            children: [
+              NotificationBellButton(onTap: () {}),
+              const Expanded(child: NotificationsPage()),
+            ],
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('Sudah dibaca'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('notification-badge')),
+        findsNothing,
+      );
+      expect(reverb.subscribed, contains('private-user.3.notifications'));
+
+      // Realtime mati; notifikasi baru hanya ketahuan lewat polling,
+      // halaman yang terbuka langsung menampilkannya di atas.
+      repo.items = [
+        _notif(2, title: 'Checklist gudang luar', targetPath: null),
+        ...repo.items,
+      ];
+      await tester.pump(NotificationsController.pollingInterval);
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('Checklist gudang luar'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Checklist gudang luar')).dy,
+        lessThan(tester.getTopLeft(find.text('Sudah dibaca')).dy),
+      );
+      expect(find.text('1'), findsOneWidget); // badge lonceng
+      expect(find.text('1 notifikasi belum dibaca.'), findsOneWidget);
+
+      // Event realtime untuk item yang sama datang belakangan: tetap
+      // satu tile, badge tetap 1.
+      reverb.emitNotification(
+        _notif(2, title: 'Checklist gudang luar', targetPath: null),
+        unreadCount: 1,
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('Checklist gudang luar'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('notification-tile-2')),
+        findsOneWidget,
+      );
+      expect(find.text('1'), findsOneWidget);
     });
 
     testWidgets('halaman daftar kosong menampilkan empty state ramah', (

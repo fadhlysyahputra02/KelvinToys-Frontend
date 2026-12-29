@@ -64,9 +64,22 @@ class NotificationsState {
 
 /// State notifikasi per pengguna yang sedang masuk.
 ///
+/// Satu-satunya sumber state notifikasi: halaman daftar, badge lonceng,
+/// dan antrian toast semuanya menonton provider ini, jadi ketiganya
+/// selalu sinkron tanpa reload/fetch terpisah.
+///
 /// - Muat awal otomatis setelah login/restore sesi.
-/// - Event realtime `notification.created` menambah item, menaikkan badge,
-///   dan mengantrikan toast geser dari kanan.
+/// - Event realtime `notification.created` menambah item (terbaru di
+///   atas, dedupe per id), menaikkan badge, dan mengantrikan toast geser
+///   dari kanan; halaman yang sedang terbuka langsung ikut berubah.
+/// - Refresh/polling menggabungkan halaman pertama dari server dengan
+///   item yang sudah termuat (halaman berikutnya + kedatangan realtime
+///   selama request berjalan), bukan menimpanya, lalu mengurutkan
+///   terbaru-dulu dan dedupe per id.
+/// - Cadangan bila realtime mati (mis. WebSocket ditolak): polling berkala
+///   selama login; refresh setelah muat awal yang menemukan notifikasi
+///   belum dibaca yang baru mengantrikan toast yang sama, tanpa dobel
+///   dengan event realtime. Muat awal tidak men-toast notifikasi lama.
 /// - Logout / ganti pengguna / ganti toko: state ter-reset (build ulang
 ///   karena identitas pengguna yang di-watch berubah), langganan channel
 ///   dilepas, dan hasil request lama yang terlambat dibuang agar data
@@ -75,12 +88,29 @@ class NotificationsController extends Notifier<NotificationsState> {
   static const int pageSize = 20;
   static const int maxQueuedToasts = 5;
 
+  /// Jeda polling cadangan selama pengguna login.
+  static const Duration pollingInterval = Duration(seconds: 15);
+
   int? _ownerUserId;
   bool _disposed = false;
   StreamSubscription<NotificationCreatedEvent>? _realtimeSub;
   ReverbClient? _subscribedClient;
   String? _subscribedChannel;
   final Set<int> _toastedIds = <int>{};
+  Timer? _pollingTimer;
+
+  /// Id yang sudah ditandai dibaca secara lokal (optimistis) beserta
+  /// waktunya. Dipakai agar snapshot server yang lebih lama (refresh
+  /// yang dimulai sebelum tandai-dibaca, atau event realtime duplikat)
+  /// tidak menghidupkan lagi status belum dibaca/badge/toast item itu.
+  final Map<int, DateTime> _localReadAt = <int, DateTime>{};
+
+  /// Muat awal (sukses pertama) untuk pemilik saat ini sudah selesai;
+  /// sebelum itu refresh tidak men-toast agar notifikasi lama tidak
+  /// bermunculan sebagai pop-up saat baru login.
+  bool _initialLoadCompleted = false;
+  Future<void>? _refreshInFlight;
+  int? _refreshInFlightUserId;
 
   @override
   NotificationsState build() {
@@ -100,11 +130,15 @@ class NotificationsController extends Notifier<NotificationsState> {
       // channel pengguna lama dan lupakan toast yang pernah tampil.
       _unsubscribeTracked();
       _toastedIds.clear();
+      _localReadAt.clear();
+      _initialLoadCompleted = false;
       _ownerUserId = userId;
     }
 
     _realtimeSub?.cancel();
     _realtimeSub = null;
+    _pollingTimer?.cancel();
+    _pollingTimer = null;
     if (userId != null) {
       final client = ref.watch(reverbClientProvider);
       _realtimeSub = client.notificationEvents.listen(
@@ -121,12 +155,22 @@ class NotificationsController extends Notifier<NotificationsState> {
           unawaited(refresh());
         }
       });
+      // Polling cadangan: toast tetap muncul walau realtime mati.
+      // Timer dimatikan saat logout/ganti pengguna (build ulang) dan
+      // saat provider dibuang.
+      _pollingTimer = Timer.periodic(pollingInterval, (_) {
+        if (!_disposed && _ownerUserId == userId) {
+          unawaited(refresh(silent: true));
+        }
+      });
     }
 
     ref.onDispose(() {
       _disposed = true;
       _realtimeSub?.cancel();
       _realtimeSub = null;
+      _pollingTimer?.cancel();
+      _pollingTimer = null;
     });
 
     return const NotificationsState();
@@ -153,28 +197,122 @@ class NotificationsController extends Notifier<NotificationsState> {
     return auth is AuthAuthenticated ? auth.user.id : null;
   }
 
-  Future<void> refresh() async {
+  /// Muat ulang halaman pertama. Refresh yang tumpang tindih (polling,
+  /// muat awal, tarik-untuk-refresh) digabung menjadi satu request.
+  ///
+  /// [silent] untuk polling berkala: tanpa indikator loading dan tanpa
+  /// menimpa error yang tampil bila request gagal.
+  ///
+  /// Setelah muat awal selesai, notifikasi belum dibaca yang baru
+  /// ditemukan dan belum pernah di-toast diantrikan sebagai toast
+  /// (cadangan bila event realtime tidak sampai); muat awal sendiri
+  /// tidak men-toast notifikasi lama.
+  Future<void> refresh({bool silent = false}) {
     final userId = _currentUserId;
-    if (userId == null || state.isLoading) return;
-    state = state.copyWith(isLoading: true, clearError: true);
+    final inFlight = _refreshInFlight;
+    // Request pengguna sebelumnya yang masih berjalan tidak menghalangi
+    // muat awal pengguna baru; hasilnya dibuang oleh cek pemilik.
+    if (inFlight != null && _refreshInFlightUserId == userId) {
+      return inFlight;
+    }
+    final future = _refresh(silent: silent);
+    _refreshInFlight = future;
+    _refreshInFlightUserId = userId;
+    return future.whenComplete(() {
+      if (identical(_refreshInFlight, future)) {
+        _refreshInFlight = null;
+        _refreshInFlightUserId = null;
+      }
+    });
+  }
+
+  Future<void> _refresh({required bool silent}) async {
+    final userId = _currentUserId;
+    if (userId == null) return;
+    final isInitialLoad = !_initialLoadCompleted;
+    final knownIds = state.items.map((item) => item.id).toSet();
+    if (!silent) {
+      state = state.copyWith(isLoading: true, clearError: true);
+    }
     try {
       final result = await ref
           .read(notificationsRepositoryProvider)
           .fetchNotifications(page: 1, perPage: pageSize);
       if (!_isCurrentOwner(userId)) return;
+      final fetched = _preserveLocalReadState(result.items);
+      final fetchedIds = fetched.map((item) => item.id).toSet();
+      // Gabung, jangan timpa: item yang sudah termuat dari halaman
+      // berikutnya dan kedatangan realtime selama request ini berjalan
+      // (snapshot server bisa lebih tua dari event yang sudah tampil)
+      // tetap ada di daftar halaman yang sedang terbuka.
+      final preserved = state.items
+          .where((item) => !fetchedIds.contains(item.id))
+          .toList(growable: false);
+      final items = _sortedNewestFirst(<AppNotification>[
+        ...fetched,
+        ...preserved,
+      ]);
+      var queue = state.toastQueue;
+      if (!isInitialLoad) {
+        // Item datang terbaru-dulu; antre yang paling lama lebih dulu
+        // agar urutan toast sama seperti event realtime. Item yang
+        // sudah datang lewat realtime selama request berjalan sudah
+        // ada di _toastedIds, jadi tidak dobel.
+        final newUnread = fetched
+            .where(
+              (item) =>
+                  item.isUnread &&
+                  !knownIds.contains(item.id) &&
+                  !_toastedIds.contains(item.id),
+            )
+            .toList(growable: false)
+            .reversed;
+        for (final item in newUnread) {
+          _toastedIds.add(item.id);
+          queue = <AppNotification>[...queue, item];
+        }
+        if (queue.length > maxQueuedToasts) {
+          queue = queue.sublist(queue.length - maxQueuedToasts);
+        }
+      }
+      // Badge diselaraskan dengan daftar hasil gabungan: kurangi item
+      // yang di server masih belum dibaca tetapi sudah ditandai dibaca
+      // lokal, tambahkan kedatangan realtime selama request berjalan
+      // yang belum masuk snapshot server.
+      var unreadCount = result.unreadCount;
+      for (final item in result.items) {
+        if (item.isUnread && _localReadAt.containsKey(item.id)) {
+          unreadCount--;
+        }
+      }
+      for (final item in preserved) {
+        if (item.isUnread &&
+            !knownIds.contains(item.id) &&
+            !_localReadAt.containsKey(item.id)) {
+          unreadCount++;
+        }
+      }
+      _initialLoadCompleted = true;
       state = state.copyWith(
         isLoading: false,
-        items: _preserveLocalReadState(result.items),
-        unreadCount: result.unreadCount,
-        currentPage: result.currentPage,
-        hasMore: result.hasMore,
+        items: items,
+        unreadCount: unreadCount < 0 ? 0 : unreadCount,
+        // Halaman berikutnya yang sudah dimuat tidak hilang gara-gara
+        // polling; posisi pagination dipertahankan.
+        currentPage: state.currentPage > result.currentPage
+            ? state.currentPage
+            : result.currentPage,
+        hasMore: state.currentPage > result.currentPage
+            ? state.hasMore
+            : result.hasMore,
         clearError: true,
+        toastQueue: queue,
       );
     } on ApiFailure catch (failure) {
-      if (!_isCurrentOwner(userId)) return;
+      if (!_isCurrentOwner(userId) || silent) return;
       state = state.copyWith(isLoading: false, error: failure);
     } catch (_) {
-      if (!_isCurrentOwner(userId)) return;
+      if (!_isCurrentOwner(userId) || silent) return;
       state = state.copyWith(
         isLoading: false,
         error: const InvalidResponseFormatFailure(
@@ -189,10 +327,12 @@ class NotificationsController extends Notifier<NotificationsState> {
     if (userId == null ||
         state.isLoading ||
         state.isLoadingMore ||
+        _refreshInFlight != null ||
         !state.hasMore) {
       return;
     }
     final nextPage = state.currentPage + 1;
+    final unreadAtStart = state.unreadCount;
     state = state.copyWith(isLoadingMore: true, clearError: true);
     try {
       final result = await ref
@@ -200,16 +340,20 @@ class NotificationsController extends Notifier<NotificationsState> {
           .fetchNotifications(page: nextPage, perPage: pageSize);
       if (!_isCurrentOwner(userId)) return;
       final knownIds = state.items.map((item) => item.id).toSet();
-      final merged = <AppNotification>[
+      final merged = _sortedNewestFirst(<AppNotification>[
         ...state.items,
         ..._preserveLocalReadState(
           result.items,
         ).where((item) => !knownIds.contains(item.id)),
-      ];
+      ]);
       state = state.copyWith(
         isLoadingMore: false,
         items: merged,
-        unreadCount: result.unreadCount,
+        // Kedatangan realtime/tandai-dibaca selama request berjalan
+        // tidak ditimpa hitungan snapshot halaman ini.
+        unreadCount: _clampUnread(
+          result.unreadCount + (state.unreadCount - unreadAtStart),
+        ),
         currentPage: result.currentPage,
         hasMore: result.hasMore && result.items.isNotEmpty,
         clearError: true,
@@ -243,22 +387,24 @@ class NotificationsController extends Notifier<NotificationsState> {
     }
     final wasUnread = previous?.isUnread ?? true;
     final previousCount = state.unreadCount;
+    final decremented = wasUnread && previousCount > 0;
+    final readAt = DateTime.now();
+    if (wasUnread) _localReadAt[id] = readAt;
 
     state = state.copyWith(
       items: state.items
           .map(
             (item) => item.id == id && item.isUnread
-                ? item.copyWith(readAt: DateTime.now())
+                ? item.copyWith(readAt: readAt)
                 : item,
           )
           .toList(growable: false),
-      unreadCount: wasUnread && previousCount > 0
-          ? previousCount - 1
-          : previousCount,
+      unreadCount: decremented ? previousCount - 1 : previousCount,
       toastQueue: state.toastQueue
           .where((toast) => toast.id != id)
           .toList(growable: false),
     );
+    final optimisticCount = state.unreadCount;
 
     if (!wasUnread) return true;
 
@@ -268,16 +414,23 @@ class NotificationsController extends Notifier<NotificationsState> {
           .markRead(id);
       if (!_isCurrentOwner(userId)) return true;
       if (serverCount != null) {
-        state = state.copyWith(unreadCount: serverCount < 0 ? 0 : serverCount);
+        // Pertahankan perubahan badge selama request berjalan (mis.
+        // notifikasi baru masuk) di atas hitungan server.
+        state = state.copyWith(
+          unreadCount: _clampUnread(
+            serverCount + (state.unreadCount - optimisticCount),
+          ),
+        );
       }
       return true;
     } catch (_) {
       if (!_isCurrentOwner(userId)) return false;
+      _localReadAt.remove(id);
       state = state.copyWith(
         items: state.items
             .map((item) => item.id == id && previous != null ? previous : item)
             .toList(growable: false),
-        unreadCount: previousCount,
+        unreadCount: decremented ? state.unreadCount + 1 : state.unreadCount,
       );
       return false;
     }
@@ -291,9 +444,14 @@ class NotificationsController extends Notifier<NotificationsState> {
       return true;
     }
 
-    final previousItems = state.items;
-    final previousCount = state.unreadCount;
+    final previousUnreadIds = state.items
+        .where((item) => item.isUnread)
+        .map((item) => item.id)
+        .toSet();
     final now = DateTime.now();
+    for (final id in previousUnreadIds) {
+      _localReadAt[id] = now;
+    }
     state = state.copyWith(
       isMarkingAllRead: true,
       items: state.items
@@ -310,17 +468,32 @@ class NotificationsController extends Notifier<NotificationsState> {
       if (!_isCurrentOwner(userId)) return true;
       state = state.copyWith(
         isMarkingAllRead: false,
-        unreadCount: serverCount == null
-            ? 0
-            : (serverCount < 0 ? 0 : serverCount),
+        // Notifikasi yang masuk selama request berjalan tetap belum
+        // dibaca di daftar, jadi badge-nya tidak ikut nol.
+        unreadCount: _clampUnread((serverCount ?? 0) + state.unreadCount),
       );
       return true;
     } catch (_) {
       if (!_isCurrentOwner(userId)) return false;
+      // Kembalikan hanya item yang tadi ditandai; kedatangan baru
+      // selama request berjalan tidak ikut terhapus/berubah.
+      var restored = 0;
+      final items = state.items
+          .map((item) {
+            if (previousUnreadIds.contains(item.id) && !item.isUnread) {
+              restored++;
+              return item.copyWith(clearReadAt: true);
+            }
+            return item;
+          })
+          .toList(growable: false);
+      for (final id in previousUnreadIds) {
+        _localReadAt.remove(id);
+      }
       state = state.copyWith(
         isMarkingAllRead: false,
-        items: previousItems,
-        unreadCount: previousCount,
+        items: items,
+        unreadCount: state.unreadCount + restored,
       );
       return false;
     }
@@ -343,35 +516,54 @@ class NotificationsController extends Notifier<NotificationsState> {
   void _onRealtimeEvent(int userId, NotificationCreatedEvent event) {
     if (!_isCurrentOwner(userId)) return;
     final incoming = event.notification;
-    final existingIndex = state.items.indexWhere(
-      (item) => item.id == incoming.id,
+    AppNotification? existing;
+    for (final item in state.items) {
+      if (item.id == incoming.id) {
+        existing = item;
+        break;
+      }
+    }
+    final isNew = existing == null;
+
+    // Event duplikat yang datang setelah item ditandai dibaca (mis.
+    // polling menemukan item itu lebih dulu lalu pengguna membacanya)
+    // tidak menghidupkan lagi status belum dibaca/badge/toast-nya.
+    final localReadAt = existing?.readAt ?? _localReadAt[incoming.id];
+    final preservedRead = incoming.isUnread && localReadAt != null;
+    final effective = preservedRead
+        ? incoming.copyWith(readAt: localReadAt)
+        : incoming;
+
+    final items = _sortedNewestFirst(
+      isNew
+          ? <AppNotification>[effective, ...state.items]
+          : state.items
+                .map((item) => item.id == effective.id ? effective : item)
+                .toList(growable: false),
     );
-    final isNew = existingIndex < 0;
 
-    final items = isNew
-        ? <AppNotification>[incoming, ...state.items]
-        : state.items
-              .map((item) => item.id == incoming.id ? incoming : item)
-              .toList(growable: false);
-
-    final unreadCount =
-        event.unreadCount ??
-        (isNew && incoming.isUnread
-            ? state.unreadCount + 1
-            : state.unreadCount);
+    final wasUnread = existing?.isUnread ?? false;
+    final delta = (effective.isUnread ? 1 : 0) - (wasUnread ? 1 : 0);
+    final unreadCount = event.unreadCount != null
+        ? event.unreadCount! - (preservedRead ? 1 : 0)
+        : state.unreadCount + delta;
 
     var queue = state.toastQueue;
-    if (incoming.isUnread && !_toastedIds.contains(incoming.id)) {
-      _toastedIds.add(incoming.id);
-      queue = <AppNotification>[...queue, incoming];
+    if (effective.isUnread && !_toastedIds.contains(effective.id)) {
+      _toastedIds.add(effective.id);
+      queue = <AppNotification>[...queue, effective];
       if (queue.length > maxQueuedToasts) {
         queue = queue.sublist(queue.length - maxQueuedToasts);
       }
+    } else if (!effective.isUnread) {
+      queue = queue
+          .where((toast) => toast.id != effective.id)
+          .toList(growable: false);
     }
 
     state = state.copyWith(
       items: items,
-      unreadCount: unreadCount < 0 ? 0 : unreadCount,
+      unreadCount: _clampUnread(unreadCount),
       toastQueue: queue,
     );
   }
@@ -386,14 +578,39 @@ class NotificationsController extends Notifier<NotificationsState> {
     };
     return incoming
         .map((item) {
-          final local = localById[item.id];
-          if (item.isUnread && local != null && !local.isUnread) {
-            return item.copyWith(readAt: local.readAt);
+          if (!item.isUnread) {
+            // Server sudah mengonfirmasi dibaca; catatan lokal selesai.
+            _localReadAt.remove(item.id);
+            return item;
+          }
+          final localReadAt =
+              localById[item.id]?.readAt ?? _localReadAt[item.id];
+          if (localReadAt != null) {
+            return item.copyWith(readAt: localReadAt);
           }
           return item;
         })
         .toList(growable: false);
   }
+
+  /// Urutan daftar yang berlaku: terbaru di atas. `created_at` lebih
+  /// dulu; id yang lebih besar (dibuat belakangan) memecah seri dan
+  /// menjadi patokan bila `created_at` tidak ada.
+  List<AppNotification> _sortedNewestFirst(List<AppNotification> items) {
+    final sorted = List<AppNotification>.of(items);
+    sorted.sort((a, b) {
+      final aCreated = a.createdAt;
+      final bCreated = b.createdAt;
+      if (aCreated != null && bCreated != null) {
+        final byCreated = bCreated.compareTo(aCreated);
+        if (byCreated != 0) return byCreated;
+      }
+      return b.id.compareTo(a.id);
+    });
+    return sorted;
+  }
+
+  int _clampUnread(int count) => count < 0 ? 0 : count;
 }
 
 final notificationsControllerProvider =
