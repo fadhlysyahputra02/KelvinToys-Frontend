@@ -554,6 +554,63 @@ void main() {
         expect(ordersRepo.lastReleasedHoldRevision, ordersRepo.holdRevision);
       },
     );
+
+    testWidgets(
+      'Cek Ketersediaan button requests hold for entered qty without changing qty again',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1000, 1200));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final ordersRepo = _FakeLiveHoldOrdersRepo();
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appConfigProvider.overrideWithValue(
+                AppConfig.fromRaw('http://localhost:8000/api/v1'),
+              ),
+              authRepositoryProvider.overrideWithValue(_FakeAuthRepo(_salesA)),
+              ordersRepositoryProvider.overrideWithValue(ordersRepo),
+              inventoryRepositoryProvider.overrideWithValue(
+                _FakeInventoryRepo(),
+              ),
+              customersRepositoryProvider.overrideWithValue(
+                _FakeCustomersRepo(),
+              ),
+              productsRepositoryProvider.overrideWithValue(_FakeProductsRepo()),
+              reverbClientProvider.overrideWithValue(_FakeReverbClient()),
+              holdDebounceDurationProvider.overrideWithValue(
+                const Duration(milliseconds: 500),
+              ),
+              holdHeartbeatIntervalProvider.overrideWithValue(Duration.zero),
+              orderPollingIntervalProvider.overrideWithValue(Duration.zero),
+            ],
+            child: const KelvinToysApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Buat Pesanan'));
+        await tester.pumpAndSettle();
+        expect(find.text('Cek Ketersediaan'), findsOneWidget);
+
+        await tester.tap(find.text('Tambah Barang'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.textContaining('KT-HOLD-01 — Boneka Hold'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.widgetWithText(TextFormField, 'Qty'), '8');
+
+        // Click before the qty debounce fires. The explicit check must send
+        // the already-entered qty once, with no further qty edit.
+        await tester.tap(find.text('Cek Ketersediaan'));
+        await tester.pump();
+        await tester.pump();
+
+        expect(ordersRepo.holdQuantitiesSent, <int>[8]);
+        expect(find.text('Ditahan sementara'), findsOneWidget);
+        expect(find.textContaining('Hold draft ini: 8 pcs'), findsOneWidget);
+        expect(find.text('Belum ditahan'), findsNothing);
+      },
+    );
   });
 
   group('Realtime Reverb & Fallback Polling', () {

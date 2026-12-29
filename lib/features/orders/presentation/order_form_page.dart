@@ -51,7 +51,7 @@ enum LineHoldStatus {
 
   String get displayLabel => switch (this) {
     LineHoldStatus.idle => 'Belum ditahan',
-    LineHoldStatus.requesting => 'Meminta hold...',
+    LineHoldStatus.requesting => 'Mengecek ketersediaan...',
     LineHoldStatus.active => 'Ditahan sementara',
     LineHoldStatus.rejected => 'Gagal menahan stok',
     LineHoldStatus.expired => 'Hold kedaluwarsa',
@@ -746,6 +746,50 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
     }
   }
 
+  /// Explicit availability check for every line.
+  ///
+  /// Restored local drafts intentionally start idle because local storage
+  /// cannot prove a server hold. This gives Sales a direct action to request
+  /// holds for the quantities already shown, without first changing qty.
+  Future<void> _checkAvailability() async {
+    if (!_isLiveHoldEnabled || _lines.isEmpty || _isSubmitting) return;
+    if (ref.read(connectionStatusProvider).isApiOffline) {
+      setState(() {
+        for (final line in _lines) {
+          line.holdStatus = LineHoldStatus.idle;
+          line.heldPieces = 0;
+          line.holdError =
+              'Koneksi ke server terputus. Sambungkan kembali lalu tekan Cek Ketersediaan.';
+        }
+        _submitError =
+            'Ketersediaan belum bisa dicek karena koneksi ke server terputus.';
+      });
+      return;
+    }
+
+    setState(() {
+      _submitError = null;
+      for (final line in _lines) {
+        _debounceTimers[line.productId]?.cancel();
+        _debounceTimers.remove(line.productId);
+        _dirtyHoldProductIds.add(line.productId);
+        line.holdStatus = LineHoldStatus.requesting;
+        line.holdError = null;
+      }
+    });
+
+    while (mounted &&
+        (_dirtyHoldProductIds.isNotEmpty ||
+            _pendingRemovals.isNotEmpty ||
+            _isHoldSyncInFlight)) {
+      if (_isHoldSyncInFlight && _syncIdleCompleter != null) {
+        await _syncIdleCompleter!.future;
+      } else {
+        await _processHoldQueue();
+      }
+    }
+  }
+
   Future<void> _processHoldQueue() async {
     if (_isHoldSyncInFlight || !_isLiveHoldEnabled) return;
     _isHoldSyncInFlight = true;
@@ -1233,9 +1277,15 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
     await _flushPendingHolds();
     if (!mounted) return;
     if (!_allHoldsValidAndSynced) {
+      // Restored drafts start as "Belum ditahan". Confirming must check the
+      // quantities already entered instead of forcing Sales to edit qty.
+      await _checkAvailability();
+      if (!mounted) return;
+    }
+    if (!_allHoldsValidAndSynced) {
       setState(() {
         _submitError =
-            'Pastikan seluruh barang memiliki hold stok aktif sebelum konfirmasi.';
+            'Stok belum tersedia untuk seluruh barang. Periksa keterangan pada barang yang gagal ditahan, lalu tekan Cek Ketersediaan lagi.';
       });
       return;
     }
@@ -1708,7 +1758,7 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
                             child: Text(
                               widget.isAdminRevise
                                   ? 'Revisi pesanan confirmed akan menyesuaikan booking stok secara otomatis.'
-                                  : 'Qty barang otomatis ditahan sementara (temporary hold) saat diketik selama editor aktif. Simpan Draft atau keluar akan melepas hold sementara.',
+                                  : 'Tekan Cek Ketersediaan untuk menahan stok sesuai qty yang sudah diisi, tanpa perlu mengubah qty. Qty juga otomatis ditahan sementara saat diketik selama editor aktif. Simpan Draft atau keluar akan melepas hold sementara.',
                               style: TextStyle(
                                 color: colorScheme.onSecondaryContainer,
                                 fontWeight: FontWeight.w500,
@@ -1897,8 +1947,7 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
                                       ),
                                       FilledButton.icon(
                                         onPressed:
-                                            (_isSubmitting ||
-                                                !_allHoldsValidAndSynced)
+                                            (_isSubmitting || _lines.isEmpty)
                                             ? null
                                             : _confirmDraftOrder,
                                         icon: const Icon(
@@ -2040,10 +2089,24 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-                FilledButton.tonalIcon(
-                  onPressed: _isSubmitting ? null : _pickProductToAdd,
-                  icon: const Icon(Icons.add),
-                  label: const Text('Tambah Barang'),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    if (_isLiveHoldEnabled)
+                      OutlinedButton.icon(
+                        onPressed: (_isSubmitting || _lines.isEmpty)
+                            ? null
+                            : _checkAvailability,
+                        icon: const Icon(Icons.inventory_2_outlined),
+                        label: const Text('Cek Ketersediaan'),
+                      ),
+                    FilledButton.tonalIcon(
+                      onPressed: _isSubmitting ? null : _pickProductToAdd,
+                      icon: const Icon(Icons.add),
+                      label: const Text('Tambah Barang'),
+                    ),
+                  ],
                 ),
               ],
             ),
