@@ -125,6 +125,9 @@ class StockMovement {
     this.orderNumber,
     this.checklistId,
     this.transferId,
+    this.actorRole,
+    this.backendNarrative,
+    this.transferDirection,
   });
 
   final int id;
@@ -192,6 +195,23 @@ class StockMovement {
   /// ID checklist/transfer terkait bila payload menyediakannya.
   final int? checklistId;
   final int? transferId;
+
+  /// Role pelaku bila payload menyediakannya (`administrator` /
+  /// `admin_gudang` / `sales`); `null` pada payload lama yang hanya
+  /// mengirim nama + username aktor.
+  final String? actorRole;
+
+  /// Narasi manusia siap tampil dari backend (`narrative`), mis.
+  /// kalimat transfer dua arah lengkap dengan sisa tiap lokasi dan
+  /// tanggal + jam WIB. Bila ada, narasi inilah yang ditampilkan
+  /// (label lokasinya dibersihkan jadi `Gudang [nama]` tanpa kata
+  /// "Luar"); narasi susunan frontend hanya cadangan payload lama.
+  final String? backendNarrative;
+
+  /// Arah transfer backend (`transfer_direction`:
+  /// `store_to_warehouse` / `warehouse_to_store`), `null` untuk
+  /// event bukan transfer atau payload lama.
+  final String? transferDirection;
 
   StockMovementCategory get category =>
       StockMovementCategory.fromMovementType(movementType);
@@ -282,6 +302,13 @@ class StockMovement {
       fromLocation?.type == StockLocationType.external &&
       toLocation?.type == StockLocationType.store;
 
+  /// Pelaku Admin Utama menarik stok gudang ke Store lewat form
+  /// transfer. Hanya diketahui bila backend mengirim role aktor;
+  /// payload lama tanpa role tetap dibaca sebagai turun qty Admin
+  /// Gudang (narasi lama yang berlaku).
+  bool get isAdminPullToStoreTransfer =>
+      isReturnToStoreTransfer && actorRole == 'administrator';
+
   /// Hapus baris stok gudang luar: qty baris itu kembali ke Store.
   /// Dibedakan dari turun qty biasa lewat catatan/label backend
   /// (`notes`/`reason`/`label` memuat "hapus"); bila backend tidak
@@ -341,6 +368,10 @@ class StockMovement {
   /// Bagian yang datanya tidak dikirim backend dilewati, tidak
   /// dikarang.
   String get narrativeLabel {
+    final backend = backendNarrative?.trim();
+    if (backend != null && backend.isNotEmpty) {
+      return cleanBackendNarrative(backend);
+    }
     final actor = actorShortLabel;
     if (isTransfer) {
       final qty = eventQuantity;
@@ -356,9 +387,15 @@ class StockMovement {
               : '$actor menghapus baris stok $from dan memindahkan '
                     'kembali sebanyak $qty pcs ke $to',
         );
-      } else if (isReturnToStoreTransfer && from != null && to != null) {
+      } else if (isReturnToStoreTransfer &&
+          !isAdminPullToStoreTransfer &&
+          from != null &&
+          to != null) {
         // Admin gudang menurunkan qty gudang luarnya; selisihnya
-        // dipindahkan kembali ke Store.
+        // dipindahkan kembali ke Store. Admin Utama yang menarik
+        // stok gudang ke Store jatuh ke narasi transfer biasa di
+        // bawah: memindahkan sebanyak qty dari Gudang [nama] ke
+        // Store, sisa tiap lokasi tetap disebut.
         buffer = StringBuffer(
           actor == '-'
               ? 'Qty $from diturunkan sebanyak $qty pcs dan '
@@ -747,6 +784,9 @@ class StockMovement {
       orderNumber: out.orderNumber ?? incoming.orderNumber,
       checklistId: out.checklistId ?? incoming.checklistId,
       transferId: out.transferId ?? incoming.transferId,
+      actorRole: actor.actorRole ?? out.actorRole ?? incoming.actorRole,
+      backendNarrative: out.backendNarrative ?? incoming.backendNarrative,
+      transferDirection: out.transferDirection ?? incoming.transferDirection,
     );
   }
 
@@ -830,6 +870,9 @@ class StockMovement {
         _stringOrNull(actorMap?['name'] ?? json['actor_name']) ?? '-';
     final actorUsername =
         _stringOrNull(actorMap?['username'] ?? json['actor_username']) ?? '-';
+    final actorRole = _stringOrNull(
+      actorMap?['role'] ?? json['actor_role'],
+    )?.toLowerCase();
 
     final occurredAt = _stringOrNull(
       json['occurred_at'] ?? json['created_at'] ?? json['timestamp'],
@@ -919,8 +962,40 @@ class StockMovement {
       ),
       checklistId: _intOrNull(json['checklist_id']),
       transferId: _intOrNull(json['transfer_id']),
+      actorRole: actorRole,
+      backendNarrative: _stringOrNull(json['narrative']),
+      transferDirection: _stringOrNull(json['transfer_direction']),
     );
   }
+}
+
+/// Bersihkan label lokasi di narasi backend agar tampil
+/// `Gudang [nama]` / `Store` tanpa kata "Luar", tanpa mengubah
+/// isi kalimat lainnya (pelaku, qty, sisa lokasi, tanggal + jam
+/// WIB tetap persis dari backend).
+String cleanBackendNarrative(String narrative) {
+  var result = narrative.trim();
+  result = result.replaceAll(
+    RegExp(r'Stock Gudang Luar Gudang\s+', caseSensitive: false),
+    'Gudang ',
+  );
+  result = result.replaceAll(
+    RegExp(r'\bGudang Luar Gudang\s+', caseSensitive: false),
+    'Gudang ',
+  );
+  result = result.replaceAll(
+    RegExp(r'Stock Gudang Luar\s+', caseSensitive: false),
+    'Gudang ',
+  );
+  result = result.replaceAll(
+    RegExp(r'\bGudang Luar\s+', caseSensitive: false),
+    'Gudang ',
+  );
+  result = result.replaceAll(
+    RegExp(r'Stock Gudang Store\b', caseSensitive: false),
+    'Store',
+  );
+  return result;
 }
 
 bool _looksLikeSnakeCase(String value) =>

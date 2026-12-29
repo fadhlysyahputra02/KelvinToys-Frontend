@@ -122,6 +122,13 @@ const List<_ShellDestination> _adminDestinations = <_ShellDestination>[
     matchesPrefixes: <String>[AppRoutes.adminStockTransfer],
   ),
   _ShellDestination(
+    label: 'Persetujuan Perpindahan',
+    route: AppRoutes.adminTransferRequests,
+    icon: Icons.fact_check_outlined,
+    selectedIcon: Icons.fact_check,
+    matchesPrefixes: <String>[AppRoutes.adminTransferRequests],
+  ),
+  _ShellDestination(
     label: 'Checklist Gudang',
     route: AppRoutes.adminWarehouseChecklists,
     icon: Icons.checklist_rounded,
@@ -228,6 +235,13 @@ const List<_ShellDestination> _warehouseDestinations = <_ShellDestination>[
     matchesPrefixes: <String>[AppRoutes.warehouseProducts],
   ),
   _ShellDestination(
+    label: 'Pengajuan Pindah Stok',
+    route: AppRoutes.warehouseTransferRequests,
+    icon: Icons.send_outlined,
+    selectedIcon: Icons.send,
+    matchesPrefixes: <String>[AppRoutes.warehouseTransferRequests],
+  ),
+  _ShellDestination(
     label: 'Riwayat Stok',
     route: AppRoutes.warehouseStockMovements,
     icon: Icons.swap_vert_circle_outlined,
@@ -321,6 +335,13 @@ List<_ShellDestination> _employeeDestinations(UserAccount user) {
         icon: Icons.warehouse_outlined,
         selectedIcon: Icons.warehouse,
         matchesPrefixes: <String>[AppRoutes.warehouseProducts],
+      ),
+      _ShellDestination(
+        label: 'Pengajuan Pindah Stok',
+        route: AppRoutes.warehouseTransferRequests,
+        icon: Icons.send_outlined,
+        selectedIcon: Icons.send,
+        matchesPrefixes: <String>[AppRoutes.warehouseTransferRequests],
       ),
       _ShellDestination(
         label: 'Riwayat Stok Gudang',
@@ -708,6 +729,8 @@ class _AppShellState extends ConsumerState<AppShell> {
                 'Barang & Stok' => 'Barang',
                 'Barang Gudang Luar' => 'Gudang Luar',
                 'Checklist Gudang' => 'Checklist',
+                'Pengajuan Pindah Stok' => 'Pengajuan',
+                'Persetujuan Perpindahan' => 'Persetujuan',
                 _ => d.label,
               },
             ),

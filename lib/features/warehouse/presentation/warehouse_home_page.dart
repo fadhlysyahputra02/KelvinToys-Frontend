@@ -121,8 +121,17 @@ class _WarehouseHomePageState extends ConsumerState<WarehouseHomePage> {
                 _MenuCard(
                   icon: Icons.warehouse_outlined,
                   title: 'Barang Gudang Luar',
-                  subtitle: 'Tambah, hapus, dan edit qty stok gudang luar ini',
+                  subtitle:
+                      'Tambah/naikkan qty; turun qty lewat pengajuan persetujuan',
                   onTap: () => context.go(AppRoutes.warehouseProducts),
+                ),
+                _MenuCard(
+                  icon: Icons.send_outlined,
+                  title: 'Pengajuan Pindah Stok',
+                  subtitle:
+                      'Ajukan pindah stok gudang ini ke Store; stok '
+                      'bergerak setelah disetujui Admin Utama',
+                  onTap: () => context.go(AppRoutes.warehouseTransferRequests),
                 ),
                 // Akun multi-akses: jalan pintas area sales juga tampil.
                 if (user?.hasSalesAccess ?? false)

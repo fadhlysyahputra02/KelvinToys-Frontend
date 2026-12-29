@@ -23,6 +23,7 @@ import 'package:kelvin_toys/features/sales/presentation/warehouse_checklist_pdf_
 import 'package:kelvin_toys/features/sales_management/domain/sales_page_result.dart';
 import 'package:kelvin_toys/features/stock_locations/data/stock_locations_repository.dart';
 import 'package:kelvin_toys/features/stock_locations/domain/stock_location.dart';
+import 'package:kelvin_toys/features/stock_locations/domain/stock_transfer.dart';
 import 'package:kelvin_toys/features/stock_locations/presentation/admin_stock_locations_page.dart';
 import 'package:kelvin_toys/features/stock_locations/presentation/stock_location_widgets.dart';
 import 'package:kelvin_toys/features/warehouse/data/warehouse_repository.dart';
@@ -444,8 +445,27 @@ void main() {
         expect(client.lastData?['to_stock_location_id'], 2);
         expect(client.lastData?['quantity_pieces'], 12);
         expect(client.lastData?['reason'], 'Stok gudang luar menipis');
+        expect(client.lastData?['direction'], 'store_to_warehouse');
         expect(client.lastData?['idempotency_key'], isA<String>());
         expect(transfer.message, isNotEmpty);
+
+        // Tarik dari gudang ke Store: field gudang lama tetap
+        // to_stock_location_id, arah dinyatakan direction.
+        final pull = await repo.transferStock(
+          productId: 100,
+          warehouseStockLocationId: 2,
+          quantityPieces: 3,
+          reason: 'Stok Store menipis',
+          direction: StockTransferDirection.warehouseToStore,
+        );
+        expect(client.calls.last, 'POST /admin/inventory/transfers');
+        expect(client.lastData?['product_id'], 100);
+        expect(client.lastData?['to_stock_location_id'], 2);
+        expect(client.lastData?['quantity_pieces'], 3);
+        expect(client.lastData?['reason'], 'Stok Store menipis');
+        expect(client.lastData?['direction'], 'warehouse_to_store');
+        expect(client.lastData?['idempotency_key'], isA<String>());
+        expect(pull.message, isNotEmpty);
 
         await repo.addExternalWarehouseProduct(
           productId: 100,
@@ -511,61 +531,61 @@ void main() {
       expect(find.text('Total: 15 pcs'), findsOneWidget);
     });
 
-    testWidgets(
-      'admin_gudang: barang qty-only tanpa harga, bisa tambah/hapus',
-      (tester) async {
-        tester.view.physicalSize = const Size(800, 2400);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [
-              authControllerProvider.overrideWith(
-                () => _FakeAuthController(_warehouseAdminUser),
-              ),
-              warehouseRepositoryProvider.overrideWithValue(
-                _FakeWarehouseRepository(),
-              ),
-              stockLocationsRepositoryProvider.overrideWithValue(
-                _FakeStockLocationsRepository(),
-              ),
-            ],
-            child: const MaterialApp(
-              home: Scaffold(body: WarehouseProductsPage()),
+    testWidgets('admin_gudang: barang qty-only tanpa harga, bisa tambah dan '
+        'ajukan pindah semua (bukan hapus langsung)', (tester) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authControllerProvider.overrideWith(
+              () => _FakeAuthController(_warehouseAdminUser),
             ),
+            warehouseRepositoryProvider.overrideWithValue(
+              _FakeWarehouseRepository(),
+            ),
+            stockLocationsRepositoryProvider.overrideWithValue(
+              _FakeStockLocationsRepository(),
+            ),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: WarehouseProductsPage()),
           ),
-        );
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 50));
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
 
-        expect(find.textContaining('Gudang Luar A'), findsWidgets);
-        expect(find.text('Tambah Barang'), findsOneWidget);
-        expect(find.text('Edit Qty'), findsOneWidget);
-        await tester.scrollUntilVisible(
-          find.text('Hapus Barang'),
-          200,
-          scrollable: find.byType(Scrollable).first,
-        );
-        expect(find.text('Hapus Barang'), findsOneWidget);
-        // Tanpa harga/modal di mana pun.
-        expect(find.textContaining('Harga Pcs'), findsNothing);
-        expect(find.textContaining('Harga Dus'), findsNothing);
-        expect(find.textContaining('Modal'), findsNothing);
-        expect(find.textContaining('Rp'), findsNothing);
+      expect(find.textContaining('Gudang Luar A'), findsWidgets);
+      expect(find.text('Tambah Barang'), findsOneWidget);
+      expect(find.text('Edit Qty'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Ajukan Pindah Semua ke Store'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Ajukan Pindah Semua ke Store'), findsOneWidget);
+      // Baris ber-qty tidak menawarkan hapus langsung.
+      expect(find.text('Hapus Barang'), findsNothing);
+      // Tanpa harga/modal di mana pun.
+      expect(find.textContaining('Harga Pcs'), findsNothing);
+      expect(find.textContaining('Harga Dus'), findsNothing);
+      expect(find.textContaining('Modal'), findsNothing);
+      expect(find.textContaining('Rp'), findsNothing);
 
-        await tester.scrollUntilVisible(
-          find.text('Tambah Barang'),
-          -200,
-          scrollable: find.byType(Scrollable).first,
-        );
-        await tester.tap(find.text('Tambah Barang'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 300));
-        expect(find.text('Tambah Barang ke Gudang Luar'), findsOneWidget);
-        expect(find.textContaining('Harga Pcs'), findsNothing);
-        expect(find.textContaining('Harga Dus'), findsNothing);
-      },
-    );
+      await tester.scrollUntilVisible(
+        find.text('Tambah Barang'),
+        -200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Tambah Barang'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Tambah Barang ke Gudang Luar'), findsOneWidget);
+      expect(find.textContaining('Harga Pcs'), findsNothing);
+      expect(find.textContaining('Harga Dus'), findsNothing);
+    });
 
     testWidgets('checklist detail berkelompok per lokasi', (tester) async {
       tester.view.physicalSize = const Size(800, 1600);

@@ -60,8 +60,11 @@ class AppRoutes {
   static const String adminWarehouseUsers = '/admin/pengguna-gudang';
   static const String adminStockLocations = '/admin/gudang-luar';
 
-  /// Form transfer item dari Store ke gudang luar (Admin Utama).
+  /// Form transfer item dua arah Store <-> gudang (Admin Utama).
   static const String adminStockTransfer = '/admin/transfer-stok';
+
+  /// Persetujuan pengajuan pindah stok Admin Gudang (Admin Utama).
+  static const String adminTransferRequests = '/admin/persetujuan-perpindahan';
   static const String adminWarehouseChecklists = '/admin/checklist-gudang';
   static String adminWarehouseChecklistDetail(int orderId) =>
       '/admin/checklist-gudang/$orderId';
@@ -98,6 +101,34 @@ class AppRoutes {
 
   /// Barang & qty gudang luar yang ditugaskan ke Admin Gudang.
   static const String warehouseProducts = '/gudang/barang';
+
+  /// Pengajuan pindah stok gudang tugas ke Store (Admin Gudang).
+  static const String warehouseTransferRequests =
+      '/gudang/pengajuan-perpindahan';
+
+  /// Halaman pengajuan terisi otomatis (barang + qty + alasan).
+  ///
+  /// Dipakai saat Admin Gudang menurunkan qty / menghapus baris
+  /// stok gudang luar: penurunan itu tidak langsung mengembalikan
+  /// stok ke Store, melainkan menjadi pengajuan sebesar qty
+  /// selisih (edit turun) atau qty penuh baris itu (hapus) yang
+  /// baru bergerak setelah disetujui Admin Utama.
+  static String warehouseTransferRequestPrefill({
+    required int productId,
+    required int quantityPieces,
+    String? reason,
+  }) {
+    final trimmedReason = reason?.trim() ?? '';
+    return Uri(
+      path: warehouseTransferRequests,
+      queryParameters: <String, String>{
+        'product_id': '$productId',
+        'quantity_pieces': '$quantityPieces',
+        if (trimmedReason.isNotEmpty) 'reason': trimmedReason,
+      },
+    ).toString();
+  }
+
   static const String warehouseStockMovements = '/gudang/riwayat-stok';
   static const String warehouseNotifications = '/gudang/notifikasi';
 
@@ -229,6 +260,7 @@ class AppRoutes {
         path == adminWarehouseUsers ||
         path == adminStockLocations ||
         path == adminStockTransfer ||
+        path == adminTransferRequests ||
         path == adminWarehouseChecklists ||
         path == adminPrinter ||
         path == adminSettings ||
@@ -243,6 +275,7 @@ class AppRoutes {
         path == warehouseHome ||
         path == warehouseChecklists ||
         path == warehouseProducts ||
+        path == warehouseTransferRequests ||
         path == warehouseStockMovements ||
         path == warehouseNotifications ||
         path == employeeHome;
@@ -549,6 +582,7 @@ class AppRoutes {
         adminEmployees,
         adminStockLocations,
         adminStockTransfer,
+        adminTransferRequests,
         adminWarehouseChecklists,
         adminPrinter,
         adminSettings,
@@ -576,6 +610,7 @@ class AppRoutes {
         warehouseHome,
         warehouseChecklists,
         warehouseProducts,
+        warehouseTransferRequests,
         warehouseStockMovements,
         warehouseNotifications,
       };

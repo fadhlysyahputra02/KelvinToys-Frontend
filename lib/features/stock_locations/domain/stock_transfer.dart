@@ -1,16 +1,35 @@
 import '../../products/domain/product.dart';
 import 'stock_location.dart';
 
-/// Transfer item dari Store ke gudang luar oleh Admin Utama.
+/// Transfer item dua arah antara Store dan gudang oleh Admin Utama:
+/// memindahkan dari Store ke gudang, atau menarik/menurunkan dari
+/// gudang kembali ke Store.
 ///
-/// Kontrak backend final: `GET/POST /admin/inventory/transfers`
-/// (di bawah `/api/v1`). Body POST `{product_id,
-/// to_stock_location_id, quantity_pieces, reason,
-/// idempotency_key?}`. Respons sukses envelope `data` berisi
-/// `message` dan/atau `transfer`.
+/// Kontrak backend: `GET/POST /admin/inventory/transfers` (di bawah
+/// `/api/v1`). Body POST `{product_id, to_stock_location_id,
+/// quantity_pieces, reason, direction, idempotency_key?}`; field
+/// gudang lama `to_stock_location_id` tetap dipakai untuk kedua arah
+/// (id gudang yang terlibat), arahnya dinyatakan `direction`
+/// (`store_to_warehouse` / `warehouse_to_store`). Respons sukses
+/// envelope `data` berisi `message` dan/atau `transfer`.
 ///
-/// Qty transfer tidak boleh melebihi stok tersedia di Store (stok
-/// fisik dikurangi reservasi); validasi yang sama ditegakkan backend.
+/// Qty transfer tidak boleh melebihi stok tersedia di lokasi asal
+/// (stok fisik dikurangi reservasi); validasi yang sama ditegakkan
+/// backend.
+enum StockTransferDirection {
+  storeToWarehouse,
+  warehouseToStore;
+
+  /// Nilai `direction` yang dikirim ke backend.
+  String get apiValue => switch (this) {
+    StockTransferDirection.storeToWarehouse => 'store_to_warehouse',
+    StockTransferDirection.warehouseToStore => 'warehouse_to_store',
+  };
+
+  bool get isStoreToWarehouse =>
+      this == StockTransferDirection.storeToWarehouse;
+}
+
 class StockTransferResult {
   const StockTransferResult({required this.message, this.transferId});
 
@@ -116,10 +135,10 @@ int _intOr(dynamic value, int fallback) {
 
 String? _locationLabel(dynamic nested, {dynamic name, dynamic type}) {
   final location = StockLocation.tryFromJson(nested);
-  if (location != null) return location.receiptLabel;
+  if (location != null) return location.transferLabel;
   final parsedName = _stringOrNull(name);
   if (parsedName == null && type == null) return null;
-  return stockLocationReceiptLabel(
+  return stockLocationTransferLabel(
     type: StockLocationType.fromApiValue(type),
     name: parsedName,
   );
@@ -157,20 +176,84 @@ int? storePhysicalPieces(Product product) {
   return null;
 }
 
+/// Stok tersedia satu barang di gudang [warehouseStockLocationId]
+/// untuk batas qty tarik ke Store.
+///
+/// `null` bila payload tidak memuat rincian per lokasi (UI tidak
+/// mengarang angka; backend tetap penegak batas). Bila rincian ada
+/// tetapi barang belum ada di gudang itu, tersedia dianggap 0.
+int? warehouseAvailablePieces(
+  Product product, {
+  required int? warehouseStockLocationId,
+}) {
+  if (product.stockLocations.isEmpty) return null;
+  for (final location in product.stockLocations) {
+    if (location.isExternal && location.id == warehouseStockLocationId) {
+      return location.availablePieces;
+    }
+  }
+  return 0;
+}
+
+/// Stok fisik satu barang di gudang [warehouseStockLocationId] bila
+/// payload menyediakannya.
+int? warehousePhysicalPieces(
+  Product product, {
+  required int? warehouseStockLocationId,
+}) {
+  for (final location in product.stockLocations) {
+    if (location.isExternal && location.id == warehouseStockLocationId) {
+      return location.physicalPieces;
+    }
+  }
+  return null;
+}
+
+/// Stok tersedia di lokasi asal sesuai [direction]: Store untuk
+/// `store_to_warehouse`, gudang terpilih untuk `warehouse_to_store`.
+int? transferSourceAvailablePieces(
+  Product product, {
+  required StockTransferDirection direction,
+  required int? warehouseStockLocationId,
+}) {
+  return direction.isStoreToWarehouse
+      ? storeAvailablePieces(product)
+      : warehouseAvailablePieces(
+          product,
+          warehouseStockLocationId: warehouseStockLocationId,
+        );
+}
+
+/// Stok fisik di lokasi asal sesuai [direction], bila diketahui.
+int? transferSourcePhysicalPieces(
+  Product product, {
+  required StockTransferDirection direction,
+  required int? warehouseStockLocationId,
+}) {
+  return direction.isStoreToWarehouse
+      ? storePhysicalPieces(product)
+      : warehousePhysicalPieces(
+          product,
+          warehouseStockLocationId: warehouseStockLocationId,
+        );
+}
+
 /// Pesan kesalahan qty transfer, atau `null` bila qty valid.
 ///
-/// [availablePieces] `null` berarti stok tersedia Store tidak
+/// [availablePieces] `null` berarti stok tersedia lokasi asal tidak
 /// diketahui dari payload; qty positif tetap diterima dan backend
-/// yang menolak bila melebihi tersedia.
+/// yang menolak bila melebihi tersedia. [sourceLabel] nama lokasi
+/// asal yang tampil di pesan (mis. `Store` / `Gudang A`).
 String? validateTransferQuantity({
   required int? quantityPieces,
   required int? availablePieces,
+  String sourceLabel = 'Store',
 }) {
   if (quantityPieces == null || quantityPieces <= 0) {
     return 'Qty transfer harus lebih dari 0 pcs.';
   }
   if (availablePieces != null && quantityPieces > availablePieces) {
-    return 'Qty transfer melebihi stok tersedia di Store '
+    return 'Qty transfer melebihi stok tersedia di $sourceLabel '
         '($availablePieces pcs).';
   }
   return null;

@@ -274,6 +274,7 @@ void main() {
       for (final title in [
         'Checklist Pengambilan',
         'Barang Gudang Luar',
+        'Pengajuan Pindah Stok',
         'Notifikasi',
       ]) {
         final card = find.ancestor(
@@ -286,7 +287,7 @@ void main() {
         expect(tester.getSize(card).width, closeTo(390 - 24, 0.1));
         expect(tester.getTopLeft(card).dx, closeTo(12, 0.1));
       }
-      expect(find.byIcon(Icons.chevron_right_rounded), findsNWidgets(3));
+      expect(find.byIcon(Icons.chevron_right_rounded), findsNWidgets(4));
     });
 
     testWidgets('titik dua kartu ringkasan checklist sejajar', (tester) async {
@@ -318,7 +319,8 @@ void main() {
   });
 
   group('halaman barang gudang luar', () {
-    testWidgets('tampil qty tanpa harga dan edit qty dus+pcs', (tester) async {
+    testWidgets('tampil qty tanpa harga dan naikkan qty dus+pcs langsung '
+        'tersimpan', (tester) async {
       final repository = _FakeStockLocationsRepository();
       await tester.pumpWidget(
         ProviderScope(
@@ -343,11 +345,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Edit Qty Gudang Luar'), findsOneWidget);
 
-      // Stok awal 30 pcs = 2 dus 6 pcs; ubah jadi 2 dus 0 pcs = 24 pcs.
+      // Stok awal 30 pcs = 2 dus 6 pcs; naikkan jadi 2 dus 10 pcs
+      // = 34 pcs. Naik qty tetap langsung tersimpan; turun qty
+      // menjadi pengajuan persetujuan (diuji di
+      // lokasi_stok_transfer_gudang_test).
       final piecesField = find.widgetWithText(TextField, 'Pcs (sisa)');
-      await tester.enterText(piecesField, '0');
+      await tester.enterText(piecesField, '10');
       await tester.pump();
-      expect(find.textContaining('Total qty baru: 24 pcs'), findsOneWidget);
+      expect(find.textContaining('Total qty baru: 34 pcs'), findsOneWidget);
+      expect(find.text('Simpan Qty'), findsOneWidget);
 
       await tester.enterText(
         find.widgetWithText(TextField, 'Alasan (opsional)'),
@@ -356,7 +362,7 @@ void main() {
       await tester.tap(find.text('Simpan Qty'));
       await tester.pumpAndSettle();
 
-      expect(repository.lastSetQty, 24);
+      expect(repository.lastSetQty, 34);
       expect(repository.lastSetQtyReason, 'Hitung fisik gudang luar');
     });
 

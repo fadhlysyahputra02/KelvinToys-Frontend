@@ -28,7 +28,8 @@ class StockMovementCard extends StatelessWidget {
     if (movement.isTransfer) {
       // Qty yang dipindahkan, tidak pernah `+0 pcs`: total memang
       // tetap, tetapi stok berpindah lokasi.
-      if (movement.isReturnToStoreTransfer) {
+      if (movement.isReturnToStoreTransfer &&
+          !movement.isAdminPullToStoreTransfer) {
         return '${movement.eventQuantity} pcs kembali ke Store';
       }
       return '${movement.eventQuantity} pcs dipindahkan';
@@ -40,7 +41,10 @@ class StockMovementCard extends StatelessWidget {
 
   String get _typeLabel {
     if (movement.isExternalStockRowDeletion) return 'Hapus Baris Stok';
-    if (movement.isReturnToStoreTransfer) return 'Turun Qty ke Store';
+    if (movement.isReturnToStoreTransfer &&
+        !movement.isAdminPullToStoreTransfer) {
+      return 'Turun Qty ke Store';
+    }
     if (movement.isTransfer) return 'Transfer Stok';
     if (movement.isChecklistDeduction) return 'Checklist Pesanan';
     return movement.headlineLabel;
