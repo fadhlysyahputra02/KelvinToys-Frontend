@@ -17,11 +17,15 @@ import '../domain/app_notification.dart';
 import 'notification_ui_helpers.dart';
 import 'notifications_controller.dart';
 
-/// Daftar notifikasi untuk admin dan sales.
+/// Daftar notifikasi untuk admin, sales, dan admin gudang.
 ///
-/// Item belum dibaca ditandai titik oranye dan latar lembut; klik item
-/// menandai dibaca lalu membuka `target_path`-nya. Mendukung tarik untuk
-/// menyegarkan dan muat halaman berikutnya.
+/// Daftar menonton state bersama [notificationsControllerProvider] yang
+/// sama dengan badge lonceng dan toast, jadi notifikasi baru dari
+/// realtime/polling langsung tampil di halaman yang sedang terbuka
+/// (terbaru di atas) tanpa reload, dan tandai dibaca langsung sinkron
+/// dengan badge. Item belum dibaca ditandai titik oranye dan latar
+/// lembut; klik item menandai dibaca lalu membuka `target_path`-nya.
+/// Mendukung tarik untuk menyegarkan dan muat halaman berikutnya.
 class NotificationsPage extends ConsumerStatefulWidget {
   const NotificationsPage({super.key});
 
@@ -186,6 +190,9 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
                   ),
                 ...state.items.map(
                   (item) => _NotificationTile(
+                    // Identitas per id agar item baru yang menyisip di
+                    // atas tidak menggeser identitas tile di bawahnya.
+                    key: ValueKey<String>('notification-tile-${item.id}'),
                     notification: item,
                     onTap: () => _openNotification(item),
                   ),
@@ -270,7 +277,11 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
 }
 
 class _NotificationTile extends StatelessWidget {
-  const _NotificationTile({required this.notification, required this.onTap});
+  const _NotificationTile({
+    required this.notification,
+    required this.onTap,
+    super.key,
+  });
 
   final AppNotification notification;
   final VoidCallback onTap;
