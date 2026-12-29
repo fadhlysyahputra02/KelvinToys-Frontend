@@ -162,6 +162,10 @@ class WebSocketReverbClient implements ReverbClient {
   String? _socketId;
   bool _shouldStayConnected = false;
   bool _disposed = false;
+
+  /// Key Reverb terbaru hasil `GET /realtime-config`; dipakai lagi sebagai
+  /// cadangan reconnect bila endpoint sesaat tidak terjangkau.
+  String? _cachedReverbAppKey;
   int _reconnectAttempt = 0;
   int _generation = 0;
   late final Set<String> _desiredChannels = <String>{
@@ -170,9 +174,12 @@ class WebSocketReverbClient implements ReverbClient {
   };
   final Set<String> _subscribedChannels = <String>{};
 
+  bool get _hasAnyReverbKey =>
+      _config.hasReverbConfig || (_cachedReverbAppKey?.isNotEmpty ?? false);
+
   @override
   ReverbConnectionState get currentState =>
-      _config.hasReverbConfig ? _state : ReverbConnectionState.disabled;
+      _hasAnyReverbKey ? _state : ReverbConnectionState.disabled;
 
   @override
   String? get lastError => _lastError;
@@ -195,11 +202,42 @@ class WebSocketReverbClient implements ReverbClient {
     _stateController.add(next);
   }
 
+  /// Ambil key Reverb terbaru dari server agar pindah server/ganti key
+  /// tidak membuat WebSocket ditolak key tertanam yang sudah basi.
+  /// Kegagalan endpoint (belum ter-deploy, jaringan, format tak dikenal)
+  /// tidak fatal: pakai key hasil fetch sebelumnya, lalu key tertanam.
+  Future<String> _resolveReverbAppKey() async {
+    try {
+      final response = await _apiClient.get(
+        '/realtime-config',
+        notifyAuthFailure: false,
+      );
+      final key = _parseReverbAppKey(response);
+      if (key != null) {
+        _cachedReverbAppKey = key;
+        return key;
+      }
+    } catch (_) {
+      // Fallback di bawah; polling notifikasi tetap jalan.
+    }
+    return _cachedReverbAppKey ?? _config.reverbAppKey;
+  }
+
+  static String? _parseReverbAppKey(dynamic response) {
+    if (response is! Map<String, dynamic>) return null;
+    final data = response['data'];
+    final raw = data is Map<String, dynamic>
+        ? data['reverb_app_key']
+        : response['reverb_app_key'];
+    if (raw is! String) return null;
+    final key = raw.trim();
+    return key.isEmpty ? null : key;
+  }
+
   @override
   Future<void> connect() async {
     if (_disposed) return;
-    final wsUri = _config.reverbWebSocketUri;
-    if (wsUri == null) {
+    if (!_config.isValid) {
       _setState(ReverbConnectionState.disabled);
       return;
     }
@@ -213,6 +251,18 @@ class WebSocketReverbClient implements ReverbClient {
     _reconnectTimer?.cancel();
     final generation = ++_generation;
     _setState(ReverbConnectionState.connecting);
+
+    final appKey = await _resolveReverbAppKey();
+    // Logout/disconnect/dispose saat fetch berjalan membatalkan connect ini.
+    if (_disposed || generation != _generation || !_shouldStayConnected) {
+      return;
+    }
+    final wsUri = _config.reverbWebSocketUriWithKey(appKey);
+    if (wsUri == null) {
+      _shouldStayConnected = false;
+      _setState(ReverbConnectionState.disabled);
+      return;
+    }
 
     try {
       final channel = _channelFactory(wsUri);
@@ -429,7 +479,7 @@ class WebSocketReverbClient implements ReverbClient {
     }
     if (_disposed || generation != _generation) return;
     _setState(
-      _config.hasReverbConfig
+      _hasAnyReverbKey
           ? ReverbConnectionState.disconnected
           : ReverbConnectionState.disabled,
     );

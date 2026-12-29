@@ -67,6 +67,10 @@ class NotificationsState {
 /// - Muat awal otomatis setelah login/restore sesi.
 /// - Event realtime `notification.created` menambah item, menaikkan badge,
 ///   dan mengantrikan toast geser dari kanan.
+/// - Cadangan bila realtime mati (mis. WebSocket ditolak): polling berkala
+///   selama login; refresh setelah muat awal yang menemukan notifikasi
+///   belum dibaca yang baru mengantrikan toast yang sama, tanpa dobel
+///   dengan event realtime. Muat awal tidak men-toast notifikasi lama.
 /// - Logout / ganti pengguna / ganti toko: state ter-reset (build ulang
 ///   karena identitas pengguna yang di-watch berubah), langganan channel
 ///   dilepas, dan hasil request lama yang terlambat dibuang agar data
@@ -75,12 +79,23 @@ class NotificationsController extends Notifier<NotificationsState> {
   static const int pageSize = 20;
   static const int maxQueuedToasts = 5;
 
+  /// Jeda polling cadangan selama pengguna login.
+  static const Duration pollingInterval = Duration(seconds: 15);
+
   int? _ownerUserId;
   bool _disposed = false;
   StreamSubscription<NotificationCreatedEvent>? _realtimeSub;
   ReverbClient? _subscribedClient;
   String? _subscribedChannel;
   final Set<int> _toastedIds = <int>{};
+  Timer? _pollingTimer;
+
+  /// Muat awal (sukses pertama) untuk pemilik saat ini sudah selesai;
+  /// sebelum itu refresh tidak men-toast agar notifikasi lama tidak
+  /// bermunculan sebagai pop-up saat baru login.
+  bool _initialLoadCompleted = false;
+  Future<void>? _refreshInFlight;
+  int? _refreshInFlightUserId;
 
   @override
   NotificationsState build() {
@@ -100,11 +115,14 @@ class NotificationsController extends Notifier<NotificationsState> {
       // channel pengguna lama dan lupakan toast yang pernah tampil.
       _unsubscribeTracked();
       _toastedIds.clear();
+      _initialLoadCompleted = false;
       _ownerUserId = userId;
     }
 
     _realtimeSub?.cancel();
     _realtimeSub = null;
+    _pollingTimer?.cancel();
+    _pollingTimer = null;
     if (userId != null) {
       final client = ref.watch(reverbClientProvider);
       _realtimeSub = client.notificationEvents.listen(
@@ -121,12 +139,22 @@ class NotificationsController extends Notifier<NotificationsState> {
           unawaited(refresh());
         }
       });
+      // Polling cadangan: toast tetap muncul walau realtime mati.
+      // Timer dimatikan saat logout/ganti pengguna (build ulang) dan
+      // saat provider dibuang.
+      _pollingTimer = Timer.periodic(pollingInterval, (_) {
+        if (!_disposed && _ownerUserId == userId) {
+          unawaited(refresh(silent: true));
+        }
+      });
     }
 
     ref.onDispose(() {
       _disposed = true;
       _realtimeSub?.cancel();
       _realtimeSub = null;
+      _pollingTimer?.cancel();
+      _pollingTimer = null;
     });
 
     return const NotificationsState();
@@ -153,28 +181,85 @@ class NotificationsController extends Notifier<NotificationsState> {
     return auth is AuthAuthenticated ? auth.user.id : null;
   }
 
-  Future<void> refresh() async {
+  /// Muat ulang halaman pertama. Refresh yang tumpang tindih (polling,
+  /// muat awal, tarik-untuk-refresh) digabung menjadi satu request.
+  ///
+  /// [silent] untuk polling berkala: tanpa indikator loading dan tanpa
+  /// menimpa error yang tampil bila request gagal.
+  ///
+  /// Setelah muat awal selesai, notifikasi belum dibaca yang baru
+  /// ditemukan dan belum pernah di-toast diantrikan sebagai toast
+  /// (cadangan bila event realtime tidak sampai); muat awal sendiri
+  /// tidak men-toast notifikasi lama.
+  Future<void> refresh({bool silent = false}) {
     final userId = _currentUserId;
-    if (userId == null || state.isLoading) return;
-    state = state.copyWith(isLoading: true, clearError: true);
+    final inFlight = _refreshInFlight;
+    // Request pengguna sebelumnya yang masih berjalan tidak menghalangi
+    // muat awal pengguna baru; hasilnya dibuang oleh cek pemilik.
+    if (inFlight != null && _refreshInFlightUserId == userId) {
+      return inFlight;
+    }
+    final future = _refresh(silent: silent);
+    _refreshInFlight = future;
+    _refreshInFlightUserId = userId;
+    return future.whenComplete(() {
+      if (identical(_refreshInFlight, future)) {
+        _refreshInFlight = null;
+        _refreshInFlightUserId = null;
+      }
+    });
+  }
+
+  Future<void> _refresh({required bool silent}) async {
+    final userId = _currentUserId;
+    if (userId == null) return;
+    final isInitialLoad = !_initialLoadCompleted;
+    final knownIds = state.items.map((item) => item.id).toSet();
+    if (!silent) {
+      state = state.copyWith(isLoading: true, clearError: true);
+    }
     try {
       final result = await ref
           .read(notificationsRepositoryProvider)
           .fetchNotifications(page: 1, perPage: pageSize);
       if (!_isCurrentOwner(userId)) return;
+      final items = _preserveLocalReadState(result.items);
+      var queue = state.toastQueue;
+      if (!isInitialLoad) {
+        // Item datang terbaru-dulu; antre yang paling lama lebih dulu
+        // agar urutan toast sama seperti event realtime.
+        final newUnread = items
+            .where(
+              (item) =>
+                  item.isUnread &&
+                  !knownIds.contains(item.id) &&
+                  !_toastedIds.contains(item.id),
+            )
+            .toList(growable: false)
+            .reversed;
+        for (final item in newUnread) {
+          _toastedIds.add(item.id);
+          queue = <AppNotification>[...queue, item];
+        }
+        if (queue.length > maxQueuedToasts) {
+          queue = queue.sublist(queue.length - maxQueuedToasts);
+        }
+      }
+      _initialLoadCompleted = true;
       state = state.copyWith(
         isLoading: false,
-        items: _preserveLocalReadState(result.items),
+        items: items,
         unreadCount: result.unreadCount,
         currentPage: result.currentPage,
         hasMore: result.hasMore,
         clearError: true,
+        toastQueue: queue,
       );
     } on ApiFailure catch (failure) {
-      if (!_isCurrentOwner(userId)) return;
+      if (!_isCurrentOwner(userId) || silent) return;
       state = state.copyWith(isLoading: false, error: failure);
     } catch (_) {
-      if (!_isCurrentOwner(userId)) return;
+      if (!_isCurrentOwner(userId) || silent) return;
       state = state.copyWith(
         isLoading: false,
         error: const InvalidResponseFormatFailure(
@@ -189,6 +274,7 @@ class NotificationsController extends Notifier<NotificationsState> {
     if (userId == null ||
         state.isLoading ||
         state.isLoadingMore ||
+        _refreshInFlight != null ||
         !state.hasMore) {
       return;
     }

@@ -139,9 +139,17 @@ class AppConfig {
 
   /// Public WebSocket URI for Laravel Reverb (Pusher protocol).
   /// Returns `null` when `REVERB_APP_KEY` is not configured.
-  Uri? get reverbWebSocketUri {
+  Uri? get reverbWebSocketUri => reverbWebSocketUriWithKey(reverbAppKey);
+
+  /// WebSocket URI Reverb dengan [appKey] tertentu, misalnya key terbaru
+  /// dari server (`GET /realtime-config`) yang mengalahkan key tertanam
+  /// bila server berpindah dan key-nya berganti. Host/port/scheme tetap
+  /// dari konfigurasi tertanam. Mengembalikan `null` bila konfigurasi API
+  /// tidak valid atau [appKey] kosong.
+  Uri? reverbWebSocketUriWithKey(String appKey) {
     final base = baseUri;
-    if (base == null || reverbAppKey.isEmpty) return null;
+    final key = appKey.trim();
+    if (base == null || key.isEmpty) return null;
     final scheme = (reverbScheme == 'ws' || reverbScheme == 'wss')
         ? reverbScheme
         : (base.scheme == 'https' ? 'wss' : 'ws');
@@ -151,7 +159,7 @@ class AppConfig {
       scheme: scheme,
       host: host,
       port: port,
-      path: '/app/$reverbAppKey',
+      path: '/app/$key',
       queryParameters: const <String, String>{
         'protocol': '7',
         'client': 'js',

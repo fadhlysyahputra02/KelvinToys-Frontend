@@ -449,6 +449,57 @@ void main() {
       expect(repo.markAllCalls, 1);
     });
 
+    test('polling/refresh setelah muat awal men-toast notifikasi unread '
+        'baru sekali saja; muat awal tidak men-toast yang lama', () async {
+      final repo = _FakeNotificationsRepo([_notif(1), _notif(2)]);
+      final reverb = _FakeReverbClient();
+      final container = _container(
+        authRepo: _FakeAuthRepo(_admin),
+        notificationsRepo: repo,
+        reverb: reverb,
+      );
+
+      container.read(notificationsControllerProvider);
+      await _settle();
+      var state = container.read(notificationsControllerProvider);
+      // Muat awal: dua unread lama tidak jadi pop-up.
+      expect(state.unreadCount, 2);
+      expect(state.toastQueue, isEmpty);
+
+      // Realtime mati; notifikasi baru hanya ketahuan lewat polling.
+      repo.items = [_notif(3), ...repo.items];
+      await container
+          .read(notificationsControllerProvider.notifier)
+          .refresh(silent: true);
+      state = container.read(notificationsControllerProvider);
+      expect(state.items.first.id, 3);
+      expect(state.unreadCount, 3);
+      expect(state.activeToast?.id, 3);
+
+      // Polling berikutnya tidak men-toast ulang item yang sama.
+      await container
+          .read(notificationsControllerProvider.notifier)
+          .refresh(silent: true);
+      state = container.read(notificationsControllerProvider);
+      expect(state.toastQueue, hasLength(1));
+
+      // Event realtime duplikat untuk item yang sama juga tidak dobel.
+      reverb.emitNotification(_notif(3), unreadCount: 3);
+      await _settle();
+      state = container.read(notificationsControllerProvider);
+      expect(state.toastQueue, hasLength(1));
+
+      // Item yang sudah di-toast realtime tidak di-toast lagi oleh polling.
+      reverb.emitNotification(_notif(4), unreadCount: 4);
+      await _settle();
+      repo.items = [_notif(4), ...repo.items];
+      await container
+          .read(notificationsControllerProvider.notifier)
+          .refresh(silent: true);
+      state = container.read(notificationsControllerProvider);
+      expect(state.toastQueue.map((toast) => toast.id), [3, 4]);
+    });
+
     test('pagination sederhana memuat halaman berikutnya', () async {
       final repo = _FakeNotificationsRepo([
         for (var i = 1; i <= 25; i++) _notif(i, read: true),
@@ -604,6 +655,36 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pump();
       expect(find.text('Toast kedua'), findsNothing);
+    });
+
+    testWidgets('polling berkala memunculkan toast tanpa event realtime', (
+      tester,
+    ) async {
+      final repo = _FakeNotificationsRepo([_notif(1, title: 'Lama')]);
+      await tester.pumpWidget(
+        harness(
+          authRepo: _FakeAuthRepo(_admin),
+          repo: repo,
+          reverb: _FakeReverbClient(),
+          child: const Stack(
+            children: [SizedBox.expand(), NotificationToastOverlay()],
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      // Muat awal tidak memunculkan pop-up untuk notifikasi lama.
+      expect(find.text('Lama'), findsNothing);
+      final fetchCallsAfterInitial = repo.fetchCalls;
+
+      repo.items = [_notif(2, title: 'Dari polling'), ...repo.items];
+      await tester.pump(NotificationsController.pollingInterval);
+      await tester.pump();
+      await tester.pump();
+
+      expect(repo.fetchCalls, greaterThan(fetchCallsAfterInitial));
+      expect(find.text('Dari polling'), findsOneWidget);
     });
 
     testWidgets('klik toast menandai dibaca dan membuka target_path', (
