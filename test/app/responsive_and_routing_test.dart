@@ -13,6 +13,7 @@ import 'package:kelvin_toys/core/realtime/reverb_client.dart';
 import 'package:kelvin_toys/core/widgets/app_snackbar.dart';
 import 'package:kelvin_toys/features/auth/data/auth_repository.dart';
 import 'package:kelvin_toys/features/auth/domain/user_account.dart';
+import 'package:kelvin_toys/features/auth/presentation/splash_gate.dart';
 import 'package:kelvin_toys/features/customers/data/customers_repository.dart';
 import 'package:kelvin_toys/features/customers/domain/customer.dart';
 import 'package:kelvin_toys/features/inventory/data/inventory_repository.dart';
@@ -555,6 +556,7 @@ Widget _buildTestApp({
   );
   return ProviderScope(
     overrides: [
+      splashDurationProvider.overrideWithValue(Duration.zero),
       if (exitAction != null)
         appExitActionProvider.overrideWithValue(exitAction),
       if (backClock != null) backExitClockProvider.overrideWithValue(backClock),

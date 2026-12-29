@@ -11,6 +11,7 @@ import 'package:kelvin_toys/core/network/api_failure.dart';
 import 'package:kelvin_toys/core/network/platform/platform_auth_delegate.dart';
 import 'package:kelvin_toys/features/auth/data/auth_repository.dart';
 import 'package:kelvin_toys/features/auth/domain/user_account.dart';
+import 'package:kelvin_toys/features/auth/presentation/splash_gate.dart';
 import 'package:kelvin_toys/features/sales_management/data/sales_management_repository.dart';
 import 'package:kelvin_toys/features/sales_management/domain/sales_delete_result.dart';
 import 'package:kelvin_toys/features/sales_management/domain/sales_page_result.dart';
@@ -154,6 +155,7 @@ Widget _buildApp({
 }) {
   return ProviderScope(
     overrides: [
+      splashDurationProvider.overrideWithValue(Duration.zero),
       appConfigProvider.overrideWithValue(
         AppConfig.fromRaw('http://localhost:8000/api/v1'),
       ),

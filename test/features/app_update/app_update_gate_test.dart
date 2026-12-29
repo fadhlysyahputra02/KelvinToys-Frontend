@@ -10,6 +10,7 @@ import 'package:kelvin_toys/features/app_update/presentation/app_update_gate.dar
 import 'package:kelvin_toys/features/auth/data/auth_repository.dart';
 import 'package:kelvin_toys/features/auth/domain/user_account.dart';
 import 'package:kelvin_toys/features/auth/presentation/auth_controller.dart';
+import 'package:kelvin_toys/features/auth/presentation/splash_gate.dart';
 import 'package:kelvin_toys/features/home/data/admin_dashboard_repository.dart';
 import 'package:kelvin_toys/features/home/domain/admin_dashboard.dart';
 
@@ -159,6 +160,7 @@ Widget _pumpRealApp({
 }) {
   return ProviderScope(
     overrides: [
+      splashDurationProvider.overrideWithValue(Duration.zero),
       appConfigProvider.overrideWithValue(
         AppConfig.fromRaw('https://api.example.test/api/v1'),
       ),
@@ -313,6 +315,7 @@ void main() {
     );
     final container = ProviderContainer(
       overrides: [
+        splashDurationProvider.overrideWithValue(Duration.zero),
         appUpdateClockProvider.overrideWithValue(() => now),
         appUpdateRetryCooldownProvider.overrideWithValue(
           const Duration(seconds: 30),

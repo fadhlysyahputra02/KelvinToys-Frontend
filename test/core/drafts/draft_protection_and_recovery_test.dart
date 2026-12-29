@@ -23,6 +23,7 @@ import 'package:kelvin_toys/core/widgets/app_snackbar.dart';
 import 'package:kelvin_toys/features/auth/data/auth_repository.dart';
 import 'package:kelvin_toys/features/auth/domain/user_account.dart';
 import 'package:kelvin_toys/features/auth/presentation/auth_controller.dart';
+import 'package:kelvin_toys/features/auth/presentation/splash_gate.dart';
 import 'package:kelvin_toys/features/connection/data/connection_repository.dart';
 import 'package:kelvin_toys/features/connection/domain/health_status.dart';
 import 'package:kelvin_toys/features/customers/data/customers_repository.dart';
@@ -682,6 +683,7 @@ void main() {
 
         final container = ProviderContainer(
           overrides: [
+            splashDurationProvider.overrideWithValue(Duration.zero),
             appConfigProvider.overrideWithValue(
               AppConfig.fromRaw('http://localhost:8000/api/v1'),
             ),
@@ -758,6 +760,7 @@ void main() {
 
         final container = ProviderContainer(
           overrides: [
+            splashDurationProvider.overrideWithValue(Duration.zero),
             appConfigProvider.overrideWithValue(
               AppConfig.fromRaw('http://localhost:8000/api/v1'),
             ),
@@ -879,6 +882,7 @@ void main() {
         ProviderContainer makeContainer(String apiUrl, AuthRepository repo) {
           return ProviderContainer(
             overrides: [
+              splashDurationProvider.overrideWithValue(Duration.zero),
               appConfigProvider.overrideWithValue(AppConfig.fromRaw(apiUrl)),
               localDraftStorageProvider.overrideWithValue(storage),
               clockProvider.overrideWithValue(() => fakeNow),
@@ -1009,6 +1013,7 @@ void main() {
 
         final tabA = ProviderContainer(
           overrides: [
+            splashDurationProvider.overrideWithValue(Duration.zero),
             appConfigProvider.overrideWithValue(
               AppConfig.fromRaw('http://localhost:8000/api/v1'),
             ),
@@ -1022,6 +1027,7 @@ void main() {
         );
         final tabB = ProviderContainer(
           overrides: [
+            splashDurationProvider.overrideWithValue(Duration.zero),
             appConfigProvider.overrideWithValue(
               AppConfig.fromRaw('http://localhost:8000/api/v1'),
             ),
@@ -1139,6 +1145,7 @@ void main() {
   }) {
     return ProviderScope(
       overrides: [
+        splashDurationProvider.overrideWithValue(Duration.zero),
         appConfigProvider.overrideWithValue(
           customConfig ?? AppConfig.fromRaw('http://localhost:8000/api/v1'),
         ),

@@ -11,6 +11,7 @@ import 'package:kelvin_toys/core/utils/decimal_price.dart';
 import 'package:kelvin_toys/features/auth/data/auth_repository.dart';
 import 'package:kelvin_toys/features/auth/domain/user_account.dart';
 import 'package:kelvin_toys/features/auth/presentation/auth_controller.dart';
+import 'package:kelvin_toys/features/auth/presentation/splash_gate.dart';
 import 'package:kelvin_toys/features/reports/data/reports_repository.dart';
 import 'package:kelvin_toys/features/reports/domain/report_models.dart';
 import 'package:kelvin_toys/features/reports/presentation/admin_reports_page.dart';
@@ -497,6 +498,7 @@ void main() {
 
         final container = ProviderContainer(
           overrides: [
+            splashDurationProvider.overrideWithValue(Duration.zero),
             appConfigProvider.overrideWithValue(
               AppConfig.fromRaw('http://localhost:8000/api/v1'),
             ),
@@ -641,6 +643,7 @@ void main() {
 
         final container = ProviderContainer(
           overrides: [
+            splashDurationProvider.overrideWithValue(Duration.zero),
             appConfigProvider.overrideWithValue(
               AppConfig.fromRaw('http://localhost:8000/api/v1'),
             ),
@@ -684,6 +687,7 @@ void main() {
       (tester) async {
         final container = ProviderContainer(
           overrides: [
+            splashDurationProvider.overrideWithValue(Duration.zero),
             appConfigProvider.overrideWithValue(
               AppConfig.fromRaw('http://localhost:8000/api/v1'),
             ),
@@ -778,6 +782,7 @@ void main() {
 
         final container = ProviderContainer(
           overrides: [
+            splashDurationProvider.overrideWithValue(Duration.zero),
             appConfigProvider.overrideWithValue(
               AppConfig.fromRaw('http://localhost:8000/api/v1'),
             ),
