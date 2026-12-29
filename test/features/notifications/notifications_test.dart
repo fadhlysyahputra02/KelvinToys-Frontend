@@ -331,6 +331,58 @@ void main() {
       expect(notificationJakartaTimeLabel(null), '');
     });
 
+    test('payload created_at jam Jakarta tampil apa adanya, tidak +7 dobel '
+        'untuk semua bentuk akhiran', () {
+      // Notifikasi dibuat 13.36 WIB. Backend menulis angka jam Jakarta
+      // dengan akhiran yang tidak konsisten; semuanya harus tampil
+      // 13.36 WIB (regresi 2026-12-29: tampil 20.36/17.40, melesat +7).
+      const forms = <String>[
+        '2026-12-29T13:36:00+07:00',
+        '2026-12-29T13:36:00.000Z',
+        '2026-12-29T13:36:00+00:00',
+        '2026-12-29T13:36:00',
+        '2026-12-29 13:36:00',
+      ];
+      for (final createdAt in forms) {
+        final notification = AppNotification.fromJson(<String, dynamic>{
+          'id': 1,
+          'type': 'order_created',
+          'title': 'Pesanan baru',
+          'body': 'Masuk',
+          'read_at': null,
+          'created_at': createdAt,
+        });
+        expect(
+          notification.createdAt,
+          DateTime.utc(2026, 12, 29, 6, 36),
+          reason: createdAt,
+        );
+        expect(
+          notificationJakartaTimeLabel(notification.createdAt),
+          '29 Des 2026 • 13.36 WIB',
+          reason: createdAt,
+        );
+      }
+    });
+
+    test('offset eksplisit bukan nol tetap dihormati sebagai instant', () {
+      final notification = AppNotification.fromJson(<String, dynamic>{
+        'id': 1,
+        'type': 'order_created',
+        'title': 'Pesanan baru',
+        'body': 'Masuk',
+        'read_at': '2026-12-29T15:40:00+09:00',
+        // 15.36 di UTC+9 = 13.36 WIB.
+        'created_at': '2026-12-29T15:36:00+09:00',
+      });
+      expect(notification.createdAt, DateTime.utc(2026, 12, 29, 6, 36));
+      expect(
+        notificationJakartaTimeLabel(notification.createdAt),
+        '29 Des 2026 • 13.36 WIB',
+      );
+      expect(notification.readAt, DateTime.utc(2026, 12, 29, 6, 40));
+    });
+
     test(
       'repository membaca envelope daftar, unread-count, dan mark read',
       () async {
@@ -1034,6 +1086,39 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text('Detail pesanan 5'), findsOneWidget);
+    });
+
+    testWidgets('card halaman Notifikasi: payload jam Jakarta berlabel Z '
+        'tampil 13.36 WIB, bukan melesat +7 jam', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      // Bentuk payload nyata backend 2026-12-29: angka jam Jakarta
+      // (13.36 WIB) tetapi berlabel Z, yang sebelumnya tampil 20.36 WIB.
+      final fromApi = AppNotification.fromJson(<String, dynamic>{
+        'id': 7,
+        'type': 'order_created',
+        'title': 'Pesanan baru pagi',
+        'body': 'Pesanan dari pelanggan masuk.',
+        'target_type': 'order',
+        'target_id': 5,
+        'target_path': '/admin/pesanan/5',
+        'read_at': null,
+        'created_at': '2026-12-29T13:36:00.000Z',
+      });
+      await tester.pumpWidget(
+        harness(
+          authRepo: _FakeAuthRepo(_admin),
+          repo: _FakeNotificationsRepo([fromApi]),
+          reverb: _FakeReverbClient(),
+          child: const NotificationsPage(),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('Pesanan baru pagi'), findsOneWidget);
+      expect(find.text('29 Des 2026 • 13.36 WIB'), findsOneWidget);
+      expect(find.text('29 Des 2026 • 20.36 WIB'), findsNothing);
     });
 
     testWidgets('halaman Notifikasi terbuka: event realtime langsung '
