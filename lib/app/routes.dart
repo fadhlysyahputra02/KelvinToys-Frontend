@@ -105,6 +105,30 @@ class AppRoutes {
   /// Pengajuan pindah stok gudang tugas ke Store (Admin Gudang).
   static const String warehouseTransferRequests =
       '/gudang/pengajuan-perpindahan';
+
+  /// Halaman pengajuan terisi otomatis (barang + qty + alasan).
+  ///
+  /// Dipakai saat Admin Gudang menurunkan qty / menghapus baris
+  /// stok gudang luar: penurunan itu tidak langsung mengembalikan
+  /// stok ke Store, melainkan menjadi pengajuan sebesar qty
+  /// selisih (edit turun) atau qty penuh baris itu (hapus) yang
+  /// baru bergerak setelah disetujui Admin Utama.
+  static String warehouseTransferRequestPrefill({
+    required int productId,
+    required int quantityPieces,
+    String? reason,
+  }) {
+    final trimmedReason = reason?.trim() ?? '';
+    return Uri(
+      path: warehouseTransferRequests,
+      queryParameters: <String, String>{
+        'product_id': '$productId',
+        'quantity_pieces': '$quantityPieces',
+        if (trimmedReason.isNotEmpty) 'reason': trimmedReason,
+      },
+    ).toString();
+  }
+
   static const String warehouseStockMovements = '/gudang/riwayat-stok';
   static const String warehouseNotifications = '/gudang/notifikasi';
 

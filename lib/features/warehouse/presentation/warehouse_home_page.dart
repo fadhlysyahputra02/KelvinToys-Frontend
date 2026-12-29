@@ -121,7 +121,8 @@ class _WarehouseHomePageState extends ConsumerState<WarehouseHomePage> {
                 _MenuCard(
                   icon: Icons.warehouse_outlined,
                   title: 'Barang Gudang Luar',
-                  subtitle: 'Tambah, hapus, dan edit qty stok gudang luar ini',
+                  subtitle:
+                      'Tambah/naikkan qty; turun qty lewat pengajuan persetujuan',
                   onTap: () => context.go(AppRoutes.warehouseProducts),
                 ),
                 _MenuCard(

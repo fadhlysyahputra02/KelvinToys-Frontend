@@ -18,10 +18,15 @@ import '../domain/stock_transfer.dart';
 ///   qty-only (tambah barang katalog, set qty absolut, hapus baris
 ///   stok lokasi itu); backend membatasi ke lokasi user yang login.
 ///   Semantiknya pindahan dari Store: qty tambah/naik diambil dari
-///   stok Store tersedia, qty turun/hapus dikembalikan ke Store,
-///   total stok barang tidak berubah; server menolak selisih
-///   melebihi stok tersedia Store (`422
-///   INSUFFICIENT_AVAILABLE_STOCK`). Payload daftar diharapkan
+///   stok Store tersedia dan langsung tersimpan. Qty turun / hapus
+///   baris ber-qty TIDAK memakai endpoint ini dari UI: keduanya
+///   menjadi pengajuan pindah ke Store (lihat
+///   WarehouseTransferRequestsRepository) yang baru mengurangi
+///   stok gudang setelah disetujui Admin Utama; hapus langsung
+///   hanya baris kosong qty 0. Total stok barang tidak berubah;
+///   server menolak selisih melebihi stok tersedia Store (`422
+///   INSUFFICIENT_AVAILABLE_STOCK`) dan penolakannya ditampilkan
+///   UI apa adanya. Payload daftar diharapkan
 ///   memuat `store_available_pieces` per item (frontend juga
 ///   menerima alias/objek bersarang/entri Store di
 ///   `stock_locations[]`, lihat WarehouseProduct.fromJson); bila
@@ -70,16 +75,20 @@ abstract interface class StockLocationsRepository {
     String? reason,
   });
 
-  /// Set qty absolut barang di gudang luar ini; selisih naik
-  /// diambil dari Store, selisih turun dikembalikan ke Store.
+  /// Set qty absolut barang di gudang luar ini. Dari UI hanya
+  /// untuk qty naik/tetap (selisih naik diambil dari Store);
+  /// qty turun diarahkan UI ke pengajuan persetujuan Admin
+  /// Utama, bukan ke endpoint ini.
   Future<WarehouseProduct> setExternalWarehouseProductQty({
     required int productId,
     required int quantityPieces,
     String? reason,
   });
 
-  /// Hapus baris stok barang dari gudang luar ini; qty-nya
-  /// dikembalikan ke Store.
+  /// Hapus baris stok barang dari gudang luar ini. Dari UI hanya
+  /// baris kosong qty 0; baris ber-qty diajukan pindah semua ke
+  /// Store dan butuh persetujuan Admin Utama sebelum qty-nya
+  /// berkurang.
   Future<String> deleteExternalWarehouseProduct({required int id});
 
   /// Transfer item dua arah antara Store dan gudang (Admin Utama).

@@ -29,7 +29,21 @@ import 'transfer_request_widgets.dart';
 /// ini; backend menegakkan batas yang sama dan errornya
 /// ditampilkan apa adanya di form.
 class WarehouseTransferRequestsPage extends ConsumerStatefulWidget {
-  const WarehouseTransferRequestsPage({super.key});
+  const WarehouseTransferRequestsPage({
+    super.key,
+    this.initialProductId,
+    this.initialQuantityPieces,
+    this.initialReason,
+  });
+
+  /// Isian awal dari edit qty turun / hapus baris gudang luar:
+  /// penurunan qty Admin Gudang tidak langsung kembali ke Store,
+  /// melainkan diajukan sebesar qty selisih / qty penuh baris itu
+  /// dan baru bergerak setelah disetujui Admin Utama. Nilai tetap
+  /// bisa diubah sebelum pengajuan dikirim.
+  final int? initialProductId;
+  final int? initialQuantityPieces;
+  final String? initialReason;
 
   @override
   ConsumerState<WarehouseTransferRequestsPage> createState() =>
@@ -55,9 +69,26 @@ class _WarehouseTransferRequestsPageState
   List<WarehouseTransferRequest> _requests = const <WarehouseTransferRequest>[];
   ApiFailure? _requestsError;
 
+  /// `true` selama isian awal dari edit turun/hapus masih berlaku;
+  /// dimatikan bila barang isian awal tidak ada di gudang ini.
+  bool _hasPrefill = false;
+
   @override
   void initState() {
     super.initState();
+    final initialQuantity = widget.initialQuantityPieces;
+    _hasPrefill =
+        widget.initialProductId != null &&
+        initialQuantity != null &&
+        initialQuantity > 0;
+    if (_hasPrefill) {
+      _productId = widget.initialProductId;
+      _qtyController.text = '$initialQuantity';
+      final initialReason = widget.initialReason?.trim() ?? '';
+      if (initialReason.isNotEmpty) {
+        _reasonController.text = initialReason;
+      }
+    }
     Future.microtask(_load);
   }
 
@@ -125,6 +156,17 @@ class _WarehouseTransferRequestsPageState
         requestsError = failure;
       }
       if (!mounted) return;
+      // Barang isian awal (edit turun/hapus) sudah tidak ada di
+      // gudang ini: buang isian qty/alasannya agar tidak terkirim
+      // untuk barang lain yang terpilih otomatis.
+      final prefillProductMissing =
+          _hasPrefill &&
+          !products.any((product) => product.id == widget.initialProductId);
+      if (prefillProductMissing) {
+        _hasPrefill = false;
+        _qtyController.clear();
+        _reasonController.clear();
+      }
       setState(() {
         _products = products;
         _stockLocation = stockLocation;
@@ -219,6 +261,7 @@ class _WarehouseTransferRequestsPageState
           );
       if (!mounted) return;
       AppSnackBar.showSuccess(result.message);
+      _hasPrefill = false;
       _qtyController.clear();
       _reasonController.clear();
       await _load();
@@ -334,6 +377,50 @@ class _WarehouseTransferRequestsPageState
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          if (_hasPrefill) ...[
+                            Container(
+                              key: const ValueKey(
+                                'transfer-request-prefill-info',
+                              ),
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: AppTheme.orangeSoftTint,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: AppTheme.orangeBorderTint,
+                                ),
+                              ),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Icon(
+                                    Icons.fact_check_outlined,
+                                    size: 18,
+                                    color: AppTheme.deepOrange,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Form terisi dari penurunan qty / '
+                                      'hapus baris gudang: qty '
+                                      '${widget.initialQuantityPieces} pcs '
+                                      'diajukan pindah ke Store, bukan '
+                                      'langsung dikembalikan. Periksa '
+                                      'lalu kirim pengajuan; stok belum '
+                                      'bergerak sebelum disetujui '
+                                      'Admin Utama.',
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            color: AppTheme.inkText,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                          ],
                           AppSearchableDropdown<int>(
                             label: 'Barang',
                             value: _productId,

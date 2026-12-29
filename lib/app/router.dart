@@ -781,7 +781,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: AppRoutes.warehouseTransferRequests,
             name: 'warehouse_transfer_requests',
             onExit: confirmFormExit,
-            builder: (context, state) => const WarehouseTransferRequestsPage(),
+            builder: (context, state) => WarehouseTransferRequestsPage(
+              // Terisi otomatis dari edit qty turun / hapus baris
+              // gudang luar (lihat warehouseTransferRequestPrefill).
+              initialProductId: int.tryParse(
+                state.uri.queryParameters['product_id'] ?? '',
+              ),
+              initialQuantityPieces: int.tryParse(
+                state.uri.queryParameters['quantity_pieces'] ?? '',
+              ),
+              initialReason: state.uri.queryParameters['reason'],
+            ),
           ),
           GoRoute(
             path: AppRoutes.warehouseStockMovements,

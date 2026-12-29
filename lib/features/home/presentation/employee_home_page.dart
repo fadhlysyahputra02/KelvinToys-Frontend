@@ -242,7 +242,7 @@ class _EmployeeHomePageState extends ConsumerState<EmployeeHomePage> {
                       title: 'Barang Gudang Luar',
                       subtitle: user.isUnboundWarehouseAdmin
                           ? 'Akun belum terikat gudang luar; hubungi Admin Utama.'
-                          : 'Tambah, hapus, dan edit qty stok gudang luar'
+                          : 'Tambah/naikkan qty stok gudang luar; turun lewat pengajuan'
                                 '${user.stockLocationName != null ? ' ${user.stockLocationName}' : ''} saja.',
                       route: AppRoutes.warehouseProducts,
                     ),

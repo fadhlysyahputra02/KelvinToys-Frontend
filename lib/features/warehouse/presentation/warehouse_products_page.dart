@@ -16,13 +16,19 @@ import '../../stock_locations/data/stock_locations_repository.dart';
 import '../domain/warehouse_models.dart';
 
 /// Daftar barang gudang luar yang ditugaskan ke Admin Gudang:
-/// tambah barang katalog, hapus baris stok, dan edit qty saja.
+/// tambah barang katalog dan edit qty saja.
 /// Nama/kode/harga/modal/status tidak bisa diubah dari sini.
 ///
 /// Stok gudang luar adalah pindahan dari Store, bukan stok baru:
-/// tambah barang / naikkan qty mengambil dari stok Store tersedia,
-/// turunkan qty / hapus baris mengembalikan qty-nya ke Store.
-/// Total stok barang tidak berubah karena aksi-aksi ini.
+/// tambah barang / naikkan qty langsung mengambil dari stok Store
+/// tersedia. Sebaliknya, menurunkan qty / menghapus baris stok
+/// TIDAK langsung mengembalikan qty-nya ke Store: keduanya
+/// diarahkan ke Pengajuan Pindah ke Store (qty selisih untuk edit
+/// turun, qty penuh baris itu untuk hapus) dan stok baru berkurang
+/// setelah Admin Utama menyetujui pengajuan tersebut. Satu-satunya
+/// hapus langsung adalah baris kosong qty 0, karena tidak ada stok
+/// yang berpindah. Total stok barang tidak berubah karena
+/// aksi-aksi ini.
 class WarehouseProductsPage extends ConsumerStatefulWidget {
   const WarehouseProductsPage({super.key});
 
@@ -92,11 +98,27 @@ class _WarehouseProductsPageState extends ConsumerState<WarehouseProductsPage> {
   }
 
   Future<void> _editQty(WarehouseProduct product) async {
-    final updated = await showDialog<WarehouseProduct>(
+    final result = await showDialog<_EditQtyResult>(
       context: context,
       builder: (context) => _SetExternalQtyDialog(product: product),
     );
-    if (updated == null || !mounted) return;
+    if (result == null || !mounted) return;
+    final requestQuantity = result.requestQuantityPieces;
+    if (requestQuantity != null) {
+      // Edit turun: bukan simpan langsung. Arahkan ke pengajuan
+      // sebesar qty selisih; stok belum berkurang sebelum Admin
+      // Utama menyetujuinya.
+      context.go(
+        AppRoutes.warehouseTransferRequestPrefill(
+          productId: product.id,
+          quantityPieces: requestQuantity,
+          reason: result.reason,
+        ),
+      );
+      return;
+    }
+    final updated = result.updatedProduct;
+    if (updated == null) return;
     setState(() {
       _items = _items
           .map((item) => item.id == updated.id ? updated : item)
@@ -104,6 +126,25 @@ class _WarehouseProductsPageState extends ConsumerState<WarehouseProductsPage> {
     });
     AppSnackBar.showSuccess(
       'Qty ${updated.name} diperbarui dan tercatat untuk admin.',
+    );
+  }
+
+  /// Hapus baris stok ber-qty: tidak langsung kembali ke Store.
+  /// Arahkan ke pengajuan pindah sebesar qty penuh baris itu;
+  /// setelah disetujui Admin Utama qty berpindah ke Store dan
+  /// barisnya menjadi kosong (baru bisa dihapus langsung).
+  void _requestMoveAllToStore(WarehouseProduct product) {
+    final quantity = product.sellableStock > 0
+        ? product.sellableStock
+        : product.physicalStock;
+    context.go(
+      AppRoutes.warehouseTransferRequestPrefill(
+        productId: product.id,
+        quantityPieces: quantity,
+        reason:
+            'Hapus baris stok gudang: ajukan pindah semua qty '
+            '($quantity pcs) ke Store.',
+      ),
     );
   }
 
@@ -128,18 +169,24 @@ class _WarehouseProductsPageState extends ConsumerState<WarehouseProductsPage> {
     }
   }
 
-  Future<void> _deleteProduct(WarehouseProduct product) async {
+  /// Hapus langsung hanya untuk baris kosong (qty 0): tidak ada
+  /// stok yang berpindah ke Store, jadi tidak butuh persetujuan.
+  /// Baris ber-qty memakai [_requestMoveAllToStore]. Bila backend
+  /// menolak (mis. qty ternyata sudah berubah di server), pesan
+  /// penolakannya ditampilkan apa adanya.
+  Future<void> _deleteEmptyProductRow(WarehouseProduct product) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Hapus Barang dari Gudang Luar?'),
+        title: const Text('Hapus Baris Kosong dari Gudang Luar?'),
         content: Text(
-          'Barang ${product.itemCode} — ${product.name} akan dihapus '
-          'dari gudang luar ini dan qty-nya (${product.sellableStock} '
-          'pcs) dikembalikan ke Store'
-          '${product.storeAvailablePieces == null ? '' : ', sehingga stok Store tersedia diperkirakan menjadi ${product.storeAvailablePieces! + product.sellableStock} pcs'}. '
-          'Barang katalog dan stok lokasi lain tetap ada, riwayat '
-          'transaksi tetap tampil.',
+          'Baris ${product.itemCode} — ${product.name} di gudang '
+          'luar ini qty-nya 0 pcs, jadi menghapusnya tidak '
+          'memindahkan stok apa pun ke Store. Barang katalog dan '
+          'stok lokasi lain tetap ada, riwayat transaksi tetap '
+          'tampil. Baris yang masih ber-qty tidak bisa dihapus '
+          'langsung; qty-nya harus diajukan pindah ke Store dan '
+          'disetujui Admin Utama dulu.',
         ),
         actions: [
           TextButton(
@@ -152,7 +199,7 @@ class _WarehouseProductsPageState extends ConsumerState<WarehouseProductsPage> {
               backgroundColor: Theme.of(context).colorScheme.error,
               foregroundColor: Theme.of(context).colorScheme.onError,
             ),
-            child: const Text('Hapus Barang'),
+            child: const Text('Hapus Baris Kosong'),
           ),
         ],
       ),
@@ -197,8 +244,11 @@ class _WarehouseProductsPageState extends ConsumerState<WarehouseProductsPage> {
                       'luar; sebelum itu stok dan checklist lokasi '
                       'mana pun belum bisa dikelola.'
                 : 'Stok gudang luar = pindahan dari Store: '
-                      'tambah/naik mengambil dari Store, turun/hapus '
-                      'kembali ke Store. Tanpa harga/modal.',
+                      'tambah/naik langsung mengambil dari Store. '
+                      'Turun qty / hapus baris tidak langsung kembali '
+                      'ke Store, melainkan diajukan dulu dan baru '
+                      'bergerak setelah disetujui Admin Utama. '
+                      'Tanpa harga/modal.',
             style: theme.textTheme.bodyMedium?.copyWith(
               color: isUnbound ? theme.colorScheme.error : AppTheme.mutedText,
               fontWeight: isUnbound ? FontWeight.w600 : null,
@@ -285,7 +335,12 @@ class _WarehouseProductsPageState extends ConsumerState<WarehouseProductsPage> {
               _WarehouseProductCard(
                 product: product,
                 onEditQty: isUnbound ? null : () => _editQty(product),
-                onDelete: isUnbound ? null : () => _deleteProduct(product),
+                onRequestMoveAll: isUnbound
+                    ? null
+                    : () => _requestMoveAllToStore(product),
+                onDeleteEmptyRow: isUnbound
+                    ? null
+                    : () => _deleteEmptyProductRow(product),
               ),
               const SizedBox(height: 12),
             ],
@@ -417,7 +472,8 @@ class _WarehouseProductCard extends StatelessWidget {
   const _WarehouseProductCard({
     required this.product,
     required this.onEditQty,
-    this.onDelete,
+    this.onRequestMoveAll,
+    this.onDeleteEmptyRow,
   });
 
   final WarehouseProduct product;
@@ -425,8 +481,16 @@ class _WarehouseProductCard extends StatelessWidget {
   /// `null` bila akun belum terikat gudang luar.
   final VoidCallback? onEditQty;
 
-  /// Hanya admin_gudang terikat yang boleh menghapus barangnya.
-  final VoidCallback? onDelete;
+  /// Ajukan pindah qty penuh baris ini ke Store (pengganti hapus
+  /// langsung untuk baris ber-qty; butuh persetujuan Admin Utama).
+  final VoidCallback? onRequestMoveAll;
+
+  /// Hapus langsung hanya baris kosong qty 0 (tidak ada stok
+  /// yang berpindah).
+  final VoidCallback? onDeleteEmptyRow;
+
+  bool get _isEmptyRow =>
+      product.sellableStock == 0 && product.physicalStock == 0;
 
   @override
   Widget build(BuildContext context) {
@@ -602,15 +666,26 @@ class _WarehouseProductCard extends StatelessWidget {
                 label: const Text('Edit Qty'),
               ),
             ),
-            if (onDelete != null) ...[
+            if (_isEmptyRow
+                ? onDeleteEmptyRow != null
+                : onRequestMoveAll != null) ...[
               const SizedBox(height: 10),
               OutlinedButton.icon(
-                onPressed: onDelete,
-                icon: const Icon(Icons.delete_outline, size: 19),
-                label: const Text('Hapus Barang'),
+                onPressed: _isEmptyRow ? onDeleteEmptyRow : onRequestMoveAll,
+                icon: Icon(
+                  _isEmptyRow ? Icons.delete_outline : Icons.send_outlined,
+                  size: 19,
+                ),
+                label: Text(
+                  _isEmptyRow
+                      ? 'Hapus Baris Kosong'
+                      : 'Ajukan Pindah Semua ke Store',
+                ),
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size.fromHeight(50),
-                  foregroundColor: theme.colorScheme.error,
+                  foregroundColor: _isEmptyRow
+                      ? theme.colorScheme.error
+                      : AppTheme.deepOrange,
                 ),
               ),
             ],
@@ -942,12 +1017,37 @@ class _AddExternalProductDialogState
   }
 }
 
+/// Hasil dialog edit qty gudang luar: salah satu dari
+/// [updatedProduct] (qty naik/tetap, tersimpan langsung) atau
+/// [requestQuantityPieces] (qty turun, menjadi pengajuan pindah
+/// sebesar selisihnya yang butuh persetujuan Admin Utama).
+class _EditQtyResult {
+  const _EditQtyResult.updated(this.updatedProduct)
+    : requestQuantityPieces = null,
+      reason = null;
+
+  const _EditQtyResult.request({
+    required this.requestQuantityPieces,
+    this.reason,
+  }) : updatedProduct = null;
+
+  final WarehouseProduct? updatedProduct;
+  final int? requestQuantityPieces;
+  final String? reason;
+}
+
 /// Edit qty absolut admin_gudang
 /// (PATCH /admin-gudang/products/{id} {quantity_pieces, reason?}).
 ///
 /// Semantiknya pindahan dari Store: qty naik mengambil selisihnya
-/// dari stok Store tersedia, qty turun mengembalikan selisihnya
-/// ke Store.
+/// dari stok Store tersedia dan tersimpan langsung. Qty turun
+/// TIDAK dikirim ke endpoint itu (tidak langsung mengembalikan
+/// selisihnya ke Store); dialog mengembalikan
+/// [_EditQtyResult.request] agar halaman mengarahkan ke Pengajuan
+/// Pindah ke Store sebesar selisihnya, dan stok baru berkurang
+/// setelah Admin Utama menyetujui pengajuan tersebut. Bila
+/// backend tetap menolak simpan qty naik, pesan penolakannya
+/// ditampilkan apa adanya di dialog.
 class _SetExternalQtyDialog extends ConsumerStatefulWidget {
   const _SetExternalQtyDialog({required this.product});
 
@@ -972,8 +1072,11 @@ class _SetExternalQtyDialogState extends ConsumerState<_SetExternalQtyDialog> {
   }
 
   /// Selisih terhadap qty gudang luar saat ini: positif diambil
-  /// dari Store, negatif dikembalikan ke Store.
+  /// langsung dari Store, negatif diajukan pindah ke Store
+  /// (butuh persetujuan Admin Utama, tidak langsung kembali).
   int get _delta => _countedQty - widget.product.sellableStock;
+
+  bool get _isDecrease => _delta < 0;
 
   int get _booked => widget.product.reservedStock + widget.product.heldPieces;
 
@@ -1009,6 +1112,18 @@ class _SetExternalQtyDialogState extends ConsumerState<_SetExternalQtyDialog> {
 
   Future<void> _submit() async {
     if (!_canSubmit) return;
+    if (_isDecrease) {
+      // Turun qty: jangan panggil endpoint set qty (itu bypass
+      // persetujuan). Serahkan selisihnya ke halaman untuk
+      // diarahkan ke Pengajuan Pindah ke Store.
+      Navigator.of(context).pop(
+        _EditQtyResult.request(
+          requestQuantityPieces: -_delta,
+          reason: _reasonController.text.trim(),
+        ),
+      );
+      return;
+    }
     setState(() {
       _isSubmitting = true;
       _formError = null;
@@ -1022,7 +1137,7 @@ class _SetExternalQtyDialogState extends ConsumerState<_SetExternalQtyDialog> {
             reason: _reasonController.text.trim(),
           );
       if (!mounted) return;
-      Navigator.of(context).pop(updated);
+      Navigator.of(context).pop(_EditQtyResult.updated(updated));
     } on ApiFailure catch (failure) {
       if (!mounted) return;
       setState(() {
@@ -1071,10 +1186,17 @@ class _SetExternalQtyDialogState extends ConsumerState<_SetExternalQtyDialog> {
       ];
     }
     final returned = -delta;
+    final available = widget.product.availableStock;
     return [
-      if (storeAvailable != null) 'Stok Store tersedia: $storeAvailable pcs.',
-      'Selisih $returned pcs akan dikembalikan ke Store.'
-          '${storeAvailable == null ? '' : ' Perkiraan stok Store tersedia menjadi ${storeAvailable + returned} pcs.'}',
+      'Selisih $returned pcs tidak langsung kembali ke Store.',
+      'Qty baru $_countedQty pcs baru berlaku bila Admin Utama '
+          'menyetujui pengajuan pindah $returned pcs ke Store; '
+          'sebelum itu stok gudang ini tetap '
+          '${widget.product.sellableStock} pcs.',
+      if (returned > available)
+        'Stok tersedia gudang ini saat ini $available pcs, jadi '
+            'qty pengajuan mungkin perlu dikurangi di halaman '
+            'pengajuan.',
     ];
   }
 
@@ -1101,8 +1223,10 @@ class _SetExternalQtyDialogState extends ConsumerState<_SetExternalQtyDialog> {
                 '${product.sellableStock} pcs'
                 '${booked > 0 ? ', dibooking/ditahan $booked pcs (qty tidak boleh di bawah itu)' : ''}. '
                 'Qty gudang luar adalah pindahan dari Store: '
-                'menaikkan qty mengambil selisihnya dari Store, '
-                'menurunkan qty mengembalikan selisihnya ke Store.',
+                'menaikkan qty langsung mengambil selisihnya dari '
+                'Store, sedangkan menurunkan qty menjadi pengajuan '
+                'pindah selisihnya ke Store yang harus disetujui '
+                'Admin Utama dulu.',
                 style: Theme.of(
                   context,
                 ).textTheme.bodySmall?.copyWith(color: AppTheme.mutedText),
@@ -1177,7 +1301,13 @@ class _SetExternalQtyDialogState extends ConsumerState<_SetExternalQtyDialog> {
         ),
         FilledButton(
           onPressed: _canSubmit ? _submit : null,
-          child: Text(_isSubmitting ? 'Menyimpan...' : 'Simpan Qty'),
+          child: Text(
+            _isSubmitting
+                ? 'Menyimpan...'
+                : _isDecrease
+                ? 'Ajukan Pindah ${-_delta} pcs ke Store'
+                : 'Simpan Qty',
+          ),
         ),
       ],
     );

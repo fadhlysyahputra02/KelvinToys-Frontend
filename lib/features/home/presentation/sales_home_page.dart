@@ -207,7 +207,7 @@ class SalesHomePage extends ConsumerWidget {
                         icon: Icons.warehouse_outlined,
                         title: 'Barang Gudang Luar',
                         subtitle:
-                            'Tambah, hapus, dan edit qty stok gudang luar Anda.',
+                            'Tambah/naikkan qty gudang luar Anda; turun lewat pengajuan.',
                         route: AppRoutes.warehouseProducts,
                       ),
                   ];
