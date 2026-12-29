@@ -506,7 +506,8 @@ void main() {
         ),
       );
       expect(find.text('Store: 10 pcs'), findsOneWidget);
-      expect(find.text('Gudang Luar A: 5 pcs'), findsOneWidget);
+      expect(find.text('A: 5 pcs'), findsOneWidget);
+      expect(find.textContaining('Gudang Luar'), findsNothing);
       expect(find.text('Total: 15 pcs'), findsOneWidget);
     });
 

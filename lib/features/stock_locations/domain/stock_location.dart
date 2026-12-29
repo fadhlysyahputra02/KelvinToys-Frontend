@@ -59,6 +59,24 @@ String stockLocationDisplayLabel({
       : 'Gudang Luar $trimmed';
 }
 
+/// Nama lokasi saja untuk kolom/card Lokasi Stok daftar barang:
+/// Store tetap `Store`, gudang luar hanya namanya (`CC-02`), tanpa
+/// awalan `Gudang Luar`. Awalan yang terlanjur jadi bagian nama
+/// gudang ikut dibuang. Konteks kolom sudah menjelaskan ini lokasi
+/// stok; narasi riwayat/checklist/struk tetap memakai label penuh.
+String stockLocationShortLabel({
+  required StockLocationType type,
+  String? name,
+}) {
+  if (type == StockLocationType.store) return 'Store';
+  var trimmed = name?.trim() ?? '';
+  const prefix = 'gudang luar';
+  if (trimmed.toLowerCase().startsWith(prefix)) {
+    trimmed = trimmed.substring(prefix.length).trim();
+  }
+  return trimmed.isEmpty ? 'Gudang Luar' : trimmed;
+}
+
 class StockLocation {
   const StockLocation({
     required this.id,
@@ -152,6 +170,9 @@ class ProductStockLocation {
   final String? label;
 
   String get displayLabel => stockLocationDisplayLabel(type: type, name: name);
+
+  /// Nama lokasi saja (`Store` / `CC-02`) untuk rincian Lokasi Stok.
+  String get shortLabel => stockLocationShortLabel(type: type, name: name);
   String get receiptLabel =>
       stockLocationReceiptLabel(type: type, name: name, backendLabel: label);
 
@@ -164,14 +185,15 @@ class ProductStockLocation {
   }
 
   /// `Store: fisik 10 pcs • tersedia 7 pcs • reservasi 3 pcs`, atau
-  /// bentuk singkat bila tidak ada reservasi.
+  /// bentuk singkat bila tidak ada reservasi. Gudang luar hanya
+  /// namanya: `CC-02: 0 pcs`, tanpa awalan `Gudang Luar`.
   String get breakdownLabel {
     final reserved = totalReservedPieces;
     if (reserved > 0 || availablePieces != physicalPieces) {
-      return '$displayLabel: fisik $physicalPieces pcs • '
+      return '$shortLabel: fisik $physicalPieces pcs • '
           'tersedia $availablePieces pcs • reservasi $reserved pcs';
     }
-    return '$displayLabel: $physicalPieces pcs';
+    return '$shortLabel: $physicalPieces pcs';
   }
 
   static ProductStockLocation? tryFromJson(dynamic json) {
