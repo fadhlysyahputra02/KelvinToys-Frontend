@@ -6,6 +6,7 @@ import 'package:kelvin_toys/app/router.dart';
 import 'package:kelvin_toys/app/routes.dart';
 import 'package:kelvin_toys/core/config/app_config.dart';
 import 'package:kelvin_toys/core/network/api_client.dart';
+import 'package:kelvin_toys/core/network/api_failure.dart';
 import 'package:kelvin_toys/features/auth/data/auth_repository.dart';
 import 'package:kelvin_toys/features/auth/domain/user_account.dart';
 import 'package:kelvin_toys/features/auth/presentation/auth_controller.dart';
@@ -108,6 +109,10 @@ class _FakeEmployeesRepository implements EmployeesRepository {
     required bool isActive,
     int? stockLocationId,
   }) async {
+    // Username milik akun yang sudah ada ditolak seperti backend.
+    if (items.any((item) => item.username == username)) {
+      throw const UsernameTakenFailure();
+    }
     lastCreate = <String, dynamic>{
       'name': name,
       'username': username,
@@ -133,20 +138,33 @@ class _FakeEmployeesRepository implements EmployeesRepository {
   Future<UserAccount> updateEmployee({
     required int id,
     required String name,
+    String? username,
     required Set<UserAccess> accesses,
     required bool isActive,
     int? stockLocationId,
   }) async {
+    // Username milik akun lain (mis. admin utama) ditolak backend.
+    if (username != null &&
+        (username == _adminUser.username ||
+            items.any((item) => item.id != id && item.username == username))) {
+      throw const UsernameTakenFailure();
+    }
     lastUpdate = <String, dynamic>{
       'id': id,
       'name': name,
+      'username': username,
       'accesses': accesses,
       'isActive': isActive,
       'stockLocationId': stockLocationId,
     };
     final updated = items
         .firstWhere((item) => item.id == id)
-        .copyWith(name: name, accesses: accesses, isActive: isActive);
+        .copyWith(
+          name: name,
+          username: username,
+          accesses: accesses,
+          isActive: isActive,
+        );
     items = items.map((item) => item.id == id ? updated : item).toList();
     return updated;
   }
@@ -487,9 +505,11 @@ void main() {
       await repo.updateEmployee(
         id: 7,
         name: 'Karyawan Multi',
+        username: 'multi_baru',
         accesses: const <UserAccess>{UserAccess.sales},
         isActive: true,
       );
+      expect(client.bodies.last?['username'], 'multi_baru');
       // Akses Admin Gudang dicabut: ikatan gudang luar dilepas (null).
       expect(client.bodies.last?['accesses'], <String>['sales']);
       expect(client.bodies.last?.containsKey('stock_location_id'), isTrue);
@@ -631,6 +651,117 @@ void main() {
         UserAccess.warehouseAdmin,
       });
       expect(repo.lastUpdate?['stockLocationId'], 3);
+      expect(repo.lastUpdate?['username'], 'multi');
+    });
+
+    testWidgets('tambah username duplikat: error jelas dekat field, form tetap '
+        'terbuka, hilang saat username diedit', (tester) async {
+      final repo = await pumpPage(tester);
+
+      await tester.tap(find.text('Tambah Karyawan'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Nama Lengkap'),
+        'Karyawan Duplikat',
+      );
+      // 'multi' sudah dipakai akun yang ada di daftar.
+      await tester.enterText(
+        find.byKey(const ValueKey('employee-username')),
+        'multi',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Password Awal'),
+        'rahasia123',
+      );
+      await tester.tap(find.byKey(const ValueKey('employee-access-sales')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Simpan'));
+      await tester.pumpAndSettle();
+
+      // Keterangan jelas dekat field username, bukan error generik,
+      // dan dialog tidak tertutup.
+      expect(find.text('Username sudah terpakai.'), findsOneWidget);
+      expect(find.text('Tambah Akun Karyawan'), findsOneWidget);
+      expect(repo.lastCreate, isNull);
+      final usernameField = tester.widget<TextField>(
+        find.descendant(
+          of: find.byKey(const ValueKey('employee-username')),
+          matching: find.byType(TextField),
+        ),
+      );
+      expect(usernameField.decoration?.errorText, 'Username sudah terpakai.');
+      final errorTop = tester.getTopLeft(find.text('Username sudah terpakai.'));
+      final usernameTop = tester.getTopLeft(
+        find.byKey(const ValueKey('employee-username')),
+      );
+      final passwordTop = tester.getTopLeft(
+        find.widgetWithText(TextFormField, 'Password Awal'),
+      );
+      expect(errorTop.dy, greaterThan(usernameTop.dy));
+      expect(errorTop.dy, lessThan(passwordTop.dy));
+
+      // Mengedit username menghilangkan keterangan error.
+      await tester.enterText(
+        find.byKey(const ValueKey('employee-username')),
+        'multi2',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Username sudah terpakai.'), findsNothing);
+
+      // Simpan ulang dengan username baru berhasil dan dialog tutup.
+      await tester.tap(find.text('Simpan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Tambah Akun Karyawan'), findsNothing);
+      expect(repo.lastCreate?['username'], 'multi2');
+    });
+
+    testWidgets('edit username duplikat: error jelas dekat field, form tetap '
+        'terbuka, hilang saat username diedit', (tester) async {
+      final repo = await pumpPage(tester);
+
+      await tester.tap(find.text('Ubah Akun'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextFormField>(
+              find.byKey(const ValueKey('employee-username')),
+            )
+            .controller
+            ?.text,
+        'multi',
+      );
+
+      // 'admin' sudah dipakai akun admin utama.
+      await tester.enterText(
+        find.byKey(const ValueKey('employee-username')),
+        'admin',
+      );
+      await tester.tap(find.text('Simpan'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Username sudah terpakai.'), findsOneWidget);
+      expect(find.text('Ubah Akun Karyawan'), findsOneWidget);
+      expect(repo.lastUpdate, isNull);
+      final usernameField = tester.widget<TextField>(
+        find.descendant(
+          of: find.byKey(const ValueKey('employee-username')),
+          matching: find.byType(TextField),
+        ),
+      );
+      expect(usernameField.decoration?.errorText, 'Username sudah terpakai.');
+
+      await tester.enterText(
+        find.byKey(const ValueKey('employee-username')),
+        'multi_baru',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Username sudah terpakai.'), findsNothing);
+
+      await tester.tap(find.text('Simpan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ubah Akun Karyawan'), findsNothing);
+      expect(repo.lastUpdate?['username'], 'multi_baru');
     });
   });
 

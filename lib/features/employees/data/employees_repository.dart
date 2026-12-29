@@ -36,12 +36,14 @@ abstract interface class EmployeesRepository {
     int? stockLocationId,
   });
 
-  /// Ubah nama + gabungan akses akun. [stockLocationId] wajib terisi
-  /// bila [accesses] memuat Admin Gudang; dikirim `null` untuk melepas
-  /// ikatan gudang luar bila akses itu dicabut.
+  /// Ubah nama, username (bila [username] terisi), + gabungan akses
+  /// akun. [stockLocationId] wajib terisi bila [accesses] memuat
+  /// Admin Gudang; dikirim `null` untuk melepas ikatan gudang luar
+  /// bila akses itu dicabut.
   Future<UserAccount> updateEmployee({
     required int id,
     required String name,
+    String? username,
     required Set<UserAccess> accesses,
     required bool isActive,
     int? stockLocationId,
@@ -148,6 +150,7 @@ class ApiEmployeesRepository implements EmployeesRepository {
   Future<UserAccount> updateEmployee({
     required int id,
     required String name,
+    String? username,
     required Set<UserAccess> accesses,
     required bool isActive,
     int? stockLocationId,
@@ -156,6 +159,8 @@ class ApiEmployeesRepository implements EmployeesRepository {
       '$baseEndpoint/$id',
       data: <String, dynamic>{
         'name': name.trim(),
+        if (username != null && username.trim().isNotEmpty)
+          'username': username.trim(),
         'accesses': _accessValues(accesses),
         // Selalu kirim: terisi untuk admin_gudang, null untuk melepas
         // ikatan gudang luar saat akses Admin Gudang dicabut.

@@ -107,8 +107,29 @@ final class CsrfMismatchFailure extends ApiFailure {
   });
 }
 
+/// Pesan baku yang ditampilkan dekat field username bila username
+/// sudah dipakai akun lain, apa pun redaksi mentah dari backend.
+const String usernameTakenMessage = 'Username sudah terpakai.';
+
+/// True bila [message] adalah keterangan username sudah dipakai akun
+/// lain, dalam redaksi backend yang dikenal (Indonesia maupun pesan
+/// bawaan validasi Laravel berbahasa Inggris).
+bool isUsernameTakenMessage(String? message) {
+  if (message == null) return false;
+  final text = message.trim().toLowerCase();
+  if (text.isEmpty) return false;
+  return text.contains('username sudah terpakai') ||
+      text.contains('username sudah dipakai') ||
+      text.contains('username sudah digunakan') ||
+      text.contains('username telah digunakan') ||
+      text.contains('username sudah ada') ||
+      text.contains('already been taken') ||
+      text.contains('username is taken') ||
+      text.contains('username taken');
+}
+
 /// Validation failure (`422 VALIDATION_ERROR`) with optional per-field messages.
-final class ValidationFailure extends ApiFailure {
+base class ValidationFailure extends ApiFailure {
   const ValidationFailure({
     required super.message,
     this.fieldErrors = const <String, List<String>>{},
@@ -122,6 +143,22 @@ final class ValidationFailure extends ApiFailure {
     if (errors == null || errors.isEmpty) return null;
     return errors.first;
   }
+}
+
+/// Username sudah dipakai akun lain (`USERNAME_TAKEN`, atau validasi
+/// `username` berisi keterangan sudah terpakai). Turunan
+/// [ValidationFailure] agar penanganan validasi per-field yang sudah
+/// ada tetap menerima error ini, dengan pesan baku
+/// [usernameTakenMessage] pada field `username` — bukan pesan
+/// generik/mentah dari backend.
+final class UsernameTakenFailure extends ValidationFailure {
+  const UsernameTakenFailure({
+    super.message = usernameTakenMessage,
+    super.fieldErrors = const <String, List<String>>{
+      'username': <String>[usernameTakenMessage],
+    },
+    super.title = 'Username Sudah Terpakai',
+  });
 }
 
 /// Candidate item returned when `SIMILAR_NAME_CONFIRMATION_REQUIRED` occurs.
