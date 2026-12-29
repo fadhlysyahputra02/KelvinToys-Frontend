@@ -11,6 +11,7 @@ import 'package:kelvin_toys/core/realtime/reverb_client.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:kelvin_toys/features/auth/data/auth_repository.dart';
 import 'package:kelvin_toys/features/auth/domain/user_account.dart';
+import 'package:kelvin_toys/features/auth/presentation/splash_gate.dart';
 import 'package:kelvin_toys/features/customers/data/customers_repository.dart';
 import 'package:kelvin_toys/features/customers/domain/customer.dart';
 import 'package:kelvin_toys/features/inventory/data/inventory_repository.dart';
@@ -422,6 +423,7 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+              splashDurationProvider.overrideWithValue(Duration.zero),
               appConfigProvider.overrideWithValue(
                 AppConfig.fromRaw('http://localhost:8000/api/v1'),
               ),
@@ -579,6 +581,7 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+              splashDurationProvider.overrideWithValue(Duration.zero),
               appConfigProvider.overrideWithValue(
                 AppConfig.fromRaw('http://localhost:8000/api/v1'),
               ),
@@ -641,6 +644,7 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+              splashDurationProvider.overrideWithValue(Duration.zero),
               appConfigProvider.overrideWithValue(
                 AppConfig.fromRaw('http://localhost:8000/api/v1'),
               ),
@@ -718,6 +722,7 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+              splashDurationProvider.overrideWithValue(Duration.zero),
               appConfigProvider.overrideWithValue(config),
               // /realtime-config tidak tersedia: connect fallback ke key
               // tertanam tanpa menunggu jaringan sungguhan.

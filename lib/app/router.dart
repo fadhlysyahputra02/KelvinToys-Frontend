@@ -10,6 +10,7 @@ import '../core/widgets/responsive_layout.dart';
 import '../features/auth/domain/user_account.dart';
 import '../features/auth/presentation/auth_controller.dart';
 import '../features/auth/presentation/login_page.dart';
+import '../features/auth/presentation/splash_gate.dart';
 import '../features/auth/presentation/startup_page.dart';
 import '../features/connection/presentation/connection_page.dart';
 import '../features/customers/presentation/customer_detail_page.dart';
@@ -90,6 +91,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       refreshNotifier.refresh();
     }
   });
+  ref.listen<bool>(splashFinishedProvider, (previous, next) {
+    if (previous != next) {
+      refreshNotifier.refresh();
+    }
+  });
   ref.onDispose(refreshNotifier.dispose);
 
   String? pendingRedirect;
@@ -136,6 +142,23 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           location == AppRoutes.connection || location == '/connection';
       final isStartupRoute = location == AppRoutes.startup;
       final isLoginRoute = location == AppRoutes.login || location == '/login';
+
+      // Splash animasi logo diputar sekali sampai selesai: tahan di
+      // halaman startup walaupun sesi sudah selesai diperiksa, supaya
+      // animasi tidak terpotong. Tujuan deep link disimpan sebagai
+      // pendingRedirect dan diteruskan setelah animasi selesai.
+      // Halaman koneksi tetap boleh dibuka, dan overlay update
+      // terpusat tetap tampil di atas splash begitu auth mendarat.
+      // Setelah gerbang terbuka sekali, logout tidak memutar splash
+      // lagi karena splashFinished tidak pernah kembali false.
+      if (!ref.read(splashFinishedProvider) && !isConnectionRoute) {
+        if (isLoginRoute && state.uri.queryParameters['next'] != null) {
+          pendingRedirect = state.uri.queryParameters['next'];
+        } else if (!isStartupRoute && !isLoginRoute && location != '/') {
+          pendingRedirect = state.uri.toString();
+        }
+        return isStartupRoute ? null : AppRoutes.startup;
+      }
 
       if (authState is AuthInitializing || authState is AuthRestoreFailed) {
         if (!isStartupRoute &&

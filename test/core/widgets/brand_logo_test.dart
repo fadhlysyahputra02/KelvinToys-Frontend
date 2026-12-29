@@ -7,7 +7,6 @@ import 'package:kelvin_toys/features/auth/data/auth_repository.dart';
 import 'package:kelvin_toys/features/auth/domain/user_account.dart';
 import 'package:kelvin_toys/features/auth/presentation/auth_controller.dart';
 import 'package:kelvin_toys/features/auth/presentation/login_page.dart';
-import 'package:kelvin_toys/features/auth/presentation/startup_page.dart';
 import 'package:kelvin_toys/features/connection/presentation/connection_page.dart';
 import 'package:kelvin_toys/features/home/presentation/admin_home_page.dart';
 import 'package:kelvin_toys/features/home/presentation/sales_home_page.dart';
@@ -56,55 +55,56 @@ void main() {
     expect(find.bySemanticsLabel('Logo Kelvin Toys'), findsOneWidget);
   });
 
-  testWidgets(
-    'Startup, Login, Connection, AdminHome, and SalesHome use BrandLogo',
-    (tester) async {
-      for (final page in <Widget>[
-        const StartupPage(),
-        const LoginPage(),
-        const ConnectionPage(),
-        const AdminHomePage(),
-        const SalesHomePage(),
-      ]) {
-        final authState = page is AdminHomePage
-            ? const AuthAuthenticated(
-                UserAccount(
-                  id: 1,
-                  name: 'Admin',
-                  username: 'admin',
-                  role: UserRole.administrator,
-                  isActive: true,
-                ),
-              )
-            : page is SalesHomePage
-            ? const AuthAuthenticated(
-                UserAccount(
-                  id: 2,
-                  name: 'Sales 1',
-                  username: 'sales1',
-                  role: UserRole.sales,
-                  isActive: true,
-                ),
-              )
-            : const AuthInitializing();
-
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [
-              appConfigProvider.overrideWithValue(_testConfig),
-              authRepositoryProvider.overrideWithValue(_FakeAuthRepo()),
-              authControllerProvider.overrideWith(
-                () => _IdleAuthController(authState),
+  // StartupPage tidak lagi memakai BrandLogo selama splash karena
+  // menampilkan animasi GIF logo; logo statis di sana hanya fallback
+  // asset dan tampilan menunggu sesi, diuji di splash_screen_test.
+  testWidgets('Login, Connection, AdminHome, and SalesHome use BrandLogo', (
+    tester,
+  ) async {
+    for (final page in <Widget>[
+      const LoginPage(),
+      const ConnectionPage(),
+      const AdminHomePage(),
+      const SalesHomePage(),
+    ]) {
+      final authState = page is AdminHomePage
+          ? const AuthAuthenticated(
+              UserAccount(
+                id: 1,
+                name: 'Admin',
+                username: 'admin',
+                role: UserRole.administrator,
+                isActive: true,
               ),
-            ],
-            child: MaterialApp(home: Scaffold(body: page)),
-          ),
-        );
-        await tester.pump();
-        expect(find.byType(BrandLogo), findsOneWidget);
-        expect(find.byIcon(Icons.storefront_rounded), findsNothing);
-        expect(find.byIcon(Icons.storefront_outlined), findsNothing);
-      }
-    },
-  );
+            )
+          : page is SalesHomePage
+          ? const AuthAuthenticated(
+              UserAccount(
+                id: 2,
+                name: 'Sales 1',
+                username: 'sales1',
+                role: UserRole.sales,
+                isActive: true,
+              ),
+            )
+          : const AuthInitializing();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appConfigProvider.overrideWithValue(_testConfig),
+            authRepositoryProvider.overrideWithValue(_FakeAuthRepo()),
+            authControllerProvider.overrideWith(
+              () => _IdleAuthController(authState),
+            ),
+          ],
+          child: MaterialApp(home: Scaffold(body: page)),
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(BrandLogo), findsOneWidget);
+      expect(find.byIcon(Icons.storefront_rounded), findsNothing);
+      expect(find.byIcon(Icons.storefront_outlined), findsNothing);
+    }
+  });
 }
