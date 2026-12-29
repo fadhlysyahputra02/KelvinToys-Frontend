@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kelvin_toys/app/app.dart';
 import 'package:kelvin_toys/app/router.dart';
 import 'package:kelvin_toys/core/config/app_config.dart';
+import 'package:kelvin_toys/core/network/api_client.dart';
 import 'package:kelvin_toys/core/network/api_failure.dart';
 import 'package:kelvin_toys/core/network/platform/platform_auth_delegate.dart';
 import 'package:kelvin_toys/core/widgets/app_version_label.dart';
