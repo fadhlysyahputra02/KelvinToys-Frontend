@@ -12,6 +12,7 @@ import '../../../core/widgets/status_badge.dart';
 import '../../auth/domain/user_account.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../domain/customer.dart';
+import 'customer_last_order_widgets.dart';
 import 'customers_controller.dart';
 
 class CustomersPage extends ConsumerStatefulWidget {
@@ -210,8 +211,8 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
               PageHeader(
                 title: 'Pelanggan Langganan',
                 subtitle: isAdmin
-                    ? 'Kelola daftar pelanggan langganan, status aktif, dan pembaruan nama.'
-                    : 'Daftar pelanggan langganan aktif untuk pembuatan pesanan.',
+                    ? 'Kelola pelanggan langganan, status aktif, dan pantau order terakhirnya.'
+                    : 'Daftar pelanggan langganan aktif beserta order terakhir untuk pembuatan pesanan.',
                 onBack: () => context.go(AppRoutes.homeFor(role)),
                 backTooltip: 'Kembali ke Beranda',
                 actions: [
@@ -360,7 +361,10 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
                 ],
                 LayoutBuilder(
                   builder: (context, constraints) {
-                    if (constraints.maxWidth >= 780) {
+                    // Tabel hanya di layar lebar: kolom order terakhir + dua
+                    // tombol aksi butuh ruang, di bawah itu kartu yang
+                    // aksinya tetap tampil jelas tanpa geser horizontal.
+                    if (constraints.maxWidth >= 1024) {
                       return _CustomersTable(
                         items: state.items,
                         isAdmin: isAdmin,
@@ -434,6 +438,14 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
   }
 }
 
+/// Tabel pelanggan layar lebar (web full-width).
+///
+/// Kolomnya selalu sama urutan dan rata kirinya — Nama Pelanggan,
+/// Order Terakhir (tanggal Asia/Jakarta), Jarak Order (total hari
+/// sejak order terakhir), Status (admin), lalu Aksi — supaya mata
+/// gampang memindai ke bawah. Baris berselang-seling warna tipis,
+/// tinggi baris seragam, dan tabel direntangkan selebar area konten
+/// (tetap bisa digeser horizontal bila layar sempit).
 class _CustomersTable extends StatelessWidget {
   const _CustomersTable({
     required this.items,
@@ -455,7 +467,8 @@ class _CustomersTable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
     return Card(
       clipBehavior: Clip.antiAlias,
       child: SingleChildScrollView(
@@ -464,69 +477,103 @@ class _CustomersTable extends StatelessWidget {
           constraints: BoxConstraints(minWidth: minWidth),
           child: DataTable(
             showCheckboxColumn: false,
+            headingRowHeight: 52,
+            dataRowMinHeight: 64,
+            dataRowMaxHeight: 76,
+            horizontalMargin: 20,
+            columnSpacing: 24,
+            headingTextStyle: theme.textTheme.labelLarge?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: colorScheme.onSurfaceVariant,
+            ),
+            border: TableBorder(
+              horizontalInside: BorderSide(
+                color: colorScheme.outlineVariant.withValues(alpha: 0.55),
+              ),
+            ),
             columns: [
               const DataColumn(label: Text('Nama Pelanggan')),
+              const DataColumn(label: Text('Order Terakhir')),
+              const DataColumn(label: Text('Jarak Order')),
               if (isAdmin) const DataColumn(label: Text('Status')),
-              const DataColumn(label: Text('Aksi')),
+              if (isAdmin) const DataColumn(label: Text('Aksi')),
             ],
-            rows: items
-                .map(
-                  (c) => DataRow(
-                    onSelectChanged: (_) => onDetail(c),
-                    cells: [
-                      DataCell(
-                        Text(
-                          c.name,
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                      if (isAdmin)
-                        DataCell(
-                          c.isActive
-                              ? StatusBadge.active(colorScheme)
-                              : StatusBadge.inactive(colorScheme),
-                        ),
-                      DataCell(
-                        Row(
+            rows: [
+              for (final (index, c) in items.indexed)
+                DataRow(
+                  color: WidgetStatePropertyAll(
+                    index.isOdd
+                        ? colorScheme.surfaceContainerLow.withValues(
+                            alpha: 0.55,
+                          )
+                        : Colors.transparent,
+                  ),
+                  onSelectChanged: (_) => onDetail(c),
+                  cells: [
+                    DataCell(
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 300),
+                        child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            TextButton(
-                              onPressed: () => onDetail(c),
-                              child: const Text('Detail'),
+                            CircleAvatar(
+                              radius: 18,
+                              backgroundColor: colorScheme.primaryContainer,
+                              foregroundColor: colorScheme.onPrimaryContainer,
+                              child: Text(
+                                c.name.characters.first.toUpperCase(),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
                             ),
-                            if (isAdmin) ...[
-                              const SizedBox(width: 4),
-                              OutlinedButton.icon(
-                                onPressed: isBusy ? null : () => onEdit(c),
-                                icon: const Icon(Icons.edit_outlined, size: 16),
-                                label: const Text('Ubah'),
+                            const SizedBox(width: 12),
+                            Flexible(
+                              child: Text(
+                                c.name,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodyLarge?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
-                              const SizedBox(width: 4),
-                              PopupMenuButton<String>(
-                                enabled: !isBusy,
-                                tooltip: 'Menu aksi lainnya',
-                                onSelected: (value) {
-                                  if (value == 'toggle') {
-                                    onToggleStatus(c);
-                                  }
-                                },
-                                itemBuilder: (_) => [
-                                  PopupMenuItem<String>(
-                                    value: 'toggle',
-                                    child: Text(
-                                      c.isActive ? 'Nonaktifkan' : 'Aktifkan',
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
+                            ),
                           ],
                         ),
                       ),
-                    ],
-                  ),
-                )
-                .toList(growable: false),
+                    ),
+                    DataCell(
+                      Text(
+                        customerLastOrderDateLabel(c),
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: c.hasOrdered
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                          color: c.hasOrdered
+                              ? colorScheme.onSurface
+                              : colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    DataCell(CustomerLastOrderChip(customer: c)),
+                    if (isAdmin)
+                      DataCell(
+                        c.isActive
+                            ? StatusBadge.active(colorScheme)
+                            : StatusBadge.inactive(colorScheme),
+                      ),
+                    if (isAdmin)
+                      DataCell(
+                        _CustomerActionButtons(
+                          customer: c,
+                          isBusy: isBusy,
+                          onEdit: () => onEdit(c),
+                          onToggleStatus: () => onToggleStatus(c),
+                        ),
+                      ),
+                  ],
+                ),
+            ],
           ),
         ),
       ),
@@ -534,6 +581,9 @@ class _CustomersTable extends StatelessWidget {
   }
 }
 
+/// Kartu pelanggan mobile: baris nama + status/aksi di atas, lalu
+/// kotak ringkasan order terakhir (tanggal + jarak hari) selebar
+/// kartu di bawahnya, sama untuk semua pelanggan.
 class _CustomerListCard extends StatelessWidget {
   const _CustomerListCard({
     required this.customer,
@@ -561,44 +611,54 @@ class _CustomerListCard extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Row(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: Text(
-                  customer.name,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              if (isAdmin) ...[
-                const SizedBox(width: 8),
-                customer.isActive
-                    ? StatusBadge.active(colorScheme)
-                    : StatusBadge.inactive(colorScheme),
-                PopupMenuButton<String>(
-                  enabled: !isBusy,
-                  tooltip: 'Aksi pelanggan',
-                  onSelected: (value) {
-                    if (value == 'edit') {
-                      onEdit?.call();
-                    } else if (value == 'toggle') {
-                      onToggleStatus?.call();
-                    }
-                  },
-                  itemBuilder: (_) => [
-                    const PopupMenuItem<String>(
-                      value: 'edit',
-                      child: Text('Ubah'),
+              Row(
+                children: [
+                  CircleAvatar(
+                    radius: 18,
+                    backgroundColor: colorScheme.primaryContainer,
+                    foregroundColor: colorScheme.onPrimaryContainer,
+                    child: Text(
+                      customer.name.characters.first.toUpperCase(),
+                      style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
-                    PopupMenuItem<String>(
-                      value: 'toggle',
-                      child: Text(
-                        customer.isActive ? 'Nonaktifkan' : 'Aktifkan',
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      customer.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                  ],
+                  ),
+                  if (isAdmin) ...[
+                    const SizedBox(width: 8),
+                    customer.isActive
+                        ? StatusBadge.active(colorScheme)
+                        : StatusBadge.inactive(colorScheme),
+                  ] else
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              CustomerLastOrderSummaryBox(customer: customer),
+              if (isAdmin) ...[
+                const SizedBox(height: 12),
+                _CustomerActionButtons(
+                  customer: customer,
+                  isBusy: isBusy,
+                  expand: true,
+                  onEdit: onEdit,
+                  onToggleStatus: onToggleStatus,
                 ),
               ],
             ],
@@ -609,6 +669,80 @@ class _CustomerListCard extends StatelessWidget {
   }
 }
 
+/// Dua tombol aksi pelanggan yang selalu tampil jelas dan sejajar:
+/// Ubah di kiri, lalu Aktifkan/Nonaktifkan mengikuti status pelanggan
+/// di kanan. Tanpa tombol Detail (baris/kartu tetap bisa diketuk untuk
+/// membuka detail) dan tanpa menu titik tiga. Kedua tombol sama lebar
+/// dan sama tinggi supaya simetris di tabel maupun kartu mobile.
+class _CustomerActionButtons extends StatelessWidget {
+  const _CustomerActionButtons({
+    required this.customer,
+    required this.isBusy,
+    required this.onEdit,
+    required this.onToggleStatus,
+    this.expand = false,
+  });
+
+  final Customer customer;
+  final bool isBusy;
+  final VoidCallback? onEdit;
+  final VoidCallback? onToggleStatus;
+
+  /// `true` di kartu mobile: kedua tombol berbagi lebar kartu sama rata.
+  /// `false` di tabel: lebar tetap yang sama untuk semua baris.
+  final bool expand;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final editButton = OutlinedButton.icon(
+      onPressed: isBusy ? null : onEdit,
+      icon: const Icon(Icons.edit_outlined, size: 16),
+      label: const Text('Ubah'),
+      style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40)),
+    );
+    final toggleButton = FilledButton.tonalIcon(
+      onPressed: isBusy ? null : onToggleStatus,
+      icon: Icon(
+        customer.isActive
+            ? Icons.person_off_outlined
+            : Icons.person_outline_rounded,
+        size: 16,
+      ),
+      label: Text(customer.isActive ? 'Nonaktifkan' : 'Aktifkan'),
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(0, 40),
+        backgroundColor: customer.isActive
+            ? colorScheme.errorContainer
+            : const Color(0xFFCCFBF1),
+        foregroundColor: customer.isActive
+            ? colorScheme.onErrorContainer
+            : const Color(0xFF0F3D38),
+      ),
+    );
+
+    if (expand) {
+      return Row(
+        children: [
+          Expanded(child: editButton),
+          const SizedBox(width: 10),
+          Expanded(child: toggleButton),
+        ],
+      );
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(width: 140, child: editButton),
+        const SizedBox(width: 10),
+        SizedBox(width: 140, child: toggleButton),
+      ],
+    );
+  }
+}
+
+/// Bilah pagination tiga kolom simetris: tombol Sebelumnya dan
+/// Berikutnya sama lebar di kiri-kanan, info halaman di tengah.
 class _CustomersPaginationBar extends StatelessWidget {
   const _CustomersPaginationBar({
     required this.currentPage,
@@ -632,29 +766,50 @@ class _CustomersPaginationBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Card(
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        child: Wrap(
-          spacing: 12,
-          runSpacing: 8,
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Row(
           children: [
-            Text('Halaman $currentPage dari $lastPage ($total pelanggan)'),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                OutlinedButton(
-                  onPressed: !isLoading && hasPreviousPage ? onPrevious : null,
-                  child: const Text('Sebelumnya'),
-                ),
-                OutlinedButton(
-                  onPressed: !isLoading && hasNextPage ? onNext : null,
-                  child: const Text('Berikutnya'),
-                ),
-              ],
+            Expanded(
+              flex: 2,
+              child: OutlinedButton.icon(
+                onPressed: !isLoading && hasPreviousPage ? onPrevious : null,
+                icon: const Icon(Icons.chevron_left_rounded, size: 18),
+                label: const Text('Sebelumnya'),
+              ),
+            ),
+            Expanded(
+              flex: 3,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Halaman $currentPage dari $lastPage',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    '$total pelanggan',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              flex: 2,
+              child: OutlinedButton.icon(
+                onPressed: !isLoading && hasNextPage ? onNext : null,
+                icon: const Icon(Icons.chevron_right_rounded, size: 18),
+                iconAlignment: IconAlignment.end,
+                label: const Text('Berikutnya'),
+              ),
             ),
           ],
         ),
