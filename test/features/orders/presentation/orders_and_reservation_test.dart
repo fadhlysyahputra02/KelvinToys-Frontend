@@ -371,6 +371,12 @@ class _FakeInventoryRepo implements InventoryRepository {
 }
 
 class _FakeOrdersRepo implements OrdersRepository {
+  @override
+  Future<void> deleteDraftOrder({
+    required int orderId,
+    required bool asAdmin,
+  }) => throw UnimplementedError();
+
   final List<Order> orders = <Order>[];
   int fetchOrdersCalls = 0;
   int createDraftCalls = 0;

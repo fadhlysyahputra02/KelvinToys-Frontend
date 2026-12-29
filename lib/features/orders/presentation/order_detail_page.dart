@@ -20,6 +20,7 @@ import '../../stock_locations/presentation/stock_location_widgets.dart';
 import '../data/orders_repository.dart';
 import '../domain/order.dart';
 import 'orders_controller.dart';
+import 'widgets/delete_draft_order_dialog.dart';
 import 'widgets/order_confirm_dialog.dart';
 
 class OrderDetailPage extends ConsumerStatefulWidget {
@@ -36,6 +37,7 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage>
   bool _isLoading = true;
   bool _isBackgroundRefreshing = false;
   bool _isSubmitting = false;
+  bool _isDeleting = false;
   ApiFailure? _loadError;
   Order? _order;
   bool _didMutate = false;
@@ -232,6 +234,46 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage>
     }
   }
 
+  Future<void> _deleteDraft(UserRole role, {required bool isAdmin}) async {
+    final o = _order;
+    if (o == null || _isSubmitting || o.status != OrderStatus.draft) return;
+
+    final confirmed = await showDeleteDraftOrderDialog(context, order: o);
+    if (!confirmed || !mounted) return;
+
+    setState(() {
+      _isSubmitting = true;
+      _isDeleting = true;
+      _actionError = null;
+    });
+
+    try {
+      await ref
+          .read(ordersRepositoryProvider)
+          .deleteDraftOrder(orderId: o.id, asAdmin: isAdmin);
+      if (!mounted) return;
+      _didMutate = true;
+      AppSnackBar.showSuccess(
+        'Draft ${o.orderNumber} berhasil dihapus.',
+        context: context,
+      );
+      if (context.canPop()) {
+        context.pop(true);
+      } else {
+        context.go(AppRoutes.ordersFor(role));
+      }
+    } on ApiFailure catch (failure) {
+      if (!mounted) return;
+      setState(() {
+        _isSubmitting = false;
+        _isDeleting = false;
+        _actionError =
+            'Draft ${o.orderNumber} gagal dihapus: ${failure.message}';
+      });
+      AppSnackBar.showError(_actionError!, context: context);
+    }
+  }
+
   Future<void> _adminCancelOrder() async {
     final o = _order;
     if (o == null || _isSubmitting || o.status == OrderStatus.cancelled) return;
@@ -288,9 +330,8 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage>
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authControllerProvider);
-    final role = authState is AuthAuthenticated
-        ? authState.user.role
-        : UserRole.sales;
+    final currentUser = authState is AuthAuthenticated ? authState.user : null;
+    final role = currentUser?.role ?? UserRole.sales;
     final isAdmin = role == UserRole.administrator;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
@@ -333,7 +374,7 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage>
                   ),
                 )
               else
-                _buildBody(theme, colorScheme, isAdmin, role),
+                _buildBody(theme, colorScheme, isAdmin, role, currentUser),
             ],
           ),
         ),
@@ -346,6 +387,7 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage>
     ColorScheme colorScheme,
     bool isAdmin,
     UserRole role,
+    UserAccount? currentUser,
   ) {
     final o = _order!;
     return Column(
@@ -483,14 +525,22 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage>
                 ),
                 const Divider(height: 24),
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('Total Pesanan', style: theme.textTheme.titleMedium),
-                    Text(
-                      o.formattedTotalAmount,
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: colorScheme.primary,
+                    Expanded(
+                      child: Text(
+                        'Total Pesanan',
+                        style: theme.textTheme.titleMedium,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Flexible(
+                      child: Text(
+                        o.formattedTotalAmount,
+                        textAlign: TextAlign.end,
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: colorScheme.primary,
+                        ),
                       ),
                     ),
                   ],
@@ -527,6 +577,13 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage>
                   _isSubmitting ? 'Memproses...' : 'Konfirmasi Pesanan',
                 ),
               ),
+              if (canDeleteDraftOrder(order: o, user: currentUser))
+                DeleteDraftOrderButton(
+                  onPressed: _isSubmitting
+                      ? null
+                      : () => _deleteDraft(role, isAdmin: isAdmin),
+                  isDeleting: _isDeleting,
+                ),
             ],
             if (isAdmin && o.status == OrderStatus.confirmed) ...[
               FilledButton.icon(

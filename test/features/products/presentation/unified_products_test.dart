@@ -462,6 +462,11 @@ class _UnifiedFakeInventoryRepo implements InventoryRepository {
 
 class _NoopOrdersRepo implements OrdersRepository {
   @override
+  Future<void> deleteDraftOrder({
+    required int orderId,
+    required bool asAdmin,
+  }) => throw UnimplementedError();
+  @override
   Future<ProductBookingsSummary> fetchProductBookings(int productId) async =>
       const ProductBookingsSummary(
         productId: 0,

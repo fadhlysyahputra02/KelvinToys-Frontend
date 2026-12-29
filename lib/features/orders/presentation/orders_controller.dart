@@ -22,6 +22,7 @@ class OrdersListState {
     this.searchQuery = '',
     this.statusFilter,
     this.ownerIdFilter,
+    this.deletingOrderIds = const <int>{},
   });
 
   final List<Order> items;
@@ -33,6 +34,9 @@ class OrdersListState {
   final String searchQuery;
   final OrderStatus? statusFilter;
   final int? ownerIdFilter;
+
+  /// Draft yang sedang dihapus; tombolnya nonaktif agar tidak dobel.
+  final Set<int> deletingOrderIds;
 
   OrdersListState copyWith({
     List<Order>? items,
@@ -48,6 +52,7 @@ class OrdersListState {
     bool clearStatusFilter = false,
     int? ownerIdFilter,
     bool clearOwnerIdFilter = false,
+    Set<int>? deletingOrderIds,
   }) {
     return OrdersListState(
       items: items ?? this.items,
@@ -63,6 +68,7 @@ class OrdersListState {
       ownerIdFilter: clearOwnerIdFilter
           ? null
           : (ownerIdFilter ?? this.ownerIdFilter),
+      deletingOrderIds: deletingOrderIds ?? this.deletingOrderIds,
     );
   }
 }
@@ -186,6 +192,61 @@ class OrdersListController extends Notifier<OrdersListState> {
         isLoading: false,
         isRefreshing: false,
         error: failure,
+      );
+    }
+  }
+
+  /// Menghapus draft setelah konfirmasi UI. Sukses: draft langsung
+  /// hilang dari daftar dan total pagination berkurang. Gagal:
+  /// [ApiFailure] diteruskan ke UI dan draft tetap di daftar.
+  Future<void> deleteDraft(Order order) async {
+    final auth = ref.read(authControllerProvider);
+    if (auth is! AuthAuthenticated) return;
+    if (state.deletingOrderIds.contains(order.id)) return;
+
+    state = state.copyWith(
+      deletingOrderIds: <int>{...state.deletingOrderIds, order.id},
+    );
+    try {
+      await ref
+          .read(ordersRepositoryProvider)
+          .deleteDraftOrder(
+            orderId: order.id,
+            asAdmin: auth.user.isAdministrator,
+          );
+
+      final remaining = state.items
+          .where((item) => item.id != order.id)
+          .toList();
+      final pagination = state.pagination;
+      PaginationMeta? nextPagination;
+      if (pagination != null) {
+        final total = pagination.total > 0 ? pagination.total - 1 : 0;
+        final lastPage = total == 0
+            ? 1
+            : ((total + pagination.perPage - 1) ~/ pagination.perPage);
+        nextPagination = PaginationMeta(
+          currentPage: pagination.currentPage > lastPage
+              ? lastPage
+              : pagination.currentPage,
+          perPage: pagination.perPage,
+          total: total,
+          lastPage: lastPage,
+        );
+      }
+      state = state.copyWith(items: remaining, pagination: nextPagination);
+
+      // Halaman ini kosong padahal masih ada halaman sebelumnya:
+      // muat halaman sebelumnya agar pengguna tidak terjebak kosong.
+      if (remaining.isEmpty &&
+          pagination != null &&
+          pagination.currentPage > 1 &&
+          (nextPagination?.total ?? 0) > 0) {
+        await load(page: pagination.currentPage - 1);
+      }
+    } finally {
+      state = state.copyWith(
+        deletingOrderIds: <int>{...state.deletingOrderIds}..remove(order.id),
       );
     }
   }

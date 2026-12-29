@@ -61,6 +61,11 @@ class _FakeInventoryRepo implements InventoryRepository {
 
 class _FakeOrdersRepo implements OrdersRepository {
   @override
+  Future<void> deleteDraftOrder({
+    required int orderId,
+    required bool asAdmin,
+  }) => throw UnimplementedError();
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
