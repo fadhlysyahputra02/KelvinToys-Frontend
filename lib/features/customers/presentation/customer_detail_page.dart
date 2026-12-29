@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/routes.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/widgets/app_snackbar.dart';
+import '../../../core/widgets/detail_label_value_row.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
 import '../../../core/widgets/status_badge.dart';
@@ -13,6 +14,7 @@ import '../../auth/presentation/auth_controller.dart';
 import '../data/customers_repository.dart';
 import '../domain/customer.dart';
 import 'customer_detail_controller.dart';
+import 'customer_last_order_widgets.dart';
 
 class CustomerDetailPage extends ConsumerStatefulWidget {
   const CustomerDetailPage({required this.customerId, super.key});
@@ -226,6 +228,40 @@ class _CustomerDetailPageState extends ConsumerState<CustomerDetailPage> {
                           ],
                         ),
                         const Divider(height: 28),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 14,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colorScheme.surfaceContainerLow,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: colorScheme.outlineVariant.withValues(
+                                alpha: 0.6,
+                              ),
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              DetailLabelValueRow(
+                                label: 'Order Terakhir',
+                                value: customer.hasOrdered
+                                    ? customerLastOrderDateLabel(customer)
+                                    : 'Belum pernah order',
+                              ),
+                              DetailLabelValueRow(
+                                label: 'Jarak Order',
+                                value:
+                                    customerDaysSinceLastOrderLabel(customer) ??
+                                    '—',
+                                bottomPadding: 0,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 16),
                         Text(
                           'Pelanggan langganan digunakan sebagai referensi resmi '
                           'pada pembuatan pesanan mendatang.',

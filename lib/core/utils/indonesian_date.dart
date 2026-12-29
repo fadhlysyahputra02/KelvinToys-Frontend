@@ -28,12 +28,37 @@ String formatIndonesianDateTime(DateTime value) {
   return '${formatIndonesianDate(local)}, $hour.$minute';
 }
 
+/// Wall-clock time in Asia/Jakarta (WIB, UTC+7) for [value], regardless
+/// of the device timezone. The returned [DateTime] is UTC-based but its
+/// year/month/day/hour/minute fields read as Jakarta local time.
+DateTime jakartaWallClock(DateTime value) =>
+    value.toUtc().add(const Duration(hours: 7));
+
+/// Formats [value] as e.g. `29 Desember 2026` in Asia/Jakarta (WIB),
+/// regardless of the device timezone.
+String formatIndonesianDateWib(DateTime value) {
+  final wib = jakartaWallClock(value);
+  return '${wib.day} ${indonesianMonthNames[wib.month]} ${wib.year}';
+}
+
 /// Formats [value] in WIB (UTC+7) regardless of the device timezone,
 /// e.g. `28 Desember 2026 • 22.54 WIB`.
 String formatIndonesianDateTimeWib(DateTime value) {
-  final wib = value.toUtc().add(const Duration(hours: 7));
+  final wib = jakartaWallClock(value);
   final hour = wib.hour.toString().padLeft(2, '0');
   final minute = wib.minute.toString().padLeft(2, '0');
-  return '${wib.day} ${indonesianMonthNames[wib.month]} ${wib.year} '
-      '• $hour.$minute WIB';
+  return '${formatIndonesianDateWib(value)} • $hour.$minute WIB';
+}
+
+/// Whole calendar days between [from] and [to] in Asia/Jakarta.
+///
+/// Only the Jakarta calendar dates count, not the hours: an order at
+/// 23.30 WIB yesterday is 1 day ago at 00.30 WIB today, and an order
+/// earlier today is 0. Negative when [from] is after [to].
+int jakartaCalendarDaysBetween(DateTime from, DateTime to) {
+  final fromWib = jakartaWallClock(from);
+  final toWib = jakartaWallClock(to);
+  final fromDate = DateTime.utc(fromWib.year, fromWib.month, fromWib.day);
+  final toDate = DateTime.utc(toWib.year, toWib.month, toWib.day);
+  return toDate.difference(fromDate).inDays;
 }
