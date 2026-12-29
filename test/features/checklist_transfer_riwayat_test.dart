@@ -670,7 +670,7 @@ void main() {
         },
       );
       expect(transfer.category, StockMovementCategory.transfer);
-      expect(transfer.locationLabel, 'Store → Gudang Luar A');
+      expect(transfer.locationLabel, 'Store → Gudang A');
       expect(transfer.referenceLabel, 'TRF-1');
       expect(transfer.reasonLabel, 'Stok gudang luar menipis');
 
@@ -726,7 +726,7 @@ void main() {
       expect(find.textContaining('KT-001'), findsOneWidget);
       expect(find.textContaining('KT-002'), findsOneWidget);
       // Chip lokasi + baris detail Lokasi pada kartu event.
-      expect(find.text('Store → Gudang Luar A'), findsWidgets);
+      expect(find.text('Store → Gudang A'), findsWidgets);
       expect(find.textContaining('Saldo'), findsWidgets);
 
       // Filter movement_type transfer: entri checklist tersaring

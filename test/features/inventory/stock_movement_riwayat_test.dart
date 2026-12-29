@@ -66,7 +66,7 @@ Map<String, dynamic> _combinedTransferJson() => <String, dynamic>{
     'id': 2,
     'type': 'external',
     'name': 'Gudang Luar 1',
-    'label': 'Stock Gudang Luar 1',
+    'label': 'Stock Gudang 1',
   },
   'actor': <String, dynamic>{'name': 'Gudang Satu', 'username': 'gudang1'},
   'occurred_at': '2026-12-28T22:54:00+07:00',
@@ -229,13 +229,13 @@ void main() {
       expect(movement.isCombinedTransfer, isTrue);
       expect(
         movement.headlineLabel,
-        'Dipindahkan 9 pcs dari Store ke Gudang Luar 1',
+        'Dipindahkan 9 pcs dari Store ke Gudang 1',
       );
       expect(
         movement.balanceSummaryLabel,
-        'Store 69→60 pcs • Gudang Luar 1 0→9 pcs • Total tetap 69 pcs',
+        'Store 69→60 pcs • Gudang 1 0→9 pcs • Total tetap 69 pcs',
       );
-      expect(movement.locationLabel, 'Store → Gudang Luar 1');
+      expect(movement.locationLabel, 'Store → Gudang 1');
       expect(movement.actorLabel, 'Gudang Satu (gudang1)');
       expect(movement.referenceDisplay, 'TRF-20261228-001');
       expect(movement.referenceType, 'stock_transfer');
@@ -247,7 +247,7 @@ void main() {
       expect(
         movement.narrativeLabel,
         'gudang1 memindahkan sebanyak 9 pcs dari Store ke '
-        'Gudang Luar 1, sisa Store 60 pcs, Gudang Luar 1 jadi 9 pcs.',
+        'Gudang 1, sisa Store 60 pcs, Gudang 1 jadi 9 pcs.',
       );
     });
 
@@ -261,16 +261,16 @@ void main() {
       expect(
         find.text(
           'gudang1 memindahkan sebanyak 9 pcs dari Store ke '
-          'Gudang Luar 1, sisa Store 60 pcs, Gudang Luar 1 jadi 9 pcs.',
+          'Gudang 1, sisa Store 60 pcs, Gudang 1 jadi 9 pcs.',
         ),
         findsOneWidget,
       );
       expect(find.text('9 pcs dipindahkan'), findsOneWidget);
       expect(find.text('Transfer Stok'), findsOneWidget);
-      expect(find.text('Store → Gudang Luar 1'), findsWidgets);
+      expect(find.text('Store → Gudang 1'), findsWidgets);
       expect(
         find.text(
-          'Store 69→60 pcs • Gudang Luar 1 0→9 pcs • Total tetap 69 pcs',
+          'Store 69→60 pcs • Gudang 1 0→9 pcs • Total tetap 69 pcs',
         ),
         findsOneWidget,
       );
@@ -283,6 +283,49 @@ void main() {
       expect(find.textContaining('Transfer Keluar'), findsNothing);
       expect(find.textContaining('+9'), findsNothing);
       expect(find.textContaining('-9'), findsNothing);
+    });
+    testWidgets('label Gudang CC-02 tanpa Luar dan chip sejajar', (
+      tester,
+    ) async {
+      final json = _combinedTransferJson();
+      (json['to_location'] as Map<String, dynamic>)['name'] =
+          'Gudang Luar CC-02';
+      (json['actor'] as Map<String, dynamic>)['username'] = 'cc02';
+      json['stock_bucket'] = 'sellable';
+      json['reason'] = 'Store Full';
+      await _pumpPage(tester, [StockMovement.fromJson(json)]);
+
+      expect(
+        find.text(
+          'cc02 memindahkan sebanyak 9 pcs dari Store ke Gudang CC-02, '
+          'sisa Store 60 pcs, Gudang CC-02 jadi 9 pcs.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Store → Gudang CC-02'), findsWidgets);
+      expect(find.textContaining('Gudang Luar'), findsNothing);
+
+      final chips = find.byKey(
+        const ValueKey('stock-movement-info-chip'),
+      );
+      expect(chips, findsWidgets);
+      final heights = tester
+          .widgetList(chips)
+          .map((_) => 32.0)
+          .toList();
+      final sizes = <Size>[
+        for (var i = 0; i < heights.length; i++)
+          tester.getSize(chips.at(i)),
+      ];
+      expect(sizes.map((size) => size.height).toSet(), <double>{32});
+      final tops = <double>[
+        for (var i = 0; i < sizes.length; i++)
+          tester.getTopLeft(chips.at(i)).dy,
+      ];
+      // Chip informasi sebaris punya tepi atas yang sama.
+      // Chip delta di baris judul; chip informasi di bawahnya
+      // sebaris atau wrap rapi maksimal dua baris.
+      expect(tops.skip(1).toSet().length, lessThanOrEqualTo(2));
     });
   });
 
@@ -297,11 +340,11 @@ void main() {
       expect(movement.isCombinedTransfer, isTrue);
       expect(
         movement.headlineLabel,
-        'Dipindahkan 9 pcs dari Store ke Gudang Luar 1',
+        'Dipindahkan 9 pcs dari Store ke Gudang 1',
       );
       expect(
         movement.balanceSummaryLabel,
-        'Store 69→60 pcs • Gudang Luar 1 0→9 pcs • Total tetap 69 pcs',
+        'Store 69→60 pcs • Gudang 1 0→9 pcs • Total tetap 69 pcs',
       );
       expect(movement.actorLabel, 'Gudang Satu (gudang1)');
       // Referensi snake_case lama diterjemahkan, tidak tampil mentah.
@@ -338,7 +381,7 @@ void main() {
       expect(
         find.text(
           'gudang1 memindahkan sebanyak 9 pcs dari Store ke '
-          'Gudang Luar 1, sisa Store 60 pcs, Gudang Luar 1 jadi 9 pcs.',
+          'Gudang 1, sisa Store 60 pcs, Gudang 1 jadi 9 pcs.',
         ),
         findsOneWidget,
       );
