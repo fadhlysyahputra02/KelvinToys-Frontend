@@ -181,6 +181,7 @@ class EmployeesController extends Notifier<EmployeesState> {
   Future<void> updateEmployee({
     required int id,
     required String name,
+    String? username,
     required Set<UserAccess> accesses,
     required bool isActive,
     int? stockLocationId,
@@ -193,6 +194,7 @@ class EmployeesController extends Notifier<EmployeesState> {
           .updateEmployee(
             id: id,
             name: name,
+            username: username,
             accesses: accesses,
             isActive: isActive,
             stockLocationId: stockLocationId,

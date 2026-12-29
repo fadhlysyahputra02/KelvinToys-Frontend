@@ -83,44 +83,33 @@ class _EmployeesPageState extends ConsumerState<EmployeesPage> {
 
   Future<void> _openCreateDialog() async {
     final state = ref.read(employeesControllerProvider);
+    // Submit dilakukan di dalam dialog: bila backend menolak (mis.
+    // username sudah terpakai), dialog tetap terbuka dan keterangan
+    // error tampil dekat field terkait, bukan snackbar generik
+    // setelah form tertutup dan isian hilang.
     final result = await showDialog<_EmployeeFormResult>(
       context: context,
       barrierDismissible: false,
       builder: (context) => _EmployeeFormDialog(
         locations: state.externalLocations,
         locationsError: state.locationsError,
+        onSubmit: (result) => ref
+            .read(employeesControllerProvider.notifier)
+            .createEmployee(
+              name: result.name,
+              username: result.username,
+              password: result.password!,
+              accesses: result.accesses,
+              isActive: result.isActive,
+              stockLocationId: result.stockLocationId,
+            ),
       ),
     );
     if (result == null || !mounted) return;
-    try {
-      await ref
-          .read(employeesControllerProvider.notifier)
-          .createEmployee(
-            name: result.name,
-            username: result.username!,
-            password: result.password!,
-            accesses: result.accesses,
-            isActive: result.isActive,
-            stockLocationId: result.stockLocationId,
-          );
-      if (!mounted) return;
-      AppSnackBar.showSuccess(
-        'Akun karyawan ${result.name} berhasil ditambahkan.',
-        context: context,
-      );
-    } on NetworkConnectionFailure catch (failure) {
-      if (!mounted) return;
-      AppSnackBar.showError(
-        '${failure.message} Hasil belum dapat dipastikan (password '
-        'tidak disimpan di outbox lokal). Muat ulang daftar Akun '
-        'Karyawan untuk memeriksa apakah akun sudah terbuat sebelum '
-        'mencoba lagi.',
-        context: context,
-      );
-    } on ApiFailure catch (failure) {
-      if (!mounted) return;
-      AppSnackBar.showError(failure.message, context: context);
-    }
+    AppSnackBar.showSuccess(
+      'Akun karyawan ${result.name} berhasil ditambahkan.',
+      context: context,
+    );
   }
 
   Future<void> _openEditDialog(UserAccount account) async {
@@ -132,28 +121,23 @@ class _EmployeesPageState extends ConsumerState<EmployeesPage> {
         account: account,
         locations: state.externalLocations,
         locationsError: state.locationsError,
+        onSubmit: (result) => ref
+            .read(employeesControllerProvider.notifier)
+            .updateEmployee(
+              id: account.id,
+              name: result.name,
+              username: result.username,
+              accesses: result.accesses,
+              isActive: result.isActive,
+              stockLocationId: result.stockLocationId,
+            ),
       ),
     );
     if (result == null || !mounted) return;
-    try {
-      await ref
-          .read(employeesControllerProvider.notifier)
-          .updateEmployee(
-            id: account.id,
-            name: result.name,
-            accesses: result.accesses,
-            isActive: result.isActive,
-            stockLocationId: result.stockLocationId,
-          );
-      if (!mounted) return;
-      AppSnackBar.showSuccess(
-        'Akun karyawan ${result.name} berhasil diperbarui.',
-        context: context,
-      );
-    } on ApiFailure catch (failure) {
-      if (!mounted) return;
-      AppSnackBar.showError(failure.message, context: context);
-    }
+    AppSnackBar.showSuccess(
+      'Akun karyawan ${result.name} berhasil diperbarui.',
+      context: context,
+    );
   }
 
   Future<void> _confirmToggleStatus(UserAccount account) async {
@@ -412,27 +396,30 @@ class _EmployeesPageState extends ConsumerState<EmployeesPage> {
 class _EmployeeFormResult {
   const _EmployeeFormResult({
     required this.name,
+    required this.username,
     required this.accesses,
     required this.isActive,
-    this.username,
     this.password,
     this.stockLocationId,
   });
 
   final String name;
-  final String? username;
+  final String username;
   final String? password;
   final Set<UserAccess> accesses;
   final bool isActive;
   final int? stockLocationId;
 }
 
-/// Form tambah/ubah akun karyawan: nama (+username/password saat
-/// tambah) dan checklist akses. Admin Gudang dicentang memunculkan
-/// pilihan gudang luar yang wajib diisi.
+/// Form tambah/ubah akun karyawan: nama, username (+password saat
+/// tambah), dan checklist akses. Admin Gudang dicentang memunculkan
+/// pilihan gudang luar yang wajib diisi. Submit berjalan di dalam
+/// dialog lewat [onSubmit] agar penolakan backend (mis. username
+/// sudah terpakai) tampil dekat field terkait tanpa menutup form.
 class _EmployeeFormDialog extends StatefulWidget {
   const _EmployeeFormDialog({
     required this.locations,
+    required this.onSubmit,
     this.account,
     this.locationsError,
   });
@@ -441,6 +428,7 @@ class _EmployeeFormDialog extends StatefulWidget {
   final UserAccount? account;
   final List<StockLocation> locations;
   final String? locationsError;
+  final Future<void> Function(_EmployeeFormResult result) onSubmit;
 
   @override
   State<_EmployeeFormDialog> createState() => _EmployeeFormDialogState();
@@ -451,7 +439,9 @@ class _EmployeeFormDialogState extends State<_EmployeeFormDialog> {
   late final TextEditingController _nameController = TextEditingController(
     text: widget.account?.name ?? '',
   );
-  final _usernameController = TextEditingController();
+  late final TextEditingController _usernameController = TextEditingController(
+    text: widget.account?.username ?? '',
+  );
   final _passwordController = TextEditingController();
   late final Set<UserAccess> _accesses = <UserAccess>{
     ...?widget.account?.accesses,
@@ -459,8 +449,16 @@ class _EmployeeFormDialogState extends State<_EmployeeFormDialog> {
   late bool _isActive = widget.account?.isActive ?? true;
   late int? _stockLocationId = widget.account?.stockLocationId;
   bool _obscurePassword = true;
+  bool _isSubmitting = false;
   String? _accessError;
   String? _locationError;
+
+  /// Keterangan error dari backend untuk field username (mis.
+  /// "Username sudah terpakai."); hilang begitu username diedit.
+  String? _usernameError;
+
+  /// Keterangan error form secara umum dari backend.
+  String? _formError;
 
   bool get _isEdit => widget.account != null;
 
@@ -492,7 +490,8 @@ class _EmployeeFormDialogState extends State<_EmployeeFormDialog> {
     });
   }
 
-  void _submit() {
+  Future<void> _submit() async {
+    if (_isSubmitting) return;
     final formValid = _formKey.currentState?.validate() ?? false;
     String? accessError;
     String? locationError;
@@ -509,18 +508,68 @@ class _EmployeeFormDialogState extends State<_EmployeeFormDialog> {
     });
     if (!formValid || accessError != null || locationError != null) return;
 
-    Navigator.of(context).pop(
-      _EmployeeFormResult(
-        name: _nameController.text.trim(),
-        username: _isEdit ? null : _usernameController.text.trim(),
-        password: _isEdit ? null : _passwordController.text,
-        accesses: Set<UserAccess>.of(_accesses),
-        isActive: _isActive,
-        stockLocationId: _accesses.contains(UserAccess.warehouseAdmin)
-            ? _stockLocationId
-            : null,
-      ),
+    final result = _EmployeeFormResult(
+      name: _nameController.text.trim(),
+      username: _usernameController.text.trim(),
+      password: _isEdit ? null : _passwordController.text,
+      accesses: Set<UserAccess>.of(_accesses),
+      isActive: _isActive,
+      stockLocationId: _accesses.contains(UserAccess.warehouseAdmin)
+          ? _stockLocationId
+          : null,
     );
+
+    setState(() {
+      _isSubmitting = true;
+      _formError = null;
+    });
+    try {
+      await widget.onSubmit(result);
+      if (!mounted) return;
+      Navigator.of(context).pop(result);
+    } on UsernameTakenFailure {
+      if (!mounted) return;
+      setState(() => _usernameError = usernameTakenMessage);
+    } on ValidationFailure catch (failure) {
+      if (!mounted) return;
+      final usernameError = failure.firstErrorFor('username');
+      final otherErrors = <String>[
+        for (final entry in failure.fieldErrors.entries)
+          if (entry.key != 'username') ...entry.value,
+      ];
+      setState(() {
+        if (usernameError != null) {
+          _usernameError = isUsernameTakenMessage(usernameError)
+              ? usernameTakenMessage
+              : usernameError;
+        }
+        _formError = otherErrors.isNotEmpty
+            ? otherErrors.join('\n')
+            : (usernameError == null ? failure.message : null);
+      });
+    } on NetworkConnectionFailure catch (failure) {
+      if (!mounted) return;
+      setState(() {
+        _formError = _isEdit
+            ? failure.message
+            : '${failure.message} Hasil belum dapat dipastikan '
+                  '(password tidak disimpan di outbox lokal). Muat '
+                  'ulang daftar Akun Karyawan untuk memeriksa apakah '
+                  'akun sudah terbuat sebelum mencoba lagi.';
+      });
+    } on ApiFailure catch (failure) {
+      if (!mounted) return;
+      setState(() {
+        _formError = isUsernameTakenMessage(failure.message)
+            ? null
+            : failure.message;
+        if (isUsernameTakenMessage(failure.message)) {
+          _usernameError = usernameTakenMessage;
+        }
+      });
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
   }
 
   @override
@@ -539,6 +588,15 @@ class _EmployeeFormDialogState extends State<_EmployeeFormDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (_formError != null) ...[
+                  Text(
+                    _formError!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 TextFormField(
                   controller: _nameController,
                   autofocus: true,
@@ -551,33 +609,32 @@ class _EmployeeFormDialogState extends State<_EmployeeFormDialog> {
                       : null,
                 ),
                 const SizedBox(height: 12),
-                if (_isEdit)
-                  InputDecorator(
-                    decoration: const InputDecoration(
-                      labelText: 'Username',
-                      border: OutlineInputBorder(),
-                    ),
-                    child: Text(widget.account!.username),
-                  )
-                else ...[
-                  TextFormField(
-                    controller: _usernameController,
-                    decoration: const InputDecoration(
-                      labelText: 'Username',
-                      border: OutlineInputBorder(),
-                    ),
-                    validator: (value) {
-                      final text = value?.trim() ?? '';
-                      if (text.length < 3) {
-                        return 'Username minimal 3 karakter.';
-                      }
-                      if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(text)) {
-                        return 'Username hanya huruf, angka, strip, '
-                            'underscore.';
-                      }
-                      return null;
-                    },
+                TextFormField(
+                  key: const ValueKey('employee-username'),
+                  controller: _usernameController,
+                  decoration: InputDecoration(
+                    labelText: 'Username',
+                    border: const OutlineInputBorder(),
+                    errorText: _usernameError,
                   ),
+                  onChanged: (_) {
+                    if (_usernameError != null) {
+                      setState(() => _usernameError = null);
+                    }
+                  },
+                  validator: (value) {
+                    final text = value?.trim() ?? '';
+                    if (text.length < 3) {
+                      return 'Username minimal 3 karakter.';
+                    }
+                    if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(text)) {
+                      return 'Username hanya huruf, angka, strip, '
+                          'underscore.';
+                    }
+                    return null;
+                  },
+                ),
+                if (!_isEdit) ...[
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: _passwordController,
@@ -711,10 +768,13 @@ class _EmployeeFormDialogState extends State<_EmployeeFormDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: _isSubmitting ? null : () => Navigator.of(context).pop(),
           child: const Text('Batal'),
         ),
-        FilledButton(onPressed: _submit, child: const Text('Simpan')),
+        FilledButton(
+          onPressed: _isSubmitting ? null : _submit,
+          child: Text(_isSubmitting ? 'Menyimpan...' : 'Simpan'),
+        ),
       ],
     );
   }

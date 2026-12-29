@@ -222,24 +222,92 @@ void main() {
         },
       }, isA<ForbiddenFailure>());
 
+      // Validasi username duplikat dibakukan jadi UsernameTakenFailure
+      // dengan pesan jelas, bukan keterangan generik backend.
       await expectError(
         422,
         <String, dynamic>{
           'success': false,
           'error': <String, dynamic>{
             'code': 'VALIDATION_ERROR',
-            'message': 'Data tidak valid.',
+            'message':
+                'Data yang dikirim belum valid. Periksa kembali isian Anda.',
             'details': <String, dynamic>{
               'username': <String>['Username sudah dipakai.'],
             },
           },
         },
-        isA<ValidationFailure>().having(
-          (e) => e.firstErrorFor('username'),
-          'username error',
-          'Username sudah dipakai.',
+        isA<UsernameTakenFailure>()
+            .having((e) => e.message, 'message', 'Username sudah terpakai.')
+            .having(
+              (e) => e.firstErrorFor('username'),
+              'username error',
+              'Username sudah terpakai.',
+            ),
+      );
+
+      // Redaksi baku backend "Username sudah terpakai.".
+      await expectError(422, <String, dynamic>{
+        'success': false,
+        'error': <String, dynamic>{
+          'code': 'VALIDATION_ERROR',
+          'message':
+              'Data yang dikirim belum valid. Periksa kembali isian Anda.',
+          'details': <String, dynamic>{
+            'username': <String>['Username sudah terpakai.'],
+          },
+        },
+      }, isA<UsernameTakenFailure>());
+
+      // Pesan bawaan validasi Laravel berbahasa Inggris.
+      await expectError(422, <String, dynamic>{
+        'success': false,
+        'error': <String, dynamic>{
+          'code': 'VALIDATION_ERROR',
+          'message':
+              'Data yang dikirim belum valid. Periksa kembali isian Anda.',
+          'details': <String, dynamic>{
+            'username': <String>['The username has already been taken.'],
+          },
+        },
+      }, isA<UsernameTakenFailure>());
+
+      // Kode khusus USERNAME_TAKEN, pesan mentah apa pun dibakukan.
+      await expectError(
+        409,
+        <String, dynamic>{
+          'success': false,
+          'error': <String, dynamic>{
+            'code': 'USERNAME_TAKEN',
+            'message': 'Conflict.',
+          },
+        },
+        isA<UsernameTakenFailure>().having(
+          (e) => e.message,
+          'message',
+          'Username sudah terpakai.',
         ),
       );
+
+      // Bentuk bawaan Laravel: errors di level atas tanpa envelope.
+      await expectError(422, <String, dynamic>{
+        'message': 'The username has already been taken.',
+        'errors': <String, dynamic>{
+          'username': <String>['The username has already been taken.'],
+        },
+      }, isA<UsernameTakenFailure>());
+
+      // Validasi username lain tetap ValidationFailure biasa.
+      await expectError(422, <String, dynamic>{
+        'success': false,
+        'error': <String, dynamic>{
+          'code': 'VALIDATION_ERROR',
+          'message': 'Data tidak valid.',
+          'details': <String, dynamic>{
+            'username': <String>['Username minimal 3 karakter.'],
+          },
+        },
+      }, allOf(isA<ValidationFailure>(), isNot(isA<UsernameTakenFailure>())));
 
       await expectError(429, <String, dynamic>{
         'success': false,

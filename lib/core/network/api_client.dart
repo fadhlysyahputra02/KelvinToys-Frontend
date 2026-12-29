@@ -412,6 +412,7 @@ class ApiClient {
     String? errorCode;
     String? serverMessage;
     Map<String, dynamic>? details;
+    dynamic rawFieldErrors;
 
     if (body != null) {
       // Kontrak backend: {success: false, error: {code, message, details}}.
@@ -421,7 +422,15 @@ class ApiClient {
       final errorObj = _asStringKeyedMap(body['error']) ?? body;
       final rawCode = errorObj['code'];
       final rawMessage = errorObj['message'];
-      final rawDetails = errorObj['details'];
+      // Error per-field bisa datang sebagai `details` (kontrak utama),
+      // `errors` (bentuk bawaan Laravel), di dalam `error` maupun di
+      // level atas body; semuanya dibaca agar keterangan per-field
+      // seperti username sudah terpakai tidak hilang.
+      final rawDetails =
+          errorObj['details'] ??
+          errorObj['errors'] ??
+          body['details'] ??
+          body['errors'];
       if (rawCode is String && rawCode.trim().isNotEmpty) {
         errorCode = rawCode.trim();
       }
@@ -429,7 +438,9 @@ class ApiClient {
         serverMessage = rawMessage.trim();
       }
       details = _asStringKeyedMap(rawDetails);
+      rawFieldErrors = rawDetails;
     }
+    final fieldErrors = _parseFieldErrors(rawFieldErrors);
 
     // Kode login khusus bersifat definitif: pesannya harus tampil apa
     // adanya di semua jalur login (web cookie maupun Android bearer),
@@ -451,6 +462,11 @@ class ApiClient {
             'Username atau password salah, atau akun nonaktif.',
       );
     }
+    // Username duplikat berkode khusus bersifat definitif dan pesannya
+    // dibakukan, apa pun status/redaksi mentah backend.
+    if (errorCode == 'USERNAME_TAKEN') {
+      return _usernameTakenFailure(fieldErrors);
+    }
 
     if (statusCode != null && statusCode >= 500) {
       return ServerErrorFailure(
@@ -460,9 +476,18 @@ class ApiClient {
       );
     }
 
+    // Username duplikat tanpa kode khusus: validasi 422
+    // `VALIDATION_ERROR` dengan keterangan username sudah terpakai
+    // (atau pesan utamanya sendiri berbunyi begitu) tetap harus
+    // tampil jelas sebagai username terpakai, bukan keterangan
+    // generik "data belum valid".
+    if (_isUsernameTaken(serverMessage, fieldErrors)) {
+      return _usernameTakenFailure(fieldErrors);
+    }
+
     switch (errorCode) {
-      // 'SALES_ALREADY_LOGGED_IN' dan 'INVALID_CREDENTIALS' ditangani
-      // sebelum pemetaan 5xx di atas.
+      // 'SALES_ALREADY_LOGGED_IN', 'INVALID_CREDENTIALS', dan
+      // 'USERNAME_TAKEN' ditangani sebelum pemetaan 5xx di atas.
       case 'SESSION_REPLACED':
         return SessionReplacedFailure(
           message:
@@ -509,7 +534,7 @@ class ApiClient {
       case 'VALIDATION_ERROR':
         return ValidationFailure(
           message: serverMessage ?? 'Periksa kembali data yang Anda masukkan.',
-          fieldErrors: _parseValidationDetails(details),
+          fieldErrors: fieldErrors,
         );
       case 'SIMILAR_NAME_CONFIRMATION_REQUIRED':
         return SimilarNameConfirmationFailure(
@@ -867,7 +892,7 @@ class ApiClient {
     if (statusCode == 422) {
       return ValidationFailure(
         message: serverMessage ?? 'Periksa kembali data yang Anda masukkan.',
-        fieldErrors: _parseValidationDetails(details),
+        fieldErrors: fieldErrors,
       );
     }
     if (statusCode == 429) {
@@ -911,24 +936,68 @@ class ApiClient {
     return null;
   }
 
-  Map<String, List<String>> _parseValidationDetails(
-    Map<String, dynamic>? details,
+  bool _isUsernameTaken(
+    String? serverMessage,
+    Map<String, List<String>> fieldErrors,
   ) {
-    if (details == null) return const <String, List<String>>{};
+    if (isUsernameTakenMessage(serverMessage)) return true;
+    final usernameErrors = fieldErrors['username'];
+    if (usernameErrors == null) return false;
+    return usernameErrors.any(isUsernameTakenMessage);
+  }
+
+  UsernameTakenFailure _usernameTakenFailure(
+    Map<String, List<String>> fieldErrors,
+  ) {
+    return UsernameTakenFailure(
+      fieldErrors: <String, List<String>>{
+        ...fieldErrors,
+        'username': const <String>[usernameTakenMessage],
+      },
+    );
+  }
+
+  /// Membaca error per-field dari bentuk-bentuk yang dipakai backend:
+  /// `{field: [pesan]}`, `{field: pesan}`, terbungkus
+  /// `{errors: {field: [pesan]}}`, satu entri `{field, message}`,
+  /// atau daftar entri `{field, message}`.
+  Map<String, List<String>> _parseFieldErrors(dynamic raw) {
     final parsed = <String, List<String>>{};
-    for (final entry in details.entries) {
-      final value = entry.value;
-      if (value is List) {
-        final messages = value
-            .whereType<String>()
-            .map((e) => e.trim())
-            .where((e) => e.isNotEmpty)
-            .toList();
-        if (messages.isNotEmpty) {
-          parsed[entry.key] = messages;
-        }
-      } else if (value is String && value.trim().isNotEmpty) {
-        parsed[entry.key] = <String>[value.trim()];
+
+    void addMessages(String field, dynamic value) {
+      final messages = <String>[
+        if (value is List)
+          ...value
+              .whereType<String>()
+              .map((e) => e.trim())
+              .where((e) => e.isNotEmpty),
+        if (value is String && value.trim().isNotEmpty) value.trim(),
+      ];
+      if (messages.isEmpty) return;
+      parsed.putIfAbsent(field, () => <String>[]).addAll(messages);
+    }
+
+    void readMap(Map<String, dynamic> map) {
+      final nested = _asStringKeyedMap(map['errors']);
+      if (nested != null) readMap(nested);
+      final field = map['field'];
+      if (field is String && field.trim().isNotEmpty) {
+        addMessages(field.trim(), map['message'] ?? map['messages']);
+      }
+      for (final entry in map.entries) {
+        if (entry.key == 'errors' || entry.key == 'field') continue;
+        if (entry.key == 'message' && field is String) continue;
+        addMessages(entry.key, entry.value);
+      }
+    }
+
+    final map = _asStringKeyedMap(raw);
+    if (map != null) {
+      readMap(map);
+    } else if (raw is List) {
+      for (final item in raw) {
+        final itemMap = _asStringKeyedMap(item);
+        if (itemMap != null) readMap(itemMap);
       }
     }
     return parsed;

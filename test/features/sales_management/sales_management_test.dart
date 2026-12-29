@@ -119,6 +119,7 @@ class _FakeEmployeesRepository implements EmployeesRepository {
   Future<UserAccount> updateEmployee({
     required int id,
     required String name,
+    String? username,
     required Set<UserAccess> accesses,
     required bool isActive,
     int? stockLocationId,
@@ -127,6 +128,7 @@ class _FakeEmployeesRepository implements EmployeesRepository {
     final index = _accounts.indexWhere((a) => a.id == id);
     final updated = _accounts[index].copyWith(
       name: name,
+      username: username,
       accesses: accesses,
       isActive: isActive,
     );
