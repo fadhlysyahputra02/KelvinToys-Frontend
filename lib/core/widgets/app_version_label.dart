@@ -51,11 +51,16 @@ Uri versionJsonUri({Uri? base, DateTime? now}) {
 final appVersionProvider = FutureProvider<String?>((ref) async {
   try {
     if (kIsWeb) {
-      final response = await Dio().getUri<Object?>(
-        versionJsonUri(),
-        options: Options(responseType: ResponseType.json),
-      );
-      return parseVersionJson(response.data);
+      try {
+        final response = await Dio().getUri<Object?>(
+          versionJsonUri(),
+          options: Options(responseType: ResponseType.json),
+        );
+        final version = parseVersionJson(response.data);
+        if (version != null) return version;
+      } catch (_) {
+        // Lanjut ke PackageInfo sebagai cadangan di bawah.
+      }
     }
     final info = await PackageInfo.fromPlatform();
     final version = info.version.split('+').first.trim();
@@ -68,9 +73,17 @@ final appVersionProvider = FutureProvider<String?>((ref) async {
 /// Label kecil "Versi x.y.z" yang konsisten di halaman login dan
 /// Pengaturan. Nomor build tidak pernah ditampilkan.
 class AppVersionLabel extends ConsumerWidget {
-  const AppVersionLabel({super.key, this.textAlign = TextAlign.center});
+  const AppVersionLabel({
+    super.key,
+    this.textAlign = TextAlign.center,
+    this.prominent = false,
+  });
 
   final TextAlign textAlign;
+
+  /// Tampilan lebih tegas untuk splash, tempat nomor versi wajib
+  /// terlihat jelas di bawah animasi.
+  final bool prominent;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -85,12 +98,29 @@ class AppVersionLabel extends ConsumerWidget {
             return Text(
               'Versi $version',
               textAlign: textAlign,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
+              style: prominent
+                  ? theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    )
+                  : theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
             );
           },
-          loading: () => const SizedBox.shrink(),
+          // Di splash, ruang label versi dipertahankan sejak frame
+          // pertama supaya nomor versi tidak muncul terlambat atau
+          // menggeser animasi setelah selesai dibaca.
+          loading: () => prominent
+              ? Text(
+                  'Versi …',
+                  textAlign: textAlign,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                )
+              : const SizedBox.shrink(),
           error: (_, _) => const SizedBox.shrink(),
         );
   }

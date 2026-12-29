@@ -7,7 +7,6 @@ import 'package:go_router/go_router.dart';
 import '../../../app/routes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_version_label.dart';
-import '../../../core/widgets/brand_logo.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import 'auth_controller.dart';
 import 'splash_gate.dart';
@@ -18,8 +17,8 @@ import 'splash_gate.dart';
 /// Timer animasi hanya berjalan sekali per sesi aplikasi. Setelah
 /// animasi selesai, gerbang splash terbuka dan router melanjutkan ke
 /// halaman masuk atau beranda sesuai hasil pemeriksaan sesi; bila sesi
-/// belum selesai diperiksa, logo statis ditampilkan tanpa mengulang
-/// animasi.
+/// belum selesai diperiksa, halaman putih dan nomor versi ditampilkan
+/// tanpa logo lama, spinner, atau mengulang animasi.
 class StartupPage extends ConsumerStatefulWidget {
   const StartupPage({super.key});
 
@@ -67,9 +66,9 @@ class _StartupPageState extends ConsumerState<StartupPage> {
   }
 }
 
-/// Splash animasi: GIF logo di latar putih dengan label versi di
-/// bawah, tanpa kartu, spinner, atau teks merek ganda (teks merek
-/// sudah menjadi bagian dari animasi).
+/// Splash animasi: GIF logo kecil di tengah latar putih dengan nomor
+/// versi tepat di bawahnya, tanpa logo lama, kartu, spinner, atau
+/// teks merek ganda (teks merek sudah menjadi bagian dari animasi).
 class _SplashAnimationView extends StatelessWidget {
   const _SplashAnimationView();
 
@@ -78,51 +77,46 @@ class _SplashAnimationView extends StatelessWidget {
     return Scaffold(
       backgroundColor: Colors.white,
       body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: Center(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 360),
-                    child: AspectRatio(
-                      aspectRatio: 1,
-                      child: Image.asset(
-                        splashAnimationAssetPath,
-                        fit: BoxFit.contain,
-                        filterQuality: FilterQuality.high,
-                        semanticLabel: 'Logo Kelvin Toys',
-                        // Asset GIF diunggah terpisah; bila belum ada,
-                        // tampilkan logo statis supaya splash tetap
-                        // bermerek dan tidak kosong.
-                        errorBuilder: (context, error, stackTrace) =>
-                            const Center(
-                              child: BrandLogo(
-                                size: 220,
-                                borderRadius: 36,
-                                padding: 16,
-                              ),
-                            ),
-                      ),
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: splashAnimationMaxSize,
+                    maxHeight: splashAnimationMaxSize,
+                  ),
+                  child: AspectRatio(
+                    aspectRatio: 1,
+                    child: Image.asset(
+                      splashAnimationAssetPath,
+                      fit: BoxFit.contain,
+                      filterQuality: FilterQuality.high,
+                      semanticLabel: 'Logo Kelvin Toys',
+                      // Asset final wajib ada di repo. Bila gagal
+                      // dimuat, tetap putih kosong; jangan tampilkan
+                      // logo lama sebelum/sesudah animasi.
+                      errorBuilder: (context, error, stackTrace) =>
+                          const SizedBox.expand(),
                     ),
                   ),
                 ),
-              ),
+                const SizedBox(height: 18),
+                const AppVersionLabel(prominent: true),
+              ],
             ),
-            const Padding(
-              padding: EdgeInsets.only(bottom: 24),
-              child: AppVersionLabel(),
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// Animasi sudah selesai tetapi sesi masih diperiksa: logo statis
-/// dan keterangan pemeriksaan, tanpa mengulang animasi.
+/// Animasi sudah selesai tetapi sesi masih diperiksa: latar putih,
+/// keterangan pemeriksaan, dan nomor versi, tanpa logo lama/spinner
+/// dan tanpa mengulang animasi.
 class _SplashWaitingView extends StatelessWidget {
   const _SplashWaitingView();
 
@@ -133,31 +127,21 @@ class _SplashWaitingView extends StatelessWidget {
     return Scaffold(
       backgroundColor: Colors.white,
       body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const BrandLogo(size: 132, borderRadius: 28, padding: 10),
-                    const SizedBox(height: 20),
-                    Text(
-                      'Memeriksa sesi pengguna...',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                  ],
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Memeriksa sesi pengguna...',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
                 ),
+                textAlign: TextAlign.center,
               ),
-            ),
-            const Padding(
-              padding: EdgeInsets.only(bottom: 24),
-              child: AppVersionLabel(),
-            ),
-          ],
+              const SizedBox(height: 18),
+              const AppVersionLabel(prominent: true),
+            ],
+          ),
         ),
       ),
     );

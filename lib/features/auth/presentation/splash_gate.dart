@@ -2,10 +2,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Asset GIF animasi logo yang diputar sekali di splash screen.
 ///
-/// File binary-nya diunggah terpisah ke
-/// `assets/images/kelvin_toys_splash.gif`; selama file itu belum ada,
-/// halaman startup jatuh ke logo statis lewat `errorBuilder`.
 const String splashAnimationAssetPath = 'assets/images/kelvin_toys_splash.gif';
+
+/// Ukuran maksimum animasi splash di web dan mobile. Sengaja jauh
+/// lebih kecil dari lebar layar supaya logo tidak mendominasi halaman.
+const double splashAnimationMaxSize = 240;
 
 /// Durasi penuh animasi splash (91 frame, 3840 ms).
 ///
