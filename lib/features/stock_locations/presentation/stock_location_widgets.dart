@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 import '../domain/stock_location.dart';
 
 /// Rincian stok per lokasi untuk tabel/card/detail item admin:
-/// baris `Store: 10 pcs`, `Gudang Luar A: 5 pcs`, lalu `Total: 15 pcs`.
+/// baris `Store: 10 pcs`, `CC-02: 5 pcs` (nama gudang luar saja,
+/// tanpa awalan `Gudang Luar`), lalu `Total: 15 pcs`.
 ///
 /// Tanpa judul per item (kolom tabel/card sudah memberi konteksnya)
 /// supaya baris antar item tidak bertumpuk. Tinggi tiap baris teks

@@ -79,18 +79,19 @@ void main() {
 
       // Semua baris rincian kedua item tampil.
       expect(find.text('Store: 300 pcs'), findsNWidgets(2));
-      expect(find.text('Gudang Luar A: 10 pcs'), findsNWidgets(2));
-      expect(find.text('Gudang Luar B: 5 pcs'), findsNWidgets(2));
+      expect(find.text('A: 10 pcs'), findsNWidgets(2));
+      expect(find.textContaining('Gudang Luar'), findsNothing);
+      expect(find.text('B: 5 pcs'), findsNWidgets(2));
       expect(find.text('Total: 315 pcs'), findsNWidgets(2));
 
       // Tidak overlap: urutan vertikal baris pertama utuh di atas
       // baris kedua, dan tiap baris rincian tidak saling menimpa.
       final storeFirst = tester.getRect(find.text('Store: 300 pcs').first);
       final luarAFirst = tester.getRect(
-        find.text('Gudang Luar A: 10 pcs').first,
+        find.text('A: 10 pcs').first,
       );
       final luarBFirst = tester.getRect(
-        find.text('Gudang Luar B: 5 pcs').first,
+        find.text('B: 5 pcs').first,
       );
       final totalFirst = tester.getRect(find.text('Total: 315 pcs').first);
       final storeSecond = tester.getRect(find.text('Store: 300 pcs').last);
@@ -131,7 +132,7 @@ void main() {
                   ),
                   ProductStockLocation(
                     id: 2,
-                    name: 'A',
+                    name: 'CC-02',
                     type: StockLocationType.external,
                     quantityPieces: 5,
                     availablePieces: 5,
@@ -144,10 +145,11 @@ void main() {
       );
       expect(find.text('Lokasi stok'), findsNothing);
       expect(find.text('Store: 300 pcs'), findsOneWidget);
-      expect(find.text('Gudang Luar A: 5 pcs'), findsOneWidget);
+      expect(find.text('CC-02: 5 pcs'), findsOneWidget);
+      expect(find.textContaining('Gudang Luar'), findsNothing);
       expect(find.text('Total: 305 pcs'), findsOneWidget);
       final store = tester.getRect(find.text('Store: 300 pcs'));
-      final luar = tester.getRect(find.text('Gudang Luar A: 5 pcs'));
+      final luar = tester.getRect(find.text('CC-02: 5 pcs'));
       final total = tester.getRect(find.text('Total: 305 pcs'));
       expect(store.bottom, lessThanOrEqualTo(luar.top));
       expect(luar.bottom, lessThanOrEqualTo(total.top));
