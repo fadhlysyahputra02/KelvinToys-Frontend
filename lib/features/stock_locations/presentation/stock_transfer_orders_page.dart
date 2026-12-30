@@ -13,6 +13,7 @@ import '../data/stock_locations_repository.dart';
 import '../data/stock_transfer_orders_repository.dart';
 import '../domain/stock_location.dart';
 import '../domain/stock_transfer_order.dart';
+import 'widgets/transfer_product_search_field.dart';
 
 /// Halaman khusus Riwayat Transfer antar gudang + aksi tahapnya.
 /// Admin utama: buat kiriman supplier / mutasi, terima mutasi di Store.
@@ -446,166 +447,153 @@ class _State extends ConsumerState<StockTransferOrdersPage> {
 
   Future<void> _createDialog({required bool supplier}) async {
     List<StockLocation> warehouses = const [];
-    List<Product> products = const [];
     try {
       final locations = await ref
           .read(stockLocationsRepositoryProvider)
           .fetchStockLocations();
       warehouses = locations.where((e) => e.isExternal && e.isActive).toList();
-      products =
-          (await ref
-                  .read(productsRepositoryProvider)
-                  .fetchProducts(page: 1, perPage: 100, isActive: true))
-              .items;
     } on ApiFailure catch (e) {
       if (mounted) AppSnackBar.showError(e.message);
       return;
     }
     if (!mounted) return;
-    if (warehouses.isEmpty || products.isEmpty) {
-      AppSnackBar.showError('Gudang luar/barang aktif belum ada.');
+    if (warehouses.isEmpty) {
+      AppSnackBar.showError('Gudang luar aktif belum ada.');
       return;
     }
+    final productsRepository = ref.read(productsRepositoryProvider);
     int warehouseId = warehouses.first.id;
-    final rows = <({int? productId, TextEditingController qty})>[
-      (productId: products.first.id, qty: TextEditingController()),
-    ];
+    var nextRowKey = 0;
+    final rows = <_TransferItemRow>[_TransferItemRow(key: nextRowKey++)];
     final note = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, setLocal) => AlertDialog(
-          title: Text(
-            supplier
-                ? 'Kiriman Supplier ke Gudang Luar'
-                : 'Mutasi Gudang Luar ke Store',
-          ),
-          content: SizedBox(
-            width: 640,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    supplier
-                        ? 'Stok belum tercatat sampai Admin Gudang menerima dan menchecklist qty yang sampai.'
-                        : 'Admin Gudang checklist penyerahan dulu; stok baru bergerak saat Anda submit penerimaan di Store.',
-                  ),
-                  const SizedBox(height: 16),
-                  DropdownButtonFormField<int>(
-                    initialValue: warehouseId,
-                    decoration: InputDecoration(
-                      labelText: supplier ? 'Gudang tujuan' : 'Gudang asal',
-                      border: const OutlineInputBorder(),
+        builder: (context, setLocal) {
+          final warehouse = warehouses.firstWhere((w) => w.id == warehouseId);
+          return AlertDialog(
+            title: Text(
+              supplier
+                  ? 'Kiriman Supplier ke Gudang Luar'
+                  : 'Mutasi Gudang Luar ke Store',
+            ),
+            content: SizedBox(
+              width: 640,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      supplier
+                          ? 'Stok belum tercatat sampai Admin Gudang menerima dan menchecklist qty yang sampai.'
+                          : 'Admin Gudang checklist penyerahan dulu; stok baru bergerak saat Anda submit penerimaan di Store.',
                     ),
-                    items: warehouses
-                        .map(
-                          (w) => DropdownMenuItem(
-                            value: w.id,
-                            child: Text(w.transferLabel),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (v) =>
-                        setLocal(() => warehouseId = v ?? warehouseId),
-                  ),
-                  const SizedBox(height: 14),
-                  for (var i = 0; i < rows.length; i++)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            flex: 3,
-                            child: DropdownButtonFormField<int>(
-                              initialValue: rows[i].productId,
-                              isExpanded: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Barang',
-                                border: OutlineInputBorder(),
-                              ),
-                              items: products
-                                  .map(
-                                    (p) => DropdownMenuItem(
-                                      value: p.id,
-                                      child: Text(
-                                        '${p.itemCode} — ${p.name}',
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: (v) => setLocal(
-                                () =>
-                                    rows[i] = (productId: v, qty: rows[i].qty),
+                    const SizedBox(height: 16),
+                    DropdownButtonFormField<int>(
+                      initialValue: warehouseId,
+                      decoration: InputDecoration(
+                        labelText: supplier ? 'Gudang tujuan' : 'Gudang asal',
+                        border: const OutlineInputBorder(),
+                      ),
+                      items: warehouses
+                          .map(
+                            (w) => DropdownMenuItem(
+                              value: w.id,
+                              child: Text(w.transferLabel),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) =>
+                          setLocal(() => warehouseId = v ?? warehouseId),
+                    ),
+                    const SizedBox(height: 14),
+                    for (var i = 0; i < rows.length; i++)
+                      Padding(
+                        key: ValueKey(rows[i].key),
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              flex: 3,
+                              child: TransferProductSearchField(
+                                repository: productsRepository,
+                                warehouseId: warehouseId,
+                                warehouseLabel: warehouse.transferLabel,
+                                supplier: supplier,
+                                excludedProductIds: {
+                                  for (final other in rows)
+                                    if (other.key != rows[i].key &&
+                                        other.product != null)
+                                      other.product!.id,
+                                },
+                                onChanged: (product) =>
+                                    setLocal(() => rows[i].product = product),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: TextField(
-                              controller: rows[i].qty,
-                              keyboardType: TextInputType.number,
-                              inputFormatters: [
-                                FilteringTextInputFormatter.digitsOnly,
-                              ],
-                              decoration: const InputDecoration(
-                                labelText: 'Qty pcs',
-                                border: OutlineInputBorder(),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: TextField(
+                                controller: rows[i].qty,
+                                keyboardType: TextInputType.number,
+                                inputFormatters: [
+                                  FilteringTextInputFormatter.digitsOnly,
+                                ],
+                                decoration: const InputDecoration(
+                                  labelText: 'Qty pcs',
+                                  border: OutlineInputBorder(),
+                                ),
                               ),
                             ),
-                          ),
-                          IconButton(
-                            onPressed: rows.length == 1
-                                ? null
-                                : () => setLocal(() => rows.removeAt(i)),
-                            icon: const Icon(Icons.delete_outline),
-                          ),
-                        ],
+                            IconButton(
+                              onPressed: rows.length == 1
+                                  ? null
+                                  : () => setLocal(() => rows.removeAt(i)),
+                              icon: const Icon(Icons.delete_outline),
+                            ),
+                          ],
+                        ),
+                      ),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () => setLocal(
+                          () => rows.add(_TransferItemRow(key: nextRowKey++)),
+                        ),
+                        icon: const Icon(Icons.add),
+                        label: const Text('Tambah Item'),
                       ),
                     ),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      onPressed: () => setLocal(
-                        () => rows.add((
-                          productId: products.first.id,
-                          qty: TextEditingController(),
-                        )),
+                    TextField(
+                      controller: note,
+                      decoration: const InputDecoration(
+                        labelText: 'Catatan (opsional)',
+                        border: OutlineInputBorder(),
                       ),
-                      icon: const Icon(Icons.add),
-                      label: const Text('Tambah Item'),
                     ),
-                  ),
-                  TextField(
-                    controller: note,
-                    decoration: const InputDecoration(
-                      labelText: 'Catatan (opsional)',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Batal'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Buat Transfer'),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Batal'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Buat Transfer'),
+              ),
+            ],
+          );
+        },
       ),
     );
     if (ok != true) return;
     final items = rows
         .map(
           (r) => (
-            productId: r.productId ?? 0,
+            productId: r.product?.id ?? 0,
             quantityPieces: int.tryParse(r.qty.text) ?? 0,
           ),
         )
@@ -644,4 +632,12 @@ class _State extends ConsumerState<StockTransferOrdersPage> {
       if (mounted) AppSnackBar.showError(e.message);
     }
   }
+}
+
+class _TransferItemRow {
+  _TransferItemRow({required this.key});
+
+  final int key;
+  Product? product;
+  final TextEditingController qty = TextEditingController();
 }
