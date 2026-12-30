@@ -792,6 +792,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const StockTransferOrdersPage(),
           ),
           GoRoute(
+            path: AppRoutes.warehouseStockTransferCreateMutation,
+            name: 'warehouse_stock_transfer_create_mutation',
+            builder: (context, state) => const StockTransferCreatePage(
+              supplier: false,
+              warehouseAdmin: true,
+            ),
+          ),
+          GoRoute(
             path: AppRoutes.warehouseStockTransferHistory,
             name: 'warehouse_stock_transfer_history',
             builder: (context, state) => const StockTransferHistoryPage(),

@@ -107,6 +107,10 @@ class AppRoutes {
 
   /// Halaman Transfer Stok gudang tugas (Admin Gudang).
   static const String warehouseTransferRequests = '/gudang/riwayat-transfer';
+
+  /// Form Mutasi ke Store Admin Gudang dari gudang tugasnya sendiri.
+  static const String warehouseStockTransferCreateMutation =
+      '/gudang/riwayat-transfer/mutasi-ke-store';
   static const String warehouseStockTransferHistory =
       '/gudang/riwayat-transfer/semua-riwayat';
 
@@ -605,6 +609,7 @@ class AppRoutes {
         warehouseChecklists,
         warehouseProducts,
         warehouseTransferRequests,
+        warehouseStockTransferCreateMutation,
         warehouseStockTransferHistory,
         warehouseStockMovements,
         warehouseNotifications,

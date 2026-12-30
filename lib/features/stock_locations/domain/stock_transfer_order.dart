@@ -49,12 +49,18 @@ class StockTransferOrder {
     this.fromLocationName,
     this.toLocationName,
     this.note,
+    this.createdById,
     this.createdByName,
+    this.handedOverById,
     this.handedOverByName,
+    this.receivedById,
     this.receivedByName,
+    this.cancelledById,
+    this.cancelledByName,
     this.createdAt,
     this.handedOverAt,
     this.receivedAt,
+    this.cancelledAt,
     this.narrative,
     this.items = const [],
   });
@@ -65,21 +71,55 @@ class StockTransferOrder {
   final String? fromLocationName;
   final String? toLocationName;
   final String? note;
+  final int? createdById;
   final String? createdByName;
+  final int? handedOverById;
   final String? handedOverByName;
+  final int? receivedById;
   final String? receivedByName;
+  final int? cancelledById;
+  final String? cancelledByName;
   final DateTime? createdAt;
   final DateTime? handedOverAt;
   final DateTime? receivedAt;
+  final DateTime? cancelledAt;
   final String? narrative;
   final List<StockTransferOrderItem> items;
   bool get isSupplierInbound => type == 'supplier_inbound';
   String get typeLabel =>
       isSupplierInbound ? 'Penerimaan Supplier' : 'Mutasi ke Store';
+
+  bool get isAwaitingHandover => status == 'awaiting_handover';
+  bool get isAwaitingReceipt => status == 'awaiting_receipt';
+  bool get isCompleted => status == 'completed';
+  bool get isCancelled => status == 'cancelled';
+
+  /// Label tahap yang jelas siapa menunggu siapa, tidak bergantung
+  /// label mentah backend lama.
+  String get stageLabel => switch (status) {
+    'awaiting_handover' => 'Menunggu penyerahan admin gudang',
+    'awaiting_receipt' =>
+      isSupplierInbound
+          ? 'Menunggu penerimaan admin gudang'
+          : 'Menunggu penerimaan admin utama di Store',
+    'completed' => 'Selesai',
+    'cancelled' => 'Dibatalkan',
+    _ => statusLabel,
+  };
+
+  /// Aturan batal: Admin Utama kapan pun sebelum selesai; pembuat
+  /// (admin gudang) hanya sebelum checklist penyerahan disubmit.
+  bool canCancelBy({required int? userId, required bool isAdmin}) {
+    if (isCompleted || isCancelled) return false;
+    if (isAdmin) return true;
+    return userId != null && userId == createdById && isAwaitingHandover;
+  }
+
   static StockTransferOrder? tryFromJson(dynamic j) {
     if (j is! Map<String, dynamic>) return null;
     int? n(dynamic v) => v is num ? v.toInt() : int.tryParse('${v ?? ''}');
     String? userName(dynamic v) => v is Map ? v['name'] as String? : null;
+    int? userId(dynamic v) => v is Map ? n(v['id']) : null;
     DateTime? d(dynamic v) => v is String ? DateTime.tryParse(v) : null;
     final id = n(j['id']);
     if (id == null) return null;
@@ -94,12 +134,18 @@ class StockTransferOrder {
       toLocationName:
           j['to_location_label'] as String? ?? j['to_location_name'] as String?,
       note: j['note'] as String?,
+      createdById: userId(j['created_by']),
       createdByName: userName(j['created_by']),
+      handedOverById: userId(j['handed_over_by']),
       handedOverByName: userName(j['handed_over_by']),
+      receivedById: userId(j['received_by']),
       receivedByName: userName(j['received_by']),
+      cancelledById: userId(j['cancelled_by']),
+      cancelledByName: userName(j['cancelled_by']),
       createdAt: d(j['created_at']),
       handedOverAt: d(j['handed_over_at']),
       receivedAt: d(j['received_at']),
+      cancelledAt: d(j['cancelled_at']),
       narrative: j['narrative'] as String?,
       items: (j['items'] is List
           ? (j['items'] as List)

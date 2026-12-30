@@ -13,6 +13,7 @@ import 'package:kelvin_toys/features/stock_locations/data/stock_transfer_orders_
 import 'package:kelvin_toys/features/stock_locations/domain/stock_location.dart';
 import 'package:kelvin_toys/features/stock_locations/domain/stock_transfer_order.dart';
 import 'package:kelvin_toys/features/stock_locations/presentation/stock_transfer_orders_page.dart';
+import 'package:kelvin_toys/features/warehouse/domain/warehouse_models.dart';
 
 void main() {
   test('parsing transfer supplier multi-item + selisih', () {
@@ -77,6 +78,56 @@ void main() {
       AppRoutes.warehouseStockTransferHistory,
       '/gudang/riwayat-transfer/semua-riwayat',
     );
+    expect(
+      AppRoutes.warehouseStockTransferCreateMutation,
+      '/gudang/riwayat-transfer/mutasi-ke-store',
+    );
+  });
+
+  test('aturan batal: pembuat sebelum penyerahan, admin utama sebelum '
+      'selesai', () {
+    StockTransferOrder order(String status, {int? createdById = 9}) =>
+        StockTransferOrder(
+          id: 3,
+          type: 'warehouse_to_store',
+          status: status,
+          statusLabel: status,
+          createdById: createdById,
+        );
+    // Pembuat admin gudang: hanya sebelum checklist penyerahan.
+    expect(
+      order('awaiting_handover').canCancelBy(userId: 9, isAdmin: false),
+      isTrue,
+    );
+    expect(
+      order('awaiting_receipt').canCancelBy(userId: 9, isAdmin: false),
+      isFalse,
+    );
+    // Bukan pembuat tidak bisa batal.
+    expect(
+      order('awaiting_handover').canCancelBy(userId: 10, isAdmin: false),
+      isFalse,
+    );
+    // Admin utama: kapan pun sebelum selesai/dibatalkan.
+    expect(
+      order('awaiting_handover').canCancelBy(userId: 13, isAdmin: true),
+      isTrue,
+    );
+    expect(
+      order('awaiting_receipt').canCancelBy(userId: 13, isAdmin: true),
+      isTrue,
+    );
+    expect(order('completed').canCancelBy(userId: 13, isAdmin: true), isFalse);
+    expect(order('cancelled').canCancelBy(userId: 9, isAdmin: false), isFalse);
+    // Label tahap jelas siapa menunggu siapa.
+    expect(
+      order('awaiting_handover').stageLabel,
+      'Menunggu penyerahan admin gudang',
+    );
+    expect(
+      order('awaiting_receipt').stageLabel,
+      'Menunggu penerimaan admin utama di Store',
+    );
   });
 
   testWidgets('admin gudang melihat checklist penerimaan supplier', (
@@ -111,6 +162,9 @@ void main() {
     expect(find.text('Checklist Penerimaan'), findsOneWidget);
     expect(find.text('Kiriman Supplier'), findsNothing);
     expect(find.text('Kirim ke Gudang Luar'), findsNothing);
+    // Admin Gudang juga bisa membuat Mutasi ke Store sendiri.
+    expect(find.text('Mutasi ke Store'), findsOneWidget);
+    expect(find.text('Menunggu penerimaan admin gudang'), findsOneWidget);
   });
   testWidgets('kartu mutasi selesai ringkas tanpa narasi berulang', (
     tester,
@@ -358,6 +412,331 @@ void main() {
     expect(find.text('Gudang Asal'), findsOneWidget);
     expect(find.text('Tambah Item'), findsOneWidget);
     expect(find.text('Buat Transfer'), findsOneWidget);
+  });
+
+  testWidgets(
+    'admin gudang: tombol Mutasi ke Store membuka halaman form gudang '
+    'tugasnya, multi-item, submit, checklist + batal di kartu',
+    (tester) async {
+      tester.view.physicalSize = const Size(1000, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final repo = _FakeRepo(_mutationAwaitingHandoverByWarehouse);
+      final stockRepo = _FakeStockLocationsRepository();
+      final router = GoRouter(
+        initialLocation: AppRoutes.warehouseTransferRequests,
+        routes: [
+          GoRoute(
+            path: AppRoutes.warehouseTransferRequests,
+            builder: (context, state) =>
+                const Scaffold(body: StockTransferOrdersPage()),
+          ),
+          GoRoute(
+            path: AppRoutes.warehouseStockTransferCreateMutation,
+            builder: (context, state) => const Scaffold(
+              body: StockTransferCreatePage(
+                supplier: false,
+                warehouseAdmin: true,
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authControllerProvider.overrideWith(
+              () => _FakeAuthController(_warehouseUser),
+            ),
+            stockTransferOrdersRepositoryProvider.overrideWithValue(repo),
+            stockLocationsRepositoryProvider.overrideWithValue(stockRepo),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Kartu mutasi buatan sendiri: tahap + pelaku jelas, checklist
+      // penyerahan dan tombol batal tampil (sebelum penyerahan).
+      expect(find.text('Mutasi ke Store #5'), findsOneWidget);
+      expect(find.text('Menunggu penyerahan admin gudang'), findsOneWidget);
+      expect(find.text('Dibuat Handoyo'), findsOneWidget);
+      expect(find.text('Checklist Penyerahan'), findsOneWidget);
+      expect(find.text('Batalkan'), findsOneWidget);
+
+      // Tombol aksi full kanan-kiri setinggi tombol admin utama.
+      final actionRect = tester.getRect(
+        find.byKey(const ValueKey('transfer-action-mutation-warehouse')),
+      );
+      expect(actionRect.height, 52);
+      expect(actionRect.left, closeTo(20, 1));
+      expect(actionRect.right, closeTo(980, 1));
+
+      await tester.tap(find.text('Mutasi ke Store').first);
+      await tester.pumpAndSettle();
+      // Halaman baru, bukan modal; gudang asal terkunci, tanpa
+      // dropdown gudang dan tanpa paragraf penjelasan panjang.
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('Mutasi ke Store'), findsOneWidget);
+      expect(find.text('Gudang Asal'), findsOneWidget);
+      expect(find.text('Gudang CC-02 → Store'), findsOneWidget);
+      expect(find.byType(DropdownButtonFormField<int>), findsNothing);
+      expect(find.textContaining('checklist penyerahan dulu'), findsNothing);
+
+      // Picker search server 10 item, stok tersedia gudangnya tampil.
+      await tester.tap(find.byType(TextField).first);
+      await tester.pumpAndSettle();
+      expect(stockRepo.productCalls.single.perPage, 10);
+      expect(stockRepo.productCalls.single.hasStock, isTrue);
+      expect(find.textContaining('KT-001 — Boneka'), findsOneWidget);
+      expect(find.textContaining('Tersedia Gudang CC-02: 7 pcs'), findsWidgets);
+      await tester.tap(find.textContaining('KT-001 — Boneka'));
+      await tester.pumpAndSettle();
+      expect(find.text('Tersedia Gudang CC-02: 7 pcs'), findsOneWidget);
+
+      // Item kedua dari gudang yang sama.
+      await tester.ensureVisible(find.text('Tambah Item'));
+      await tester.tap(find.text('Tambah Item'));
+      await tester.pumpAndSettle();
+      final searchFields = find.widgetWithText(TextField, 'Barang');
+      await tester.ensureVisible(searchFields.last);
+      await tester.tap(searchFields.last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('KT-002 — Mobil'));
+      await tester.pumpAndSettle();
+
+      final qtyFields = find.widgetWithText(TextField, 'Qty pcs');
+      // Validasi langsung: qty melebihi stok tersedia gudang asal
+      // langsung memunculkan peringatan merah + submit nonaktif,
+      // tanpa menunggu klik Buat Transfer.
+      await tester.enterText(qtyFields.first, '8');
+      await tester.pump();
+      expect(
+        find.textContaining('Peringatan: stok tidak mencukupi'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Tersedia 7 pcs'), findsWidgets);
+      await tester.ensureVisible(find.text('Buat Transfer'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<FilledButton>(
+              _buttonWithText<FilledButton>('Buat Transfer'),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(repo.createdMutationItems, isNull);
+      await tester.enterText(qtyFields.first, '3');
+      await tester.enterText(qtyFields.last, '2');
+      await tester.pump();
+      expect(
+        find.textContaining('Peringatan: stok tidak mencukupi'),
+        findsNothing,
+      );
+      await tester.ensureVisible(find.text('Buat Transfer'));
+      await tester.tap(find.text('Buat Transfer'));
+      await tester.pumpAndSettle();
+
+      // Submit mutasi gudang tugasnya (id 2) multi-item.
+      expect(repo.createdMutationWarehouseId, 2);
+      expect(repo.createdMutationItems, hasLength(2));
+      expect(repo.createdMutationItems!.first.productId, 1);
+      expect(repo.createdMutationItems!.first.quantityPieces, 3);
+      expect(repo.createdMutationItems!.last.productId, 2);
+      expect(repo.createdMutationItems!.last.quantityPieces, 2);
+      // Kembali ke Transfer Stok; kartu checklist penyerahan tampil.
+      expect(find.text('Riwayat Terbaru'), findsOneWidget);
+      expect(find.text('Checklist Penyerahan'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'sesudah penyerahan: admin gudang tanpa tombol batal, admin utama '
+    'checklist penerimaan + batal',
+    (tester) async {
+      tester.view.physicalSize = const Size(1000, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      Future<void> pumpAs(UserAccount user) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            // Kunci per pengguna: pump kedua sebagai Admin Utama
+            // harus membangun tree baru, bukan memakai state lama.
+            key: ValueKey(user.id),
+            overrides: [
+              authControllerProvider.overrideWith(
+                () => _FakeAuthController(user),
+              ),
+              stockTransferOrdersRepositoryProvider.overrideWithValue(
+                _FakeRepo(_mutationAwaitingReceipt),
+              ),
+            ],
+            child: const MaterialApp(
+              home: Scaffold(body: StockTransferOrdersPage()),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await pumpAs(_warehouseUser);
+      expect(
+        find.text('Menunggu penerimaan admin utama di Store'),
+        findsOneWidget,
+      );
+      expect(find.text('Dibuat Handoyo • Diserahkan Handoyo'), findsOneWidget);
+      expect(find.text('Checklist Penyerahan'), findsNothing);
+      expect(find.text('Batalkan'), findsNothing);
+
+      await pumpAs(_adminUser);
+      expect(find.text('Submit Penerimaan di Store'), findsOneWidget);
+      expect(find.text('Batalkan'), findsOneWidget);
+      // Admin utama tetap bisa buat mutasi sendiri.
+      expect(find.text('Kirim ke Gudang Luar'), findsOneWidget);
+      expect(find.text('Mutasi ke Store'), findsWidgets);
+    },
+  );
+
+  testWidgets('validasi langsung admin utama: qty melebihi tersedia dan ganti '
+      'gudang asal langsung peringatan + submit nonaktif', (tester) async {
+    tester.view.physicalSize = const Size(1000, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final repo = _FakeRepo(const []);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authControllerProvider.overrideWith(
+            () => _FakeAuthController(_adminUser),
+          ),
+          stockTransferOrdersRepositoryProvider.overrideWithValue(repo),
+          stockLocationsRepositoryProvider.overrideWithValue(
+            _FakeStockLocationsRepository(),
+          ),
+          productsRepositoryProvider.overrideWithValue(
+            _FakeProductsRepository(),
+          ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(body: StockTransferCreatePage(supplier: false)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Pilih barang: stok tersedia gudang asal (CC-02) tampil.
+    await tester.tap(find.byType(TextField).first);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Tersedia Gudang CC-02: 7 pcs'), findsWidgets);
+    await tester.tap(find.textContaining('KT-001 — Boneka'));
+    await tester.pumpAndSettle();
+
+    bool submitEnabled() =>
+        tester
+            .widget<FilledButton>(
+              _buttonWithText<FilledButton>('Buat Transfer'),
+            )
+            .onPressed !=
+        null;
+
+    // Qty 8 > tersedia 7: peringatan langsung, submit nonaktif.
+    final qtyField = find.widgetWithText(TextField, 'Qty pcs');
+    await tester.enterText(qtyField, '8');
+    await tester.pump();
+    expect(
+      find.textContaining('Peringatan: stok tidak mencukupi'),
+      findsOneWidget,
+    );
+    expect(submitEnabled(), isFalse);
+    expect(repo.createdMutationItems, isNull);
+
+    // Qty diturunkan ke batas tersedia: peringatan hilang.
+    await tester.enterText(qtyField, '7');
+    await tester.pump();
+    expect(
+      find.textContaining('Peringatan: stok tidak mencukupi'),
+      findsNothing,
+    );
+    expect(submitEnabled(), isTrue);
+
+    // Qty 5 cukup di CC-02 (7), tetapi ganti gudang asal ke
+    // CC-03 (tersedia 2) langsung memunculkan peringatan lagi.
+    await tester.enterText(qtyField, '5');
+    await tester.pump();
+    expect(
+      find.textContaining('Peringatan: stok tidak mencukupi'),
+      findsNothing,
+    );
+    await tester.tap(find.byType(DropdownButtonFormField<int>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Gudang CC-03').last);
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Peringatan: stok tidak mencukupi'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Tersedia 2 pcs'), findsWidgets);
+    expect(submitEnabled(), isFalse);
+
+    // Kembali ke CC-02: cukup lagi, submit aktif.
+    await tester.tap(find.byType(DropdownButtonFormField<int>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Gudang CC-02').last);
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Peringatan: stok tidak mencukupi'),
+      findsNothing,
+    );
+    expect(submitEnabled(), isTrue);
+  });
+
+  testWidgets('kirim supplier: qty tujuan tidak dibatasi stok existing, tanpa '
+      'peringatan stok tidak mencukupi', (tester) async {
+    tester.view.physicalSize = const Size(1000, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authControllerProvider.overrideWith(
+            () => _FakeAuthController(_adminUser),
+          ),
+          stockTransferOrdersRepositoryProvider.overrideWithValue(
+            _FakeRepo(const []),
+          ),
+          stockLocationsRepositoryProvider.overrideWithValue(
+            _FakeStockLocationsRepository(),
+          ),
+          productsRepositoryProvider.overrideWithValue(
+            _FakeProductsRepository(),
+          ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(body: StockTransferCreatePage(supplier: true)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(TextField).first);
+    await tester.pumpAndSettle();
+    // Qty stok tujuan hanya informasi.
+    expect(find.textContaining('Stok Gudang CC-02: 9 pcs'), findsWidgets);
+    await tester.tap(find.textContaining('KT-001 — Boneka'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Qty pcs'), '100');
+    await tester.pump();
+    expect(
+      find.textContaining('Peringatan: stok tidak mencukupi'),
+      findsNothing,
+    );
+    expect(
+      tester
+          .widget<FilledButton>(_buttonWithText<FilledButton>('Buat Transfer'))
+          .onPressed,
+      isNotNull,
+    );
   });
 
   testWidgets('semua riwayat: pagination 10 per halaman + filter jenis', (
@@ -669,6 +1048,10 @@ class _FakeRepo implements StockTransferOrdersRepository {
   int? createdSupplierWarehouseId;
   String? createdSupplierNote;
   List<({int productId, int quantityPieces})>? createdSupplierItems;
+  int? createdMutationWarehouseId;
+  String? createdMutationNote;
+  List<({int productId, int quantityPieces})>? createdMutationItems;
+  int? cancelledId;
 
   @override
   Future<List<StockTransferOrder>> fetchOrders({
@@ -715,15 +1098,131 @@ class _FakeRepo implements StockTransferOrdersRepository {
   }
 
   @override
+  Future<StockTransferOrder> createMutation({
+    required int warehouseId,
+    required List<({int productId, int quantityPieces})> items,
+    String? note,
+  }) async {
+    createdMutationWarehouseId = warehouseId;
+    createdMutationNote = note;
+    createdMutationItems = items;
+    return _manyOrders(1).single;
+  }
+
+  @override
+  Future<StockTransferOrder> cancel({required int id}) async {
+    cancelledId = id;
+    return _manyOrders(1).single;
+  }
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _WarehouseProductCall {
+  const _WarehouseProductCall({
+    this.search,
+    this.hasStock,
+    required this.page,
+    required this.perPage,
+  });
+  final String? search;
+  final bool? hasStock;
+  final int page;
+  final int perPage;
+}
+
 class _FakeStockLocationsRepository implements StockLocationsRepository {
+  final productCalls = <_WarehouseProductCall>[];
   @override
   Future<List<StockLocation>> fetchStockLocations() async => const [
     StockLocation(id: 1, name: 'Store', type: StockLocationType.store),
     StockLocation(id: 2, name: 'CC-02', type: StockLocationType.external),
+    StockLocation(id: 3, name: 'CC-03', type: StockLocationType.external),
   ];
+
+  static const _warehouseProducts = [
+    WarehouseProduct(
+      id: 1,
+      itemCode: 'KT-001',
+      name: 'Boneka',
+      piecesPerBox: 12,
+      sellableStock: 9,
+      physicalStock: 9,
+      reservedStock: 2,
+      tempReservedStock: 0,
+      availableStock: 7,
+      unsellableStock: 0,
+      isActive: true,
+      version: 1,
+      stockLocationId: 2,
+      inStockLocation: true,
+    ),
+    WarehouseProduct(
+      id: 2,
+      itemCode: 'KT-002',
+      name: 'Mobil',
+      piecesPerBox: 12,
+      sellableStock: 5,
+      physicalStock: 5,
+      reservedStock: 0,
+      tempReservedStock: 0,
+      availableStock: 5,
+      unsellableStock: 0,
+      isActive: true,
+      version: 1,
+      stockLocationId: 2,
+      inStockLocation: true,
+    ),
+  ];
+
+  @override
+  Future<
+    ({
+      List<WarehouseProduct> items,
+      PaginationMeta pagination,
+      StockLocation? stockLocation,
+    })
+  >
+  fetchExternalWarehouseProducts({
+    String? search,
+    bool? hasStock,
+    int page = 1,
+    int perPage = 25,
+  }) async {
+    productCalls.add(
+      _WarehouseProductCall(
+        search: search,
+        hasStock: hasStock,
+        page: page,
+        perPage: perPage,
+      ),
+    );
+    final filtered = search == null
+        ? _warehouseProducts
+        : _warehouseProducts
+              .where(
+                (p) => p.itemCode.contains(search) || p.name.contains(search),
+              )
+              .toList();
+    final start = (page - 1) * perPage;
+    return (
+      items: filtered.skip(start).take(perPage).toList(),
+      pagination: PaginationMeta(
+        currentPage: page,
+        perPage: perPage,
+        total: filtered.length,
+        lastPage: filtered.isEmpty
+            ? 1
+            : (filtered.length + perPage - 1) ~/ perPage,
+      ),
+      stockLocation: const StockLocation(
+        id: 2,
+        name: 'CC-02',
+        type: StockLocationType.external,
+      ),
+    );
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -751,6 +1250,13 @@ class _FakeProductsRepository implements ProductsRepository {
             type: StockLocationType.external,
             quantityPieces: 9,
             availablePieces: 7,
+          ),
+          ProductStockLocation(
+            id: 3,
+            name: 'CC-03',
+            type: StockLocationType.external,
+            quantityPieces: 4,
+            availablePieces: 2,
           ),
         ],
       ),
@@ -923,6 +1429,53 @@ final _completedSupplierWithDifference = [
         productName: 'Mobil',
         plannedPieces: 12,
         receivedPieces: 12,
+      ),
+    ],
+  ),
+];
+
+final _mutationAwaitingHandoverByWarehouse = [
+  const StockTransferOrder(
+    id: 5,
+    type: 'warehouse_to_store',
+    status: 'awaiting_handover',
+    statusLabel: 'Menunggu penyerahan',
+    fromLocationName: 'Gudang CC-02',
+    toLocationName: 'Store',
+    createdById: 9,
+    createdByName: 'Handoyo',
+    items: [
+      StockTransferOrderItem(
+        id: 1,
+        productId: 1,
+        productCode: 'KT-001',
+        productName: 'Boneka',
+        plannedPieces: 3,
+      ),
+    ],
+  ),
+];
+
+final _mutationAwaitingReceipt = [
+  const StockTransferOrder(
+    id: 6,
+    type: 'warehouse_to_store',
+    status: 'awaiting_receipt',
+    statusLabel: 'Menunggu penerimaan',
+    fromLocationName: 'Gudang CC-02',
+    toLocationName: 'Store',
+    createdById: 9,
+    createdByName: 'Handoyo',
+    handedOverById: 9,
+    handedOverByName: 'Handoyo',
+    items: [
+      StockTransferOrderItem(
+        id: 1,
+        productId: 1,
+        productCode: 'KT-001',
+        productName: 'Boneka',
+        plannedPieces: 3,
+        handedOverPieces: 3,
       ),
     ],
   ),
