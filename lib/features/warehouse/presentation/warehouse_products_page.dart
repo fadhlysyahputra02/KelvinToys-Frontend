@@ -20,10 +20,11 @@ import '../domain/warehouse_models.dart';
 /// masuk lewat kiriman supplier Admin Utama + checklist penerimaan.
 /// Nama/kode/harga/modal/status tidak bisa diubah dari sini.
 ///
-/// Koreksi qty naik/turun berlaku langsung sebagai koreksi stok
-/// gudang ini saja, tidak menarik/mengembalikan Store, dan Admin
-/// Utama ternotifikasi. Admin Gudang tidak bisa menghapus baris
-/// stok maupun mengoreksi qty menjadi 0 (minimal 1 pcs).
+/// Koreksi qty naik/turun berapapun wajib persetujuan Admin
+/// Utama (alasan singkat wajib); stok belum berubah selama
+/// menunggu dan Store tidak ikut berubah. Admin Gudang tidak
+/// bisa menghapus baris stok maupun mengoreksi qty menjadi 0
+/// (minimal 1 pcs).
 class WarehouseProductsPage extends ConsumerStatefulWidget {
   const WarehouseProductsPage({super.key});
 
@@ -101,7 +102,8 @@ class _WarehouseProductsPageState extends ConsumerState<WarehouseProductsPage> {
           .toList();
     });
     AppSnackBar.showSuccess(
-      'Qty ${updated.name} diperbarui dan tercatat untuk admin.',
+      'Pengajuan koreksi qty ${updated.name} terkirim. Stok belum '
+      'berubah, menunggu persetujuan Admin Utama.',
     );
   }
 
@@ -634,9 +636,10 @@ class _EditQtyResult {
   final WarehouseProduct? updatedProduct;
 }
 
-/// Edit qty absolut admin_gudang: koreksi langsung naik/turun
-/// stok gudang ini saja, Store tidak berubah, Admin Utama
-/// ternotifikasi. Qty minimal 1 pcs, tidak bisa 0.
+/// Edit qty absolut admin_gudang: pengajuan koreksi naik/turun
+/// stok gudang ini saja, wajib alasan singkat dan persetujuan
+/// Admin Utama; stok belum berubah selama menunggu, Store tidak
+/// berubah. Qty minimal 1 pcs, tidak bisa 0.
 class _SetExternalQtyDialog extends ConsumerStatefulWidget {
   const _SetExternalQtyDialog({required this.product});
 
@@ -668,7 +671,16 @@ class _SetExternalQtyDialogState extends ConsumerState<_SetExternalQtyDialog> {
   /// baris ber-qty minimal disisakan 1 pcs (backend menolak qty 0).
   bool get _isZeroQty => _countedQty < 1;
 
-  bool get _canSubmit => !_isSubmitting && !_belowBooked && !_isZeroQty;
+  bool get _isUnchanged => _countedQty == widget.product.sellableStock;
+
+  bool get _hasReason => _reasonController.text.trim().length >= 3;
+
+  bool get _canSubmit =>
+      !_isSubmitting &&
+      !_belowBooked &&
+      !_isZeroQty &&
+      !_isUnchanged &&
+      _hasReason;
 
   @override
   void initState() {
@@ -717,6 +729,12 @@ class _SetExternalQtyDialogState extends ConsumerState<_SetExternalQtyDialog> {
   }
 
   List<String> get _transferLines {
+    if (_isUnchanged) {
+      return [
+        'Qty sama dengan qty sekarang, tidak ada perubahan yang '
+            'perlu diajukan.',
+      ];
+    }
     if (_isZeroQty) {
       return [
         'Qty tidak boleh 0. Baris stok gudang luar minimal '
@@ -795,18 +813,27 @@ class _SetExternalQtyDialogState extends ConsumerState<_SetExternalQtyDialog> {
                   context,
                 ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
               ),
-              if (_isZeroQty || _belowBooked) ...[
+              if (_isZeroQty || _belowBooked || _isUnchanged) ...[
                 const SizedBox(height: 12),
                 _StoreTransferInfo(lines: _transferLines, isError: true),
               ],
+              const SizedBox(height: 12),
+              const _StoreTransferInfo(
+                lines: [
+                  'Stok belum berubah sampai Admin Utama menyetujui '
+                      'di menu Persetujuan Qty.',
+                ],
+              ),
               const SizedBox(height: 16),
               TextField(
+                key: const ValueKey('edit-qty-reason'),
                 controller: _reasonController,
                 maxLines: 3,
                 decoration: const InputDecoration(
-                  labelText: 'Alasan (opsional)',
+                  labelText: 'Alasan koreksi (wajib)',
                   hintText: 'Mis. hitung fisik gudang luar...',
                 ),
+                onChanged: (_) => setState(() {}),
               ),
               if (_formError != null) ...[
                 const SizedBox(height: 12),
@@ -826,7 +853,7 @@ class _SetExternalQtyDialogState extends ConsumerState<_SetExternalQtyDialog> {
         ),
         FilledButton(
           onPressed: _canSubmit ? _submit : null,
-          child: Text(_isSubmitting ? 'Menyimpan...' : 'Simpan Koreksi Qty'),
+          child: Text(_isSubmitting ? 'Mengirim...' : 'Ajukan Persetujuan'),
         ),
       ],
     );

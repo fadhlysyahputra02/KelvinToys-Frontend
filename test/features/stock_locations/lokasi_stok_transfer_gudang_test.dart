@@ -282,7 +282,7 @@ void main() {
     });
 
     testWidgets(
-      'admin gudang tidak bisa tambah barang, koreksi qty item existing jalan',
+      'admin gudang tidak bisa tambah barang, pengajuan koreksi qty jalan',
       (tester) async {
         final repository = await pumpPage(tester);
         // Item baru hanya masuk lewat kiriman supplier Admin Utama:
@@ -304,14 +304,30 @@ void main() {
         await tester.enterText(piecesField, '4');
         await tester.pump();
         expect(find.textContaining('Total qty baru: 4 pcs'), findsOneWidget);
-        await tester.tap(find.text('Simpan Koreksi Qty'));
+        expect(
+          find.textContaining('Stok belum berubah sampai Admin Utama'),
+          findsOneWidget,
+        );
+        // Tanpa alasan tombol pengajuan nonaktif.
+        final submitButton = tester.widget<FilledButton>(
+          find.widgetWithText(FilledButton, 'Ajukan Persetujuan'),
+        );
+        expect(submitButton.onPressed, isNull);
+        await tester.enterText(
+          find.byKey(const ValueKey('edit-qty-reason')),
+          'Hasil opname',
+        );
+        await tester.pump();
+        await tester.tap(find.text('Ajukan Persetujuan'));
         await tester.pumpAndSettle();
         expect(repository.setQtyCalls, 1);
         expect(repository.lastSetQty, 4);
       },
     );
 
-    testWidgets('edit qty turun: koreksi langsung tersimpan', (tester) async {
+    testWidgets('edit qty turun: pengajuan persetujuan terkirim', (
+      tester,
+    ) async {
       final repository = await pumpPage(tester);
       await tester.tap(find.text('Edit Qty'));
       await tester.pumpAndSettle();
@@ -319,7 +335,12 @@ void main() {
       await tester.enterText(piecesField, '4');
       await tester.pump();
       expect(find.textContaining('Total qty baru: 4 pcs'), findsOneWidget);
-      await tester.tap(find.text('Simpan Koreksi Qty'));
+      await tester.enterText(
+        find.byKey(const ValueKey('edit-qty-reason')),
+        'Koreksi rusak',
+      );
+      await tester.pump();
+      await tester.tap(find.text('Ajukan Persetujuan'));
       await tester.pumpAndSettle();
       expect(repository.setQtyCalls, 1);
       expect(repository.lastSetQty, 4);
@@ -338,16 +359,20 @@ void main() {
       expect(find.textContaining('Qty tidak boleh 0'), findsOneWidget);
       expect(find.textContaining('minimal disisakan 1 pcs'), findsOneWidget);
       final saveButton = tester.widget<FilledButton>(
-        find.widgetWithText(FilledButton, 'Simpan Koreksi Qty'),
+        find.widgetWithText(FilledButton, 'Ajukan Persetujuan'),
       );
       expect(saveButton.onPressed, isNull);
-      await tester.tap(find.text('Simpan Koreksi Qty'));
+      await tester.tap(find.text('Ajukan Persetujuan'));
       await tester.pumpAndSettle();
       expect(repository.setQtyCalls, 0);
-      // Qty 1 tetap bisa disimpan.
+      // Qty 1 tetap bisa diajukan dengan alasan.
       await tester.enterText(piecesField, '1');
+      await tester.enterText(
+        find.byKey(const ValueKey('edit-qty-reason')),
+        'Sisa 1 pcs',
+      );
       await tester.pump();
-      await tester.tap(find.text('Simpan Koreksi Qty'));
+      await tester.tap(find.text('Ajukan Persetujuan'));
       await tester.pumpAndSettle();
       expect(repository.setQtyCalls, 1);
       expect(repository.lastSetQty, 1);

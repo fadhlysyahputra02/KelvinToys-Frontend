@@ -122,6 +122,13 @@ const List<_ShellDestination> _adminDestinations = <_ShellDestination>[
     matchesPrefixes: <String>[AppRoutes.adminStockTransfer],
   ),
   _ShellDestination(
+    label: 'Persetujuan Qty',
+    route: AppRoutes.adminQtyApprovals,
+    icon: Icons.fact_check_outlined,
+    selectedIcon: Icons.fact_check,
+    matchesPrefixes: <String>[AppRoutes.adminQtyApprovals],
+  ),
+  _ShellDestination(
     label: 'Checklist Gudang',
     route: AppRoutes.adminWarehouseChecklists,
     icon: Icons.checklist_rounded,
@@ -235,6 +242,13 @@ const List<_ShellDestination> _warehouseDestinations = <_ShellDestination>[
     matchesPrefixes: <String>[AppRoutes.warehouseStockTransfer],
   ),
   _ShellDestination(
+    label: 'Persetujuan Qty',
+    route: AppRoutes.warehouseQtyApprovals,
+    icon: Icons.fact_check_outlined,
+    selectedIcon: Icons.fact_check,
+    matchesPrefixes: <String>[AppRoutes.warehouseQtyApprovals],
+  ),
+  _ShellDestination(
     label: 'Riwayat Stok',
     route: AppRoutes.warehouseStockMovements,
     icon: Icons.swap_vert_circle_outlined,
@@ -335,6 +349,13 @@ List<_ShellDestination> _employeeDestinations(UserAccount user) {
         icon: Icons.swap_horiz_outlined,
         selectedIcon: Icons.swap_horiz,
         matchesPrefixes: <String>[AppRoutes.warehouseStockTransfer],
+      ),
+      _ShellDestination(
+        label: 'Persetujuan Qty',
+        route: AppRoutes.warehouseQtyApprovals,
+        icon: Icons.fact_check_outlined,
+        selectedIcon: Icons.fact_check,
+        matchesPrefixes: <String>[AppRoutes.warehouseQtyApprovals],
       ),
       _ShellDestination(
         label: 'Riwayat Stok Gudang',
