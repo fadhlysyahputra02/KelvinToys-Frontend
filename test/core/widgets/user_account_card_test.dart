@@ -17,6 +17,7 @@ void main() {
       WidgetTester tester, {
       required double cardWidth,
       bool isActive = true,
+      bool withResetLogin = false,
     }) async {
       final tapped = <String>[];
       await tester.pumpWidget(
@@ -39,6 +40,9 @@ void main() {
                   onEditName: () => tapped.add('edit'),
                   onToggleStatus: () => tapped.add('toggle'),
                   onResetPassword: () => tapped.add('reset'),
+                  onResetLogin: withResetLogin
+                      ? () => tapped.add('reset-login')
+                      : null,
                   onDelete: () => tapped.add('delete'),
                 ),
               ),
@@ -115,6 +119,86 @@ void main() {
       }
       expect(rects.first.left, closeTo(16, 0.5));
       expect(rects.last.right, closeTo(1376 - 16, 0.5));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('mobile dengan Reset Login: 2+2 sejajar, Hapus selebar penuh', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(390, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final tapped = await pumpCard(
+        tester,
+        cardWidth: 358,
+        withResetLogin: true,
+      );
+
+      const resetLoginKey = ValueKey('user-account-action-reset-login');
+      expect(find.text('Reset Login'), findsOneWidget);
+      final edit = tester.getRect(find.byKey(actionKeys[0]));
+      final toggle = tester.getRect(find.byKey(actionKeys[1]));
+      final resetPassword = tester.getRect(find.byKey(actionKeys[2]));
+      final resetLogin = tester.getRect(find.byKey(resetLoginKey));
+      final delete = tester.getRect(find.byKey(actionKeys[3]));
+
+      // Dua baris pertama sama lebar/tinggi dan sejajar tepi.
+      for (final rect in [edit, toggle, resetPassword, resetLogin]) {
+        expect(rect.width, closeTo(edit.width, 0.5));
+        expect(rect.height, closeTo(48, 0.5));
+      }
+      expect(resetPassword.top, closeTo(resetLogin.top, 0.5));
+      expect(resetPassword.left, closeTo(edit.left, 0.5));
+      expect(resetLogin.right, closeTo(toggle.right, 0.5));
+      // Hapus di baris terakhir selebar penuh, sejajar kedua tepi.
+      expect(delete.top, greaterThan(resetPassword.bottom));
+      expect(delete.left, closeTo(edit.left, 0.5));
+      expect(delete.right, closeTo(toggle.right, 0.5));
+      expect(delete.height, closeTo(48, 0.5));
+
+      await tester.tap(find.byKey(resetLoginKey));
+      await tester.pump();
+      expect(tapped, ['reset-login']);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'card lebar web dengan Reset Login: 5 tombol satu baris sejajar',
+      (tester) async {
+        tester.view.physicalSize = const Size(1440, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await pumpCard(tester, cardWidth: 1376, withResetLogin: true);
+
+        final rects = [
+          for (final key in [
+            actionKeys[0],
+            actionKeys[1],
+            actionKeys[2],
+            const ValueKey('user-account-action-reset-login'),
+            actionKeys[3],
+          ])
+            tester.getRect(find.byKey(key)),
+        ];
+        for (final rect in rects) {
+          expect(rect.width, closeTo(rects.first.width, 0.5));
+          expect(rect.height, closeTo(48, 0.5));
+          expect(rect.top, closeTo(rects.first.top, 0.5));
+        }
+        expect(rects.first.left, closeTo(16, 0.5));
+        expect(rects.last.right, closeTo(1376 - 16, 0.5));
+        expect(find.text('Reset Login'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('tanpa Reset Login: tombolnya tidak tampil', (tester) async {
+      tester.view.physicalSize = const Size(390, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pumpCard(tester, cardWidth: 358);
+
+      expect(find.text('Reset Login'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 

@@ -244,6 +244,21 @@ class EmployeesController extends Notifier<EmployeesState> {
     }
   }
 
+  /// Reset session login karyawan (keluar dari semua perangkat,
+  /// login ulang dengan username/password yang sama). Mengembalikan
+  /// pesan hasil backend, atau `null` bila sedang ada proses lain.
+  Future<String?> resetEmployeeSession({required int id}) async {
+    if (state.isSubmitting) return null;
+    state = state.copyWith(isSubmitting: true);
+    try {
+      return await ref
+          .read(employeesRepositoryProvider)
+          .resetEmployeeSession(id: id);
+    } finally {
+      state = state.copyWith(isSubmitting: false);
+    }
+  }
+
   /// Hapus akun lalu muat ulang daftar sesuai filter saat ini.
   Future<String?> deleteEmployee({required int id}) async {
     if (state.isSubmitting) return null;

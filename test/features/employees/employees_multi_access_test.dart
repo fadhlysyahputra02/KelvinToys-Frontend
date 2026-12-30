@@ -83,6 +83,8 @@ class _FakeEmployeesRepository implements EmployeesRepository {
   List<UserAccount> items = const <UserAccount>[];
   Map<String, dynamic>? lastCreate;
   Map<String, dynamic>? lastUpdate;
+  final List<int> resetSessionIds = <int>[];
+  ApiFailure? resetSessionFailure;
 
   @override
   Future<({List<UserAccount> items, PaginationMeta pagination})>
@@ -168,6 +170,14 @@ class _FakeEmployeesRepository implements EmployeesRepository {
         );
     items = items.map((item) => item.id == id ? updated : item).toList();
     return updated;
+  }
+
+  @override
+  Future<String> resetEmployeeSession({required int id}) async {
+    resetSessionIds.add(id);
+    final failure = resetSessionFailure;
+    if (failure != null) throw failure;
+    return 'Session login karyawan berhasil direset.';
   }
 
   @override
@@ -268,6 +278,14 @@ class _CapturingApiClient extends ApiClient {
             'last_page': 1,
           },
         },
+      };
+    }
+    if (path.endsWith('/reset-session')) {
+      // Pesan hasil di tingkat atas envelope, seperti kontrak backend.
+      return <String, dynamic>{
+        'success': true,
+        'message': 'Session login karyawan berhasil direset.',
+        'data': <String, dynamic>{},
       };
     }
     if (path.endsWith('/reset-password') || method == 'DELETE') {
@@ -521,6 +539,8 @@ void main() {
       expect(client.bodies.last?['is_active'], isFalse);
 
       await repo.resetEmployeePassword(id: 7, password: 'baru12345');
+      final resetSessionMessage = await repo.resetEmployeeSession(id: 7);
+      expect(resetSessionMessage, 'Session login karyawan berhasil direset.');
       await repo.deleteEmployee(id: 7);
 
       expect(client.calls, <String>[
@@ -529,18 +549,21 @@ void main() {
         'PATCH /admin/employees/7',
         'PATCH /admin/employees/7',
         'POST /admin/employees/7/reset-password',
+        'POST /admin/employees/7/reset-session',
         'DELETE /admin/employees/7',
       ]);
     });
   });
 
   group('halaman Akun Karyawan', () {
-    Future<_FakeEmployeesRepository> pumpPage(WidgetTester tester) async {
+    Future<_FakeEmployeesRepository> pumpPage(
+      WidgetTester tester, {
+      List<UserAccount> items = const <UserAccount>[_salesWarehouseAdminUser],
+    }) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      final repo = _FakeEmployeesRepository()
-        ..items = const <UserAccount>[_salesWarehouseAdminUser];
+      final repo = _FakeEmployeesRepository()..items = items;
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
@@ -571,6 +594,95 @@ void main() {
       // Checklist akses gudang store lama sudah tidak ada.
       expect(find.text('Gudang'), findsNothing);
       expect(find.text('Ubah Akun'), findsOneWidget);
+      expect(find.text('Reset Login'), findsOneWidget);
+    });
+
+    testWidgets(
+      'Reset Login: dialog jelas nama+username, sukses snackbar backend',
+      (tester) async {
+        final repo = await pumpPage(tester);
+
+        await tester.tap(find.text('Reset Login'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Reset Login?'), findsOneWidget);
+        expect(
+          find.textContaining('Reset session login untuk "Karyawan Multi"'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('(multi)'), findsOneWidget);
+        expect(
+          find.textContaining('keluar dari semua perangkat'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining(
+            'login ulang memakai username dan password yang sama',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('Data akun dan password tidak berubah'),
+          findsOneWidget,
+        );
+        // Belum ada panggilan sebelum konfirmasi.
+        expect(repo.resetSessionIds, isEmpty);
+
+        await tester.tap(find.widgetWithText(FilledButton, 'Reset Login'));
+        await tester.pumpAndSettle();
+
+        expect(repo.resetSessionIds, <int>[7]);
+        expect(
+          find.text('Session login karyawan berhasil direset.'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets('Reset Login batal: tidak memanggil backend', (tester) async {
+      final repo = await pumpPage(tester);
+
+      await tester.tap(find.text('Reset Login'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Batal'));
+      await tester.pumpAndSettle();
+
+      expect(repo.resetSessionIds, isEmpty);
+      expect(find.text('Reset Login?'), findsNothing);
+    });
+
+    testWidgets('Reset Login gagal: snackbar pesan backend', (tester) async {
+      final repo = await pumpPage(tester);
+      repo.resetSessionFailure = const ForbiddenFailure(
+        message: 'Akun ini tidak dapat direset loginnya.',
+      );
+
+      await tester.tap(find.text('Reset Login'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Reset Login'));
+      await tester.pumpAndSettle();
+
+      expect(repo.resetSessionIds, <int>[7]);
+      expect(
+        find.text('Akun ini tidak dapat direset loginnya.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Reset Login tidak tampil untuk akun admin utama sendiri', (
+      tester,
+    ) async {
+      await pumpPage(
+        tester,
+        items: const <UserAccount>[_adminUser, _salesWarehouseAdminUser],
+      );
+
+      // Hanya karyawan lain yang punya tombol Reset Login.
+      expect(find.text('Reset Login'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('user-account-action-reset-login')),
+        findsOneWidget,
+      );
     });
 
     testWidgets('form checklist: Admin Gudang wajib pilih gudang luar', (
