@@ -11,6 +11,7 @@ import '../../sales_management/domain/sales_page_result.dart';
 /// - `GET/POST /admin/employees`
 /// - `PATCH/DELETE /admin/employees/{id}`
 /// - `POST /admin/employees/{id}/reset-password`
+/// - `POST /admin/employees/{id}/reset-session`
 /// - body create `{name, username, password, accesses, stock_location_id?}`
 ///   dengan `accesses` subset `["sales", "admin_gudang"]` (akses
 ///   gudang store lama `warehouse` sudah dihapus; respons lama yang
@@ -58,6 +59,12 @@ abstract interface class EmployeesRepository {
     required int id,
     required String password,
   });
+
+  /// Reset session login karyawan: seluruh sesi aktifnya dicabut
+  /// sehingga ia keluar dari semua perangkat dan harus login ulang
+  /// dengan username/password yang sama. Data akun dan password
+  /// tidak berubah. Mengembalikan pesan hasil backend.
+  Future<String> resetEmployeeSession({required int id});
 
   /// Mengembalikan pesan hasil backend (terhapus permanen, atau
   /// dinonaktifkan bila akun sudah memiliki riwayat).
@@ -198,6 +205,16 @@ class ApiEmployeesRepository implements EmployeesRepository {
   }
 
   @override
+  Future<String> resetEmployeeSession({required int id}) async {
+    final json = await _apiClient.post('$baseEndpoint/$id/reset-session');
+    return _message(
+      json,
+      'Session login akun karyawan berhasil direset. Akun tersebut '
+      'keluar dari semua perangkat dan harus login ulang.',
+    );
+  }
+
+  @override
   Future<String> deleteEmployee({required int id}) async {
     final json = await _apiClient.delete('$baseEndpoint/$id');
     return _message(json, 'Akun karyawan berhasil diproses.');
@@ -235,6 +252,14 @@ class ApiEmployeesRepository implements EmployeesRepository {
         return 'Akun karyawan memiliki riwayat sehingga dinonaktifkan '
             'agar riwayat tetap utuh.';
       }
+    }
+    // Pesan hasil backend juga bisa berada di `message` tingkat atas
+    // envelope; tampilkan apa adanya.
+    final topLevelMessage = json is Map<String, dynamic>
+        ? json['message']
+        : null;
+    if (topLevelMessage is String && topLevelMessage.trim().isNotEmpty) {
+      return topLevelMessage.trim();
     }
     return fallback;
   }

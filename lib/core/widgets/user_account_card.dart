@@ -14,6 +14,7 @@ class UserAccountCard extends StatelessWidget {
     required this.onToggleStatus,
     required this.onResetPassword,
     required this.onDelete,
+    this.onResetLogin,
     this.editLabel = 'Ubah Nama',
     this.showAccesses = false,
     super.key,
@@ -25,6 +26,11 @@ class UserAccountCard extends StatelessWidget {
   final VoidCallback onToggleStatus;
   final VoidCallback onResetPassword;
   final VoidCallback onDelete;
+
+  /// Aksi Reset Login (reset session login karyawan). Opsional:
+  /// hanya halaman Akun Karyawan yang menampilkannya, dan tidak
+  /// untuk akun admin utama sendiri.
+  final VoidCallback? onResetLogin;
 
   /// Label tombol ubah; halaman Akun Karyawan memakai `Ubah Akun`
   /// karena formnya juga mengubah gabungan akses.
@@ -133,6 +139,7 @@ class UserAccountCard extends StatelessWidget {
               onEditName: onEditName,
               onToggleStatus: onToggleStatus,
               onResetPassword: onResetPassword,
+              onResetLogin: onResetLogin,
               onDelete: onDelete,
             ),
           ],
@@ -144,8 +151,10 @@ class UserAccountCard extends StatelessWidget {
 
 /// Area aksi card akun: grid tombol sama lebar dan sama tinggi yang
 /// tepinya sejajar penuh dengan isi card. Card sempit (mobile) memakai
-/// grid 2x2, card lebar (web) satu baris 4 tombol. Jumlah kolom
-/// ditentukan dari lebar card aktual, bukan lebar layar.
+/// grid 2 kolom (4 aksi menjadi 2x2; 5 aksi dengan Reset Login
+/// menjadi 2+2 lalu Hapus selebar penuh di baris terakhir), card
+/// lebar (web) satu baris semua tombol. Jumlah kolom ditentukan dari
+/// lebar card aktual, bukan lebar layar.
 class _UserAccountActions extends StatelessWidget {
   const _UserAccountActions({
     required this.account,
@@ -154,6 +163,7 @@ class _UserAccountActions extends StatelessWidget {
     required this.onEditName,
     required this.onToggleStatus,
     required this.onResetPassword,
+    required this.onResetLogin,
     required this.onDelete,
   });
 
@@ -163,6 +173,7 @@ class _UserAccountActions extends StatelessWidget {
   final VoidCallback onEditName;
   final VoidCallback onToggleStatus;
   final VoidCallback onResetPassword;
+  final VoidCallback? onResetLogin;
   final VoidCallback onDelete;
 
   static const double _gap = 10;
@@ -207,6 +218,16 @@ class _UserAccountActions extends StatelessWidget {
         foregroundColor: colorScheme.onSurface,
         borderColor: colorScheme.outlineVariant,
       ),
+      if (onResetLogin != null)
+        _UserAccountAction(
+          key: const ValueKey('user-account-action-reset-login'),
+          icon: Icons.logout_outlined,
+          label: 'Reset Login',
+          onPressed: isBusy ? null : onResetLogin,
+          backgroundColor: colorScheme.surfaceContainerLow,
+          foregroundColor: colorScheme.onSurface,
+          borderColor: colorScheme.outlineVariant,
+        ),
       _UserAccountAction(
         key: const ValueKey('user-account-action-delete'),
         icon: Icons.delete_outline,
@@ -220,9 +241,15 @@ class _UserAccountActions extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        // Satu baris 4 hanya bila tiap tombol masih cukup lebar untuk
-        // label terpanjang ("Reset Password") tanpa terjepit.
-        final columns = constraints.maxWidth >= 640 ? 4 : 2;
+        // Satu baris semua tombol hanya bila tiap tombol masih cukup
+        // lebar untuk label terpanjang ("Reset Password") tanpa
+        // terjepit: 4 tombol mulai 640px, 5 tombol (dengan Reset
+        // Login) mulai 800px. Di bawah itu grid 2 kolom; sisa satu
+        // tombol di baris terakhir (Hapus) selebar penuh sejajar tepi.
+        final oneRowMinWidth = actions.length > 4 ? 800.0 : 640.0;
+        final columns = constraints.maxWidth >= oneRowMinWidth
+            ? actions.length
+            : 2;
         final rows = <Widget>[];
         for (var start = 0; start < actions.length; start += columns) {
           final rowActions = actions.skip(start).take(columns).toList();

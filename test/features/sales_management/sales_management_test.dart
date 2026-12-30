@@ -55,6 +55,7 @@ class _FakeEmployeesRepository implements EmployeesRepository {
   int updateCalls = 0;
   int updateStatusCalls = 0;
   int resetPasswordCalls = 0;
+  int resetSessionCalls = 0;
   int deleteCalls = 0;
 
   /// Bila true, backend menonaktifkan akun karena sudah berriwayat.
@@ -156,6 +157,13 @@ class _FakeEmployeesRepository implements EmployeesRepository {
   }) async {
     resetPasswordCalls++;
     return 'Password akun karyawan berhasil direset.';
+  }
+
+  @override
+  Future<String> resetEmployeeSession({required int id}) async {
+    resetSessionCalls++;
+    _throwIfError();
+    return 'Session login karyawan berhasil direset.';
   }
 
   @override

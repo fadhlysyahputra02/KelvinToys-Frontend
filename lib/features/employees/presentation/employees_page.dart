@@ -11,6 +11,7 @@ import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
 import '../../../core/widgets/user_account_card.dart';
 import '../../auth/domain/user_account.dart';
+import '../../auth/presentation/auth_controller.dart';
 import '../../stock_locations/domain/stock_location.dart';
 import 'employees_controller.dart';
 
@@ -19,7 +20,8 @@ import 'employees_controller.dart';
 /// Daftar semua akun karyawan beserta label aksesnya, satu form
 /// nama/username/password + checklist akses Sales dan/atau Admin
 /// Gudang (Admin Gudang wajib memilih gudang luar), edit tambah/kurangi
-/// akses, reset password, aktif/nonaktif, dan hapus.
+/// akses, reset password, reset login (reset session), aktif/nonaktif,
+/// dan hapus.
 class EmployeesPage extends ConsumerStatefulWidget {
   const EmployeesPage({
     this.queryParameters = const <String, String>{},
@@ -264,10 +266,63 @@ class _EmployeesPageState extends ConsumerState<EmployeesPage> {
     }
   }
 
+  Future<void> _confirmResetLogin(UserAccount account) async {
+    if (_isOffline) {
+      AppSnackBar.showError(
+        'API tidak dapat dijangkau. Periksa koneksi terlebih dahulu '
+        'sebelum mereset login akun.',
+        context: context,
+      );
+      return;
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Reset Login?'),
+        content: Text(
+          'Reset session login untuk "${account.name}" '
+          '(${account.username})?\n\n'
+          'Akun ini akan keluar dari semua perangkat dan harus login '
+          'ulang memakai username dan password yang sama. '
+          'Data akun dan password tidak berubah.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Reset Login'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    try {
+      final message = await ref
+          .read(employeesControllerProvider.notifier)
+          .resetEmployeeSession(id: account.id);
+      if (!mounted || message == null || message.isEmpty) return;
+      AppSnackBar.showSuccess(message, context: context);
+    } on ApiFailure catch (failure) {
+      if (!mounted) return;
+      AppSnackBar.showError(failure.message, context: context);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(employeesControllerProvider);
     final controller = ref.read(employeesControllerProvider.notifier);
+    // Reset Login tidak ditampilkan untuk akun admin utama sendiri
+    // bila akun itu ikut muncul di daftar.
+    final authState = ref.watch(authControllerProvider);
+    final currentUserId = authState is AuthAuthenticated
+        ? authState.user.id
+        : null;
     final isCompactViewport =
         ResponsiveBreakpoints.of(context) == ScreenSizeClass.compact;
 
@@ -360,6 +415,9 @@ class _EmployeesPageState extends ConsumerState<EmployeesPage> {
                       onEditName: () => _openEditDialog(account),
                       onToggleStatus: () => _confirmToggleStatus(account),
                       onResetPassword: () => _openResetPasswordDialog(account),
+                      onResetLogin: account.id == currentUserId
+                          ? null
+                          : () => _confirmResetLogin(account),
                       onDelete: () => _confirmDelete(account),
                     ),
                   ),
