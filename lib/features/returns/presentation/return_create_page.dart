@@ -145,13 +145,17 @@ class _ReturnCreatePageState extends ConsumerState<ReturnCreatePage> {
     super.dispose();
   }
 
-  Future<void> _loadReturnable() async {
+  Future<void> _loadReturnable({bool isRefresh = false}) async {
     final auth = ref.read(authControllerProvider);
     if (auth is! AuthAuthenticated) return;
     final userId = auth.user.id;
 
     setState(() {
-      _isLoading = true;
+      // Refresh tidak mengosongkan form menjadi spinner penuh:
+      // qty/alasan/catatan yang sudah diisi tetap tampil.
+      if (!isRefresh || _sale == null) {
+        _isLoading = true;
+      }
       _loadError = null;
     });
 
@@ -177,7 +181,11 @@ class _ReturnCreatePageState extends ConsumerState<ReturnCreatePage> {
         _sale = sale;
         _isLoading = false;
       });
-      await _draftCoordinator.checkForRecoverableDraft();
+      if (isRefresh) {
+        await _fetchPreview();
+      } else {
+        await _draftCoordinator.checkForRecoverableDraft();
+      }
     } on ApiFailure catch (failure) {
       if (!mounted) return;
       setState(() {
@@ -185,6 +193,12 @@ class _ReturnCreatePageState extends ConsumerState<ReturnCreatePage> {
         _isLoading = false;
       });
     }
+  }
+
+  /// Pull-to-refresh / ikon refresh app bar.
+  Future<void> _refreshPage() async {
+    if (_isSubmitting || _isPreviewing) return;
+    await _loadReturnable(isRefresh: true);
   }
 
   List<Map<String, dynamic>> _selectedReturnItems() {
@@ -497,6 +511,7 @@ class _ReturnCreatePageState extends ConsumerState<ReturnCreatePage> {
       body: SafeArea(
         child: ResponsiveCenterContainer(
           maxWidth: 960,
+          onRefresh: _refreshPage,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

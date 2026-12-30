@@ -745,7 +745,7 @@ class _OrderFinalizePageState extends ConsumerState<OrderFinalizePage> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Tetapkan modal barang berikut melalui menu Barang & Stok terlebih dahulu, lalu tekan Muat Ulang Preview:',
+                      'Tetapkan modal barang berikut melalui menu Barang & Stok terlebih dahulu, lalu muat ulang preview (tarik halaman ke bawah, atau ikon refresh di app bar web):',
                       style: TextStyle(color: colorScheme.onErrorContainer),
                     ),
                     ...p.unsetCostItems.map(

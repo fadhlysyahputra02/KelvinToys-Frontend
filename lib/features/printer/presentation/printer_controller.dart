@@ -172,7 +172,7 @@ class PrinterController extends Notifier<PrinterSettingsState> {
             hasLoaded: true,
             message:
                 'Bluetooth belum menyala. Nyalakan Bluetooth, lalu '
-                'tekan Muat Ulang.',
+                'tarik halaman ke bawah untuk memuat ulang.',
           );
           return;
         case BluetoothRadioStatus.permissionDenied:

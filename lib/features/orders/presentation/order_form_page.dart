@@ -649,6 +649,21 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
     }
   }
 
+  /// Pull-to-refresh / ikon refresh app bar. Pesanan tersimpan yang
+  /// belum diubah dimuat ulang penuh dari server; bila ada isian
+  /// belum tersimpan (atau pesanan baru), hanya ketersediaan/harga
+  /// tiap baris yang diperbarui supaya isian tidak tertimpa.
+  Future<void> _refreshPage() async {
+    if (_isSubmitting || _isLoading) return;
+    if (_orderId != null && !_hasUnsavedChanges) {
+      await _loadExistingOrder();
+    } else if (_lines.isNotEmpty) {
+      await _refreshLineAvailability();
+    } else {
+      await ref.read(authControllerProvider.notifier).checkActiveSession();
+    }
+  }
+
   Future<void> _refreshSingleLineAvailability(int productId) async {
     final line = _lines.where((l) => l.productId == productId).firstOrNull;
     if (line == null) return;
@@ -1670,6 +1685,7 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage>
         body: SafeArea(
           child: ResponsiveCenterContainer(
             maxWidth: 960,
+            onRefresh: _refreshPage,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

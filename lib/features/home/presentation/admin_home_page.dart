@@ -187,11 +187,7 @@ class _DashboardError extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh_rounded),
-              label: const Text('Coba Lagi'),
-            ),
+            FilledButton(onPressed: onRetry, child: const Text('Coba Lagi')),
           ],
         ),
       ),

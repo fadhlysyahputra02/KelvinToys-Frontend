@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -18,6 +19,7 @@ import '../navigation/navigation_guard.dart';
 import '../network/connection_status.dart';
 import '../theme/app_theme.dart';
 import 'brand_logo.dart';
+import 'page_refresh.dart';
 import 'responsive_layout.dart';
 import 'status_badge.dart';
 
@@ -393,12 +395,19 @@ class AppShell extends ConsumerStatefulWidget {
     required this.location,
     required this.child,
     this.uri,
+    this.showPageRefreshButton = kIsWeb,
     super.key,
   });
 
   final String location;
   final Uri? uri;
   final Widget child;
+
+  /// Ikon refresh halaman aktif di app bar paling atas, di sebelah
+  /// keterangan role. Hanya web: di APK/mobile refresh dilakukan
+  /// dengan menarik halaman ke bawah, jadi ikon ini tidak tampil.
+  /// Dapat dioverride untuk pengujian.
+  final bool showPageRefreshButton;
 
   @override
   ConsumerState<AppShell> createState() => _AppShellState();
@@ -607,86 +616,97 @@ class _AppShellState extends ConsumerState<AppShell> {
 
     _syncNavigationHistory();
 
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) => _handleShellSystemBack(didPop),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final sizeClass = ResponsiveBreakpoints.ofWidth(constraints.maxWidth);
-          final showMobileBottomNav =
-              sizeClass == ScreenSizeClass.compact &&
-              AppRoutes.isTopLevelLocation(widget.location);
+    return PageRefreshScope(
+      child: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) => _handleShellSystemBack(didPop),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final sizeClass = ResponsiveBreakpoints.ofWidth(
+              constraints.maxWidth,
+            );
+            final showMobileBottomNav =
+                sizeClass == ScreenSizeClass.compact &&
+                AppRoutes.isTopLevelLocation(widget.location);
 
-          return Scaffold(
-            bottomNavigationBar: showMobileBottomNav
-                ? _buildMobileBottomNav(destinations, activeIndex, unreadCount)
-                : null,
-            body: Stack(
-              children: [
-                Row(
-                  children: [
-                    if (sizeClass == ScreenSizeClass.expanded)
-                      _DesktopSidebar(
-                        destinations: destinations,
-                        activeIndex: activeIndex,
-                        user: user,
-                        unreadCount: unreadCount,
-                        onSelect: _navigateWithGuard,
-                      )
-                    else if (sizeClass == ScreenSizeClass.medium)
-                      _MediumNavigationRail(
-                        destinations: destinations,
-                        activeIndex: activeIndex,
-                        unreadCount: unreadCount,
-                        onSelect: _navigateWithGuard,
-                      ),
-                    Expanded(
-                      child: Column(
-                        children: [
-                          _ShellTopBar(
-                            user: user,
-                            isCompact: sizeClass == ScreenSizeClass.compact,
-                            isLoggingOut: _isLoggingOut,
-                            onLogout: _logout,
-                            isNotificationsSelected:
-                                widget.location ==
-                                    AppRoutes.salesNotifications ||
-                                widget.location ==
-                                    AppRoutes.warehouseNotifications ||
-                                widget.location == AppRoutes.adminNotifications,
-                            onOpenNotifications: () => _navigateWithGuard(
-                              user == null
-                                  ? AppRoutes.salesNotifications
-                                  : AppRoutes.notificationsForUser(
-                                      user,
-                                      currentLocation: widget.location,
-                                    ),
+            return Scaffold(
+              bottomNavigationBar: showMobileBottomNav
+                  ? _buildMobileBottomNav(
+                      destinations,
+                      activeIndex,
+                      unreadCount,
+                    )
+                  : null,
+              body: Stack(
+                children: [
+                  Row(
+                    children: [
+                      if (sizeClass == ScreenSizeClass.expanded)
+                        _DesktopSidebar(
+                          destinations: destinations,
+                          activeIndex: activeIndex,
+                          user: user,
+                          unreadCount: unreadCount,
+                          onSelect: _navigateWithGuard,
+                        )
+                      else if (sizeClass == ScreenSizeClass.medium)
+                        _MediumNavigationRail(
+                          destinations: destinations,
+                          activeIndex: activeIndex,
+                          unreadCount: unreadCount,
+                          onSelect: _navigateWithGuard,
+                        ),
+                      Expanded(
+                        child: Column(
+                          children: [
+                            _ShellTopBar(
+                              user: user,
+                              showPageRefreshButton:
+                                  widget.showPageRefreshButton,
+                              isCompact: sizeClass == ScreenSizeClass.compact,
+                              isLoggingOut: _isLoggingOut,
+                              onLogout: _logout,
+                              isNotificationsSelected:
+                                  widget.location ==
+                                      AppRoutes.salesNotifications ||
+                                  widget.location ==
+                                      AppRoutes.warehouseNotifications ||
+                                  widget.location ==
+                                      AppRoutes.adminNotifications,
+                              onOpenNotifications: () => _navigateWithGuard(
+                                user == null
+                                    ? AppRoutes.salesNotifications
+                                    : AppRoutes.notificationsForUser(
+                                        user,
+                                        currentLocation: widget.location,
+                                      ),
+                              ),
                             ),
-                          ),
-                          const _ShellStatusNoticeBar(),
-                          Expanded(
-                            child: Builder(
-                              builder: (bodyContext) {
-                                final media = MediaQuery.of(bodyContext);
-                                return MediaQuery(
-                                  data: media
-                                      .removePadding(removeTop: true)
-                                      .removeViewInsets(removeBottom: true),
-                                  child: widget.child,
-                                );
-                              },
+                            const _ShellStatusNoticeBar(),
+                            Expanded(
+                              child: Builder(
+                                builder: (bodyContext) {
+                                  final media = MediaQuery.of(bodyContext);
+                                  return MediaQuery(
+                                    data: media
+                                        .removePadding(removeTop: true)
+                                        .removeViewInsets(removeBottom: true),
+                                    child: widget.child,
+                                  );
+                                },
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-                const NotificationToastOverlay(),
-              ],
-            ),
-          );
-        },
+                    ],
+                  ),
+                  const NotificationToastOverlay(),
+                ],
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -785,6 +805,7 @@ Widget _destinationIcon(
 class _ShellTopBar extends ConsumerWidget {
   const _ShellTopBar({
     required this.user,
+    required this.showPageRefreshButton,
     required this.isCompact,
     required this.isLoggingOut,
     required this.onLogout,
@@ -793,6 +814,7 @@ class _ShellTopBar extends ConsumerWidget {
   });
 
   final UserAccount? user;
+  final bool showPageRefreshButton;
   final bool isCompact;
   final bool isLoggingOut;
   final VoidCallback onLogout;
@@ -936,6 +958,10 @@ class _ShellTopBar extends ConsumerWidget {
                 ],
                 const SizedBox(width: 8),
               ],
+              if (showPageRefreshButton) ...[
+                const _AppBarPageRefreshButton(),
+                const SizedBox(width: 4),
+              ],
               NotificationBellButton(
                 isSelected: isNotificationsSelected,
                 onTap: onOpenNotifications,
@@ -964,6 +990,62 @@ class _ShellTopBar extends ConsumerWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Ikon refresh di app bar paling atas (web saja), di sebelah
+/// keterangan role. Memuat ulang data halaman yang sedang dibuka
+/// lewat handler yang didaftarkan halaman itu sendiri; di
+/// APK/mobile ikon ini tidak tampil karena refresh dilakukan
+/// dengan menarik halaman ke bawah.
+class _AppBarPageRefreshButton extends StatelessWidget {
+  const _AppBarPageRefreshButton();
+
+  @override
+  Widget build(BuildContext context) {
+    final registry = PageRefreshScope.maybeOf(context);
+    if (registry == null) return const SizedBox.shrink();
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return ListenableBuilder(
+      listenable: registry,
+      builder: (context, _) {
+        final enabled = registry.hasHandler && !registry.isRefreshing;
+        return Tooltip(
+          message: 'Muat ulang halaman ini',
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(12),
+            child: InkWell(
+              key: const ValueKey<String>('appbar-refresh-button'),
+              borderRadius: BorderRadius.circular(12),
+              onTap: enabled ? registry.refreshCurrentPage : null,
+              child: SizedBox(
+                width: 40,
+                height: 40,
+                child: Center(
+                  child: registry.isRefreshing
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Icon(
+                          Icons.refresh_rounded,
+                          size: 20,
+                          color: enabled
+                              ? colorScheme.onSurfaceVariant
+                              : colorScheme.onSurfaceVariant.withValues(
+                                  alpha: 0.4,
+                                ),
+                        ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

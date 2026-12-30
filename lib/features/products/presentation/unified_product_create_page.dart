@@ -15,6 +15,7 @@ import '../../../core/utils/idempotency_key.dart';
 import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
+import '../../auth/presentation/auth_controller.dart';
 import '../../inventory/domain/stock_receipt.dart';
 import '../data/products_repository.dart';
 
@@ -264,6 +265,14 @@ class _UnifiedProductCreatePageState
       }
     });
     _draftCoordinator.scheduleAutosave();
+  }
+
+  /// Pull-to-refresh / ikon refresh app bar: form barang baru tidak
+  /// punya data server untuk dimuat ulang, jadi cukup periksa sesi
+  /// aktif; seluruh isian dipertahankan.
+  Future<void> _refreshPage() async {
+    if (_isSubmitting) return;
+    await ref.read(authControllerProvider.notifier).checkActiveSession();
   }
 
   Future<void> _submit() async {
@@ -579,6 +588,7 @@ class _UnifiedProductCreatePageState
         body: SafeArea(
           child: ResponsiveCenterContainer(
             maxWidth: 820,
+            onRefresh: _refreshPage,
             child: Form(
               key: _formKey,
               child: Column(

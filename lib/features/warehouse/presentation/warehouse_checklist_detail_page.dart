@@ -202,11 +202,19 @@ class _WarehouseChecklistDetailPageState
     final theme = Theme.of(context);
 
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return ResponsiveCenterContainer(
+        maxWidth: 1440,
+        onRefresh: _load,
+        child: const Padding(
+          padding: EdgeInsets.all(40),
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      );
     }
     if (_error != null || _detail == null) {
       return ResponsiveCenterContainer(
         maxWidth: 1440,
+        onRefresh: _load,
         child: Card(
           color: theme.colorScheme.errorContainer,
           child: Padding(

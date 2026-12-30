@@ -116,9 +116,6 @@ class _State extends ConsumerState<StockTransferOrdersPage> {
                 ? 'Kirim stok ke gudang luar atau mutasi gudang luar '
                       'ke Store, lalu pantau riwayat terbarunya di sini.'
                 : null,
-            // Refresh menempel sejajar kanan judul, bukan sendirian di
-            // baris tombol aksi.
-            titleTrailing: _RefreshButton(onPressed: _load),
           ),
           if (isAdmin) ...[
             _TransferActionButtons(
@@ -165,35 +162,6 @@ class _State extends ConsumerState<StockTransferOrdersPage> {
                 ),
               ),
         ],
-      ),
-    );
-  }
-}
-
-/// Tombol refresh lingkaran yang menempel sejajar kanan judul halaman
-/// (lewat [PageHeader.titleTrailing]), selaras gaya tombol back.
-class _RefreshButton extends StatelessWidget {
-  const _RefreshButton({required this.onPressed});
-
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: 'Muat ulang',
-      child: Material(
-        color: AppTheme.orangeSoftTint,
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onPressed,
-          customBorder: const CircleBorder(),
-          child: const SizedBox(
-            width: 44,
-            height: 44,
-            child: Icon(Icons.refresh, size: 20, color: AppTheme.deepOrange),
-          ),
-        ),
       ),
     );
   }
@@ -494,7 +462,6 @@ class _HistoryState extends ConsumerState<StockTransferHistoryPage> {
                 : null,
             onBack: () => _back(isAdmin),
             backTooltip: 'Kembali ke Transfer Stok',
-            titleTrailing: _RefreshButton(onPressed: _load),
           ),
           // Filter jenis + status selalu sama lebar: berdampingan
           // full kanan-kiri di layar lebar, bertumpuk full-width
@@ -720,7 +687,12 @@ class _CreateState extends ConsumerState<StockTransferCreatePage> {
           .toList();
       setState(() {
         _warehouses = warehouses;
-        _warehouseId = warehouses.isEmpty ? null : warehouses.first.id;
+        // Refresh mempertahankan gudang yang sedang dipilih selama
+        // masih ada; baris barang dan catatan tidak disentuh.
+        final selectedStillExists = warehouses.any((w) => w.id == _warehouseId);
+        if (!selectedStillExists) {
+          _warehouseId = warehouses.isEmpty ? null : warehouses.first.id;
+        }
         _loadingWarehouses = false;
       });
     } on ApiFailure catch (e) {
@@ -729,6 +701,18 @@ class _CreateState extends ConsumerState<StockTransferCreatePage> {
         _warehouseError = e;
         _loadingWarehouses = false;
       });
+    }
+  }
+
+  /// Pull-to-refresh / ikon refresh app bar: daftar gudang luar
+  /// dimuat ulang (Admin Utama) atau sesi/gudang tugas diperiksa
+  /// (Admin Gudang); baris barang, qty, dan catatan dipertahankan.
+  Future<void> _refreshPage() async {
+    if (_submitting || _loadingWarehouses) return;
+    if (_warehouseAdmin) {
+      await ref.read(authControllerProvider.notifier).checkActiveSession();
+    } else {
+      await _loadWarehouses();
     }
   }
 
@@ -824,6 +808,7 @@ class _CreateState extends ConsumerState<StockTransferCreatePage> {
         .firstOrNull;
     return ResponsiveCenterContainer(
       maxWidth: 960,
+      onRefresh: _refreshPage,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
