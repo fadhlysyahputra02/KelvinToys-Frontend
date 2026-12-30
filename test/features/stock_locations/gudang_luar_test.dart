@@ -23,7 +23,6 @@ import 'package:kelvin_toys/features/sales/presentation/warehouse_checklist_pdf_
 import 'package:kelvin_toys/features/sales_management/domain/sales_page_result.dart';
 import 'package:kelvin_toys/features/stock_locations/data/stock_locations_repository.dart';
 import 'package:kelvin_toys/features/stock_locations/domain/stock_location.dart';
-import 'package:kelvin_toys/features/stock_locations/domain/stock_transfer.dart';
 import 'package:kelvin_toys/features/stock_locations/presentation/admin_stock_locations_page.dart';
 import 'package:kelvin_toys/features/stock_locations/presentation/stock_location_widgets.dart';
 import 'package:kelvin_toys/features/warehouse/data/warehouse_repository.dart';
@@ -411,84 +410,48 @@ void main() {
   });
 
   group('repository gudang luar', () {
-    test(
-      'CRUD lokasi + transfer + barang admin_gudang kontrak yang benar',
-      () async {
-        final client = _CapturingApiClient();
-        final repo = ApiStockLocationsRepository(apiClient: client);
+    test('CRUD lokasi + barang admin_gudang kontrak yang benar', () async {
+      final client = _CapturingApiClient();
+      final repo = ApiStockLocationsRepository(apiClient: client);
 
-        final locations = await repo.fetchStockLocations();
-        expect(locations.map((l) => l.displayLabel), <String>[
-          'Store',
-          'Gudang Luar A',
-          'Gudang Luar B',
-        ]);
+      final locations = await repo.fetchStockLocations();
+      expect(locations.map((l) => l.displayLabel), <String>[
+        'Store',
+        'Gudang Luar A',
+        'Gudang Luar B',
+      ]);
 
-        await repo.createStockLocation(name: 'C');
-        expect(client.calls.last, 'POST /admin/stock-locations');
-        expect(client.lastData, <String, dynamic>{
-          'name': 'C',
-          'type': 'external',
-        });
+      await repo.createStockLocation(name: 'C');
+      expect(client.calls.last, 'POST /admin/stock-locations');
+      expect(client.lastData, <String, dynamic>{
+        'name': 'C',
+        'type': 'external',
+      });
 
-        await repo.updateStockLocation(id: 2, name: 'A Baru');
-        expect(client.calls.last, 'PATCH /admin/stock-locations/2');
+      await repo.updateStockLocation(id: 2, name: 'A Baru');
+      expect(client.calls.last, 'PATCH /admin/stock-locations/2');
 
-        final transfer = await repo.transferStockToExternalWarehouse(
-          productId: 100,
-          destinationStockLocationId: 2,
-          quantityPieces: 12,
-          reason: 'Stok gudang luar menipis',
-        );
-        expect(client.calls.last, 'POST /admin/inventory/transfers');
-        expect(client.lastData?['product_id'], 100);
-        expect(client.lastData?['to_stock_location_id'], 2);
-        expect(client.lastData?['quantity_pieces'], 12);
-        expect(client.lastData?['reason'], 'Stok gudang luar menipis');
-        expect(client.lastData?['direction'], 'store_to_warehouse');
-        expect(client.lastData?['idempotency_key'], isA<String>());
-        expect(transfer.message, isNotEmpty);
+      await repo.addExternalWarehouseProduct(
+        productId: 100,
+        quantityPieces: 24,
+      );
+      expect(client.calls.last, 'POST /admin-gudang/products');
+      expect(client.lastData, <String, dynamic>{
+        'product_id': 100,
+        'quantity_pieces': 24,
+      });
 
-        // Tarik dari gudang ke Store: field gudang lama tetap
-        // to_stock_location_id, arah dinyatakan direction.
-        final pull = await repo.transferStock(
-          productId: 100,
-          warehouseStockLocationId: 2,
-          quantityPieces: 3,
-          reason: 'Stok Store menipis',
-          direction: StockTransferDirection.warehouseToStore,
-        );
-        expect(client.calls.last, 'POST /admin/inventory/transfers');
-        expect(client.lastData?['product_id'], 100);
-        expect(client.lastData?['to_stock_location_id'], 2);
-        expect(client.lastData?['quantity_pieces'], 3);
-        expect(client.lastData?['reason'], 'Stok Store menipis');
-        expect(client.lastData?['direction'], 'warehouse_to_store');
-        expect(client.lastData?['idempotency_key'], isA<String>());
-        expect(pull.message, isNotEmpty);
+      await repo.setExternalWarehouseProductQty(
+        productId: 100,
+        quantityPieces: 30,
+        reason: 'Hitung fisik',
+      );
+      expect(client.calls.last, 'PATCH /admin-gudang/products/100');
+      expect(client.lastData?['quantity_pieces'], 30);
 
-        await repo.addExternalWarehouseProduct(
-          productId: 100,
-          quantityPieces: 24,
-        );
-        expect(client.calls.last, 'POST /admin-gudang/products');
-        expect(client.lastData, <String, dynamic>{
-          'product_id': 100,
-          'quantity_pieces': 24,
-        });
-
-        await repo.setExternalWarehouseProductQty(
-          productId: 100,
-          quantityPieces: 30,
-          reason: 'Hitung fisik',
-        );
-        expect(client.calls.last, 'PATCH /admin-gudang/products/100');
-        expect(client.lastData?['quantity_pieces'], 30);
-
-        await repo.deleteExternalWarehouseProduct(id: 100);
-        expect(client.calls.last, 'DELETE /admin-gudang/products/100');
-      },
-    );
+      await repo.deleteExternalWarehouseProduct(id: 100);
+      expect(client.calls.last, 'DELETE /admin-gudang/products/100');
+    });
 
     test('hard delete hasil hanya pesan tetap sukses', () {
       final result = ProductDeleteResult.fromJson(<String, dynamic>{
@@ -532,7 +495,7 @@ void main() {
     });
 
     testWidgets('admin_gudang: barang qty-only tanpa harga, bisa tambah dan '
-        'ajukan pindah semua (bukan hapus langsung)', (tester) async {
+        'hapus baris koreksi ke 0 langsung', (tester) async {
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -561,13 +524,12 @@ void main() {
       expect(find.text('Tambah Barang'), findsOneWidget);
       expect(find.text('Edit Qty'), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('Ajukan Pindah Semua ke Store'),
+        find.text('Hapus Baris (Koreksi ke 0)'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Ajukan Pindah Semua ke Store'), findsOneWidget);
-      // Baris ber-qty tidak menawarkan hapus langsung.
-      expect(find.text('Hapus Barang'), findsNothing);
+      expect(find.text('Hapus Baris (Koreksi ke 0)'), findsOneWidget);
+      expect(find.text('Riwayat Transfer'), findsOneWidget);
       // Tanpa harga/modal di mana pun.
       expect(find.textContaining('Harga Pcs'), findsNothing);
       expect(find.textContaining('Harga Dus'), findsNothing);

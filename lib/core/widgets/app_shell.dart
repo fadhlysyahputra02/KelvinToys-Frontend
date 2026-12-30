@@ -115,18 +115,11 @@ const List<_ShellDestination> _adminDestinations = <_ShellDestination>[
     matchesPrefixes: <String>[AppRoutes.adminStockLocations],
   ),
   _ShellDestination(
-    label: 'Transfer Stok',
+    label: 'Riwayat Transfer',
     route: AppRoutes.adminStockTransfer,
     icon: Icons.swap_horiz_outlined,
     selectedIcon: Icons.swap_horiz,
     matchesPrefixes: <String>[AppRoutes.adminStockTransfer],
-  ),
-  _ShellDestination(
-    label: 'Persetujuan Perpindahan',
-    route: AppRoutes.adminTransferRequests,
-    icon: Icons.fact_check_outlined,
-    selectedIcon: Icons.fact_check,
-    matchesPrefixes: <String>[AppRoutes.adminTransferRequests],
   ),
   _ShellDestination(
     label: 'Checklist Gudang',
@@ -235,10 +228,10 @@ const List<_ShellDestination> _warehouseDestinations = <_ShellDestination>[
     matchesPrefixes: <String>[AppRoutes.warehouseProducts],
   ),
   _ShellDestination(
-    label: 'Pengajuan Pindah Stok',
+    label: 'Riwayat Transfer',
     route: AppRoutes.warehouseTransferRequests,
-    icon: Icons.send_outlined,
-    selectedIcon: Icons.send,
+    icon: Icons.swap_horiz_outlined,
+    selectedIcon: Icons.swap_horiz,
     matchesPrefixes: <String>[AppRoutes.warehouseTransferRequests],
   ),
   _ShellDestination(
@@ -337,10 +330,10 @@ List<_ShellDestination> _employeeDestinations(UserAccount user) {
         matchesPrefixes: <String>[AppRoutes.warehouseProducts],
       ),
       _ShellDestination(
-        label: 'Pengajuan Pindah Stok',
+        label: 'Riwayat Transfer',
         route: AppRoutes.warehouseTransferRequests,
-        icon: Icons.send_outlined,
-        selectedIcon: Icons.send,
+        icon: Icons.swap_horiz_outlined,
+        selectedIcon: Icons.swap_horiz,
         matchesPrefixes: <String>[AppRoutes.warehouseTransferRequests],
       ),
       _ShellDestination(
@@ -729,8 +722,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                 'Barang & Stok' => 'Barang',
                 'Barang Gudang Luar' => 'Gudang Luar',
                 'Checklist Gudang' => 'Checklist',
-                'Pengajuan Pindah Stok' => 'Pengajuan',
-                'Persetujuan Perpindahan' => 'Persetujuan',
+                'Riwayat Transfer' => 'Transfer',
                 _ => d.label,
               },
             ),

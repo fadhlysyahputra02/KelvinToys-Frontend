@@ -223,7 +223,7 @@ class _AdminStockLocationsPageState
                   FilledButton.icon(
                     onPressed: () => context.push(AppRoutes.adminStockTransfer),
                     icon: const Icon(Icons.swap_horiz_outlined, size: 18),
-                    label: const Text('Transfer Stok'),
+                    label: const Text('Riwayat Transfer'),
                   ),
                   FilledButton.icon(
                     onPressed: _isSubmitting ? null : _createLocation,

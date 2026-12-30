@@ -122,15 +122,14 @@ class _WarehouseHomePageState extends ConsumerState<WarehouseHomePage> {
                   icon: Icons.warehouse_outlined,
                   title: 'Barang Gudang Luar',
                   subtitle:
-                      'Tambah/naikkan qty; turun qty lewat pengajuan persetujuan',
+                      'Koreksi qty naik/turun langsung; Admin Utama ternotifikasi',
                   onTap: () => context.go(AppRoutes.warehouseProducts),
                 ),
                 _MenuCard(
                   icon: Icons.send_outlined,
-                  title: 'Pengajuan Pindah Stok',
+                  title: 'Riwayat Transfer',
                   subtitle:
-                      'Ajukan pindah stok gudang ini ke Store; stok '
-                      'bergerak setelah disetujui Admin Utama',
+                      'Penerimaan supplier dan mutasi ke Store gudang ini',
                   onTap: () => context.go(AppRoutes.warehouseTransferRequests),
                 ),
                 // Akun multi-akses: jalan pintas area sales juga tampil.

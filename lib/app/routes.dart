@@ -60,11 +60,8 @@ class AppRoutes {
   static const String adminWarehouseUsers = '/admin/pengguna-gudang';
   static const String adminStockLocations = '/admin/gudang-luar';
 
-  /// Form transfer item dua arah Store <-> gudang (Admin Utama).
-  static const String adminStockTransfer = '/admin/transfer-stok';
-
-  /// Persetujuan pengajuan pindah stok Admin Gudang (Admin Utama).
-  static const String adminTransferRequests = '/admin/persetujuan-perpindahan';
+  /// Halaman khusus Riwayat Transfer antar gudang (Admin Utama).
+  static const String adminStockTransfer = '/admin/riwayat-transfer';
   static const String adminWarehouseChecklists = '/admin/checklist-gudang';
   static String adminWarehouseChecklistDetail(int orderId) =>
       '/admin/checklist-gudang/$orderId';
@@ -102,32 +99,8 @@ class AppRoutes {
   /// Barang & qty gudang luar yang ditugaskan ke Admin Gudang.
   static const String warehouseProducts = '/gudang/barang';
 
-  /// Pengajuan pindah stok gudang tugas ke Store (Admin Gudang).
-  static const String warehouseTransferRequests =
-      '/gudang/pengajuan-perpindahan';
-
-  /// Halaman pengajuan terisi otomatis (barang + qty + alasan).
-  ///
-  /// Dipakai saat Admin Gudang menurunkan qty / menghapus baris
-  /// stok gudang luar: penurunan itu tidak langsung mengembalikan
-  /// stok ke Store, melainkan menjadi pengajuan sebesar qty
-  /// selisih (edit turun) atau qty penuh baris itu (hapus) yang
-  /// baru bergerak setelah disetujui Admin Utama.
-  static String warehouseTransferRequestPrefill({
-    required int productId,
-    required int quantityPieces,
-    String? reason,
-  }) {
-    final trimmedReason = reason?.trim() ?? '';
-    return Uri(
-      path: warehouseTransferRequests,
-      queryParameters: <String, String>{
-        'product_id': '$productId',
-        'quantity_pieces': '$quantityPieces',
-        if (trimmedReason.isNotEmpty) 'reason': trimmedReason,
-      },
-    ).toString();
-  }
+  /// Halaman khusus Riwayat Transfer gudang tugas (Admin Gudang).
+  static const String warehouseTransferRequests = '/gudang/riwayat-transfer';
 
   static const String warehouseStockMovements = '/gudang/riwayat-stok';
   static const String warehouseNotifications = '/gudang/notifikasi';
@@ -260,7 +233,6 @@ class AppRoutes {
         path == adminWarehouseUsers ||
         path == adminStockLocations ||
         path == adminStockTransfer ||
-        path == adminTransferRequests ||
         path == adminWarehouseChecklists ||
         path == adminPrinter ||
         path == adminSettings ||
@@ -297,6 +269,18 @@ class AppRoutes {
     // Halaman akun terpisah lama diganti satu halaman Akun Karyawan.
     if (path == adminSalesUsers || path == adminWarehouseUsers) {
       return adminEmployees;
+    }
+    if (path == '/admin/transfer-stok' ||
+        path == '/admin/persetujuan-perpindahan') {
+      return adminStockTransfer;
+    }
+    if (path == '/gudang/pengajuan-perpindahan') {
+      return warehouseTransferRequests;
+    }
+    if (RegExp(r'^/riwayat-transfer/\d+$').hasMatch(path)) {
+      return role != null && role.isWarehouseArea
+          ? warehouseTransferRequests
+          : adminStockTransfer;
     }
     if (path == '/admin/sales') return adminEmployees;
     if (path == '/admin/reports') return adminReports;
@@ -582,7 +566,6 @@ class AppRoutes {
         adminEmployees,
         adminStockLocations,
         adminStockTransfer,
-        adminTransferRequests,
         adminWarehouseChecklists,
         adminPrinter,
         adminSettings,

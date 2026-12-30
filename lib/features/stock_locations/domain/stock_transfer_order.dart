@@ -1,0 +1,112 @@
+class StockTransferOrderItem {
+  const StockTransferOrderItem({
+    required this.id,
+    required this.productId,
+    required this.productCode,
+    required this.productName,
+    required this.plannedPieces,
+    this.handedOverPieces,
+    this.receivedPieces,
+    this.discrepancyNote,
+  });
+  final int id;
+  final int? productId;
+  final String productCode;
+  final String productName;
+  final int plannedPieces;
+  final int? handedOverPieces;
+  final int? receivedPieces;
+  final String? discrepancyNote;
+  int? get handoverDifference =>
+      handedOverPieces == null ? null : handedOverPieces! - plannedPieces;
+  int? get receiptDifference => receivedPieces == null
+      ? null
+      : receivedPieces! - (handedOverPieces ?? plannedPieces);
+  static StockTransferOrderItem? tryFromJson(dynamic j) {
+    if (j is! Map<String, dynamic>) return null;
+    int? n(dynamic v) => v is num ? v.toInt() : int.tryParse('${v ?? ''}');
+    final id = n(j['id']);
+    if (id == null) return null;
+    return StockTransferOrderItem(
+      id: id,
+      productId: n(j['product_id']),
+      productCode: '${j['product_code'] ?? ''}',
+      productName: '${j['product_name'] ?? ''}',
+      plannedPieces: n(j['planned_pieces']) ?? 0,
+      handedOverPieces: n(j['handed_over_pieces']),
+      receivedPieces: n(j['received_pieces']),
+      discrepancyNote: j['discrepancy_note'] as String?,
+    );
+  }
+}
+
+class StockTransferOrder {
+  const StockTransferOrder({
+    required this.id,
+    required this.type,
+    required this.status,
+    required this.statusLabel,
+    this.fromLocationName,
+    this.toLocationName,
+    this.note,
+    this.createdByName,
+    this.handedOverByName,
+    this.receivedByName,
+    this.createdAt,
+    this.handedOverAt,
+    this.receivedAt,
+    this.narrative,
+    this.items = const [],
+  });
+  final int id;
+  final String type;
+  final String status;
+  final String statusLabel;
+  final String? fromLocationName;
+  final String? toLocationName;
+  final String? note;
+  final String? createdByName;
+  final String? handedOverByName;
+  final String? receivedByName;
+  final DateTime? createdAt;
+  final DateTime? handedOverAt;
+  final DateTime? receivedAt;
+  final String? narrative;
+  final List<StockTransferOrderItem> items;
+  bool get isSupplierInbound => type == 'supplier_inbound';
+  String get typeLabel =>
+      isSupplierInbound ? 'Penerimaan Supplier' : 'Mutasi ke Store';
+  static StockTransferOrder? tryFromJson(dynamic j) {
+    if (j is! Map<String, dynamic>) return null;
+    int? n(dynamic v) => v is num ? v.toInt() : int.tryParse('${v ?? ''}');
+    String? userName(dynamic v) => v is Map ? v['name'] as String? : null;
+    DateTime? d(dynamic v) => v is String ? DateTime.tryParse(v) : null;
+    final id = n(j['id']);
+    if (id == null) return null;
+    return StockTransferOrder(
+      id: id,
+      type: '${j['type'] ?? ''}',
+      status: '${j['status'] ?? ''}',
+      statusLabel: '${j['status_label'] ?? j['status'] ?? ''}',
+      fromLocationName:
+          j['from_location_label'] as String? ??
+          j['from_location_name'] as String?,
+      toLocationName:
+          j['to_location_label'] as String? ?? j['to_location_name'] as String?,
+      note: j['note'] as String?,
+      createdByName: userName(j['created_by']),
+      handedOverByName: userName(j['handed_over_by']),
+      receivedByName: userName(j['received_by']),
+      createdAt: d(j['created_at']),
+      handedOverAt: d(j['handed_over_at']),
+      receivedAt: d(j['received_at']),
+      narrative: j['narrative'] as String?,
+      items: (j['items'] is List
+          ? (j['items'] as List)
+                .map(StockTransferOrderItem.tryFromJson)
+                .whereType<StockTransferOrderItem>()
+                .toList()
+          : const []),
+    );
+  }
+}

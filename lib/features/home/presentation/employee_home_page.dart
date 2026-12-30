@@ -242,16 +242,15 @@ class _EmployeeHomePageState extends ConsumerState<EmployeeHomePage> {
                       title: 'Barang Gudang Luar',
                       subtitle: user.isUnboundWarehouseAdmin
                           ? 'Akun belum terikat gudang luar; hubungi Admin Utama.'
-                          : 'Tambah/naikkan qty stok gudang luar; turun lewat pengajuan'
+                          : 'Koreksi qty stok gudang luar naik/turun langsung'
                                 '${user.stockLocationName != null ? ' ${user.stockLocationName}' : ''} saja.',
                       route: AppRoutes.warehouseProducts,
                     ),
                     _Shortcut(
-                      icon: Icons.send_outlined,
-                      title: 'Pengajuan Pindah Stok',
+                      icon: Icons.swap_horiz_outlined,
+                      title: 'Riwayat Transfer',
                       subtitle:
-                          'Ajukan pindah stok gudang ke Store dan '
-                          'lihat status persetujuannya.',
+                          'Penerimaan supplier dan mutasi ke Store gudang ini.',
                       route: AppRoutes.warehouseTransferRequests,
                     ),
                   ],
