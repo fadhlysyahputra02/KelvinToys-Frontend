@@ -32,6 +32,7 @@ class PageHeader extends StatelessWidget {
     this.onBack,
     this.backTooltip = 'Kembali',
     this.actions = const <Widget>[],
+    this.titleTrailing,
     super.key,
   });
 
@@ -40,6 +41,12 @@ class PageHeader extends StatelessWidget {
   final VoidCallback? onBack;
   final String backTooltip;
   final List<Widget> actions;
+
+  /// Widget kecil (mis. tombol refresh) yang selalu menempel di kanan
+  /// baris judul pada semua lebar layar, bukan ikut membungkus bersama
+  /// [actions] ke baris berikutnya di layar sempit. Pakai tanpa
+  /// [actions] supaya posisinya benar-benar di tepi kanan.
+  final Widget? titleTrailing;
 
   @override
   Widget build(BuildContext context) {
@@ -102,6 +109,10 @@ class PageHeader extends StatelessWidget {
                   ],
                 ),
               ),
+              if (titleTrailing != null) ...[
+                const SizedBox(width: 12),
+                titleTrailing!,
+              ],
             ],
           );
 

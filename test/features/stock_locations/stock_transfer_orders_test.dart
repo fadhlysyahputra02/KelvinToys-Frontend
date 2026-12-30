@@ -407,7 +407,226 @@ void main() {
     expect(find.textContaining('Penerimaan Supplier #'), findsNothing);
     expect(find.textContaining('Mutasi ke Store #'), findsWidgets);
   });
+
+  testWidgets('tata letak mobile: refresh kanan judul, tombol aksi bertumpuk '
+      'full-width sama rata, riwayat simetris', (tester) async {
+    tester.view.physicalSize = const Size(390, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authControllerProvider.overrideWith(
+            () => _FakeAuthController(_adminUser),
+          ),
+          stockTransferOrdersRepositoryProvider.overrideWithValue(
+            _FakeRepo(const []),
+          ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(body: StockTransferOrdersPage()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Refresh sejajar kanan judul, bukan sendirian di kiri.
+    final titleRect = tester.getRect(find.text('Transfer Stok'));
+    final refreshRect = tester.getRect(find.byIcon(Icons.refresh));
+    expect(refreshRect.right, closeTo(390 - 12, 1));
+    expect(refreshRect.center.dy, greaterThan(titleRect.top));
+    expect(refreshRect.top, lessThan(titleRect.bottom + 40));
+
+    // Dua tombol aksi sama lebar/tinggi, bertumpuk full-width.
+    final supplier = find.byKey(const ValueKey('transfer-action-supplier'));
+    final mutation = find.byKey(const ValueKey('transfer-action-mutation'));
+    final supplierRect = tester.getRect(supplier);
+    final mutationRect = tester.getRect(mutation);
+    expect(supplierRect.width, mutationRect.width);
+    expect(supplierRect.height, mutationRect.height);
+    expect(supplierRect.left, mutationRect.left);
+    expect(supplierRect.right, mutationRect.right);
+    expect(supplierRect.width, closeTo(390 - 24, 1));
+    expect(mutationRect.top, greaterThan(supplierRect.bottom));
+
+    // Riwayat Terbaru di atas tombol Lihat Semua Riwayat full-width
+    // dengan tepi kiri/kanan yang sama seperti tombol aksi.
+    final historyTitleRect = tester.getRect(find.text('Riwayat Terbaru'));
+    final historyButtonRect = tester.getRect(
+      _buttonWithText<OutlinedButton>('Lihat Semua Riwayat'),
+    );
+    expect(historyButtonRect.top, greaterThan(historyTitleRect.bottom));
+    expect(historyButtonRect.left, supplierRect.left);
+    expect(historyButtonRect.right, supplierRect.right);
+    expect(historyButtonRect.height, 48);
+  });
+
+  testWidgets(
+    'tata letak web lebar: tombol aksi berdampingan sama lebar/tinggi '
+    'full kanan-kiri, header riwayat satu baris',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authControllerProvider.overrideWith(
+              () => _FakeAuthController(_adminUser),
+            ),
+            stockTransferOrdersRepositoryProvider.overrideWithValue(
+              _FakeRepo(const []),
+            ),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: StockTransferOrdersPage()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final supplierRect = tester.getRect(
+        find.byKey(const ValueKey('transfer-action-supplier')),
+      );
+      final mutationRect = tester.getRect(
+        find.byKey(const ValueKey('transfer-action-mutation')),
+      );
+      expect(supplierRect.width, mutationRect.width);
+      expect(supplierRect.height, mutationRect.height);
+      expect(supplierRect.top, mutationRect.top);
+      expect(mutationRect.left, greaterThan(supplierRect.right));
+      // Konten maks 1200 di tengah layar 1280: tepi 40..1240.
+      expect(supplierRect.left, closeTo(40, 1));
+      expect(mutationRect.right, closeTo(1240, 1));
+
+      final refreshRect = tester.getRect(find.byIcon(Icons.refresh));
+      expect(refreshRect.right, closeTo(1240, 1));
+
+      final historyTitleRect = tester.getRect(find.text('Riwayat Terbaru'));
+      final historyButtonRect = tester.getRect(
+        _buttonWithText<OutlinedButton>('Lihat Semua Riwayat'),
+      );
+      expect(
+        historyButtonRect.center.dy,
+        closeTo(historyTitleRect.center.dy, 1),
+      );
+      expect(historyButtonRect.right, closeTo(1240, 1));
+      expect(historyTitleRect.left, closeTo(40, 1));
+    },
+  );
+
+  testWidgets('form mobile: Tambah Item full-width, Batal + Buat Transfer '
+      'sama lebar/tinggi sejajar', (tester) async {
+    tester.view.physicalSize = const Size(390, 2000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authControllerProvider.overrideWith(
+            () => _FakeAuthController(_adminUser),
+          ),
+          stockTransferOrdersRepositoryProvider.overrideWithValue(
+            _FakeRepo(const []),
+          ),
+          stockLocationsRepositoryProvider.overrideWithValue(
+            _FakeStockLocationsRepository(),
+          ),
+          productsRepositoryProvider.overrideWithValue(
+            _FakeProductsRepository(),
+          ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(body: StockTransferCreatePage(supplier: true)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final addRect = tester.getRect(
+      _buttonWithText<OutlinedButton>('Tambah Item'),
+    );
+    // Di dalam kartu Barang (padding halaman 12 + margin kartu 4 +
+    // padding kartu 18), full-width selebar isi kartu.
+    expect(addRect.left, closeTo(34, 1));
+    expect(addRect.right, closeTo(390 - 34, 1));
+    expect(addRect.height, 48);
+
+    await tester.ensureVisible(find.text('Buat Transfer'));
+    await tester.pumpAndSettle();
+    final cancelRect = tester.getRect(
+      _buttonWithText<OutlinedButton>('Batal'),
+    );
+    final submitRect = tester.getRect(
+      _buttonWithText<FilledButton>('Buat Transfer'),
+    );
+    expect(cancelRect.width, submitRect.width);
+    expect(cancelRect.height, submitRect.height);
+    expect(cancelRect.top, submitRect.top);
+    expect(cancelRect.left, closeTo(12, 1));
+    expect(submitRect.right, closeTo(390 - 12, 1));
+  });
+
+  testWidgets('semua riwayat mobile: filter sama lebar bertumpuk, pagination '
+      'sama lebar/tinggi sejajar', (tester) async {
+    tester.view.physicalSize = const Size(390, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authControllerProvider.overrideWith(
+            () => _FakeAuthController(_adminUser),
+          ),
+          stockTransferOrdersRepositoryProvider.overrideWithValue(
+            _FakeRepo(_manyOrders(12)),
+          ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(body: StockTransferHistoryPage()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final refreshRect = tester.getRect(find.byIcon(Icons.refresh));
+    expect(refreshRect.right, closeTo(390 - 12, 1));
+
+    final typeRect = tester.getRect(
+      find.widgetWithText(DropdownButtonFormField<String?>, 'Jenis'),
+    );
+    final statusRect = tester.getRect(
+      find.widgetWithText(DropdownButtonFormField<String?>, 'Status'),
+    );
+    expect(typeRect.width, statusRect.width);
+    expect(typeRect.left, statusRect.left);
+    expect(typeRect.right, statusRect.right);
+    expect(statusRect.top, greaterThan(typeRect.bottom));
+
+    await tester.ensureVisible(find.text('Berikutnya'));
+    await tester.pumpAndSettle();
+    final previousRect = tester.getRect(
+      _buttonWithText<OutlinedButton>('Sebelumnya'),
+    );
+    final nextRect = tester.getRect(
+      _buttonWithText<OutlinedButton>('Berikutnya'),
+    );
+    expect(previousRect.width, nextRect.width);
+    expect(previousRect.height, nextRect.height);
+    expect(previousRect.top, nextRect.top);
+    expect(previousRect.left, closeTo(12, 1));
+    expect(nextRect.right, closeTo(390 - 12, 1));
+    final labelRect = tester.getRect(
+      find.text('Halaman 1 dari 2 • 12 riwayat'),
+    );
+    expect(labelRect.bottom, lessThan(previousRect.top));
+    expect(labelRect.center.dx, closeTo(195, 1));
+  });
 }
+
+/// Tombol `.icon` adalah subtipe, jadi `widgetWithText` tidak cocok.
+Finder _buttonWithText<T extends ButtonStyleButton>(String text) =>
+    find.ancestor(of: find.text(text), matching: find.bySubtype<T>());
 
 const _warehouseUser = UserAccount(
   id: 9,
