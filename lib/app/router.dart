@@ -47,6 +47,7 @@ import '../features/sales/presentation/sale_detail_page.dart';
 import '../features/sales/presentation/transactions_page.dart';
 import '../features/settings/presentation/admin_settings_page.dart';
 import '../features/stock_locations/presentation/admin_stock_locations_page.dart';
+import '../features/stock_locations/presentation/qty_approvals_page.dart';
 import '../features/stock_locations/presentation/stock_transfer_orders_page.dart';
 import '../features/warehouse/presentation/warehouse_checklist_detail_page.dart';
 import '../features/warehouse/presentation/warehouse_checklists_page.dart';
@@ -621,6 +622,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const StockTransferHistoryPage(),
           ),
           GoRoute(
+            path: AppRoutes.adminQtyApprovals,
+            name: 'admin_qty_approvals',
+            builder: (context, state) => const QtyApprovalsPage(),
+          ),
+          GoRoute(
             path: AppRoutes.adminWarehouseChecklists,
             name: 'admin_warehouse_checklists',
             builder: (context, state) =>
@@ -803,6 +809,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: AppRoutes.warehouseStockTransferHistory,
             name: 'warehouse_stock_transfer_history',
             builder: (context, state) => const StockTransferHistoryPage(),
+          ),
+          GoRoute(
+            path: AppRoutes.warehouseQtyApprovals,
+            name: 'warehouse_qty_approvals',
+            builder: (context, state) => const QtyApprovalsPage(),
           ),
           GoRoute(
             path: AppRoutes.warehouseStockMovements,

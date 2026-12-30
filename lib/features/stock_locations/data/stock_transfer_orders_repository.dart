@@ -49,11 +49,13 @@ abstract interface class StockTransferOrdersRepository {
     required int id,
     required List<({int itemId, int quantityPieces, String? discrepancyNote})>
     items,
+    String? reason,
   });
   Future<StockTransferOrder> receive({
     required int id,
     required List<({int itemId, int quantityPieces, String? discrepancyNote})>
     items,
+    String? reason,
   });
   Future<StockTransferOrder> cancel({required int id});
 }
@@ -166,11 +168,13 @@ class ApiStockTransferOrdersRepository
   Future<StockTransferOrder> _checklist(
     String action,
     int id,
-    List<({int itemId, int quantityPieces, String? discrepancyNote})> items,
-  ) async => _one(
+    List<({int itemId, int quantityPieces, String? discrepancyNote})> items, {
+    String? reason,
+  }) async => _one(
     await _apiClient.post(
       '/stock-transfer-orders/$id/$action',
       data: {
+        if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
         'items': items
             .map(
               (e) => {
@@ -190,13 +194,15 @@ class ApiStockTransferOrdersRepository
     required int id,
     required List<({int itemId, int quantityPieces, String? discrepancyNote})>
     items,
-  }) => _checklist('handover', id, items);
+    String? reason,
+  }) => _checklist('handover', id, items, reason: reason);
   @override
   Future<StockTransferOrder> receive({
     required int id,
     required List<({int itemId, int quantityPieces, String? discrepancyNote})>
     items,
-  }) => _checklist('receive', id, items);
+    String? reason,
+  }) => _checklist('receive', id, items, reason: reason);
   @override
   Future<StockTransferOrder> cancel({required int id}) async =>
       _one(await _apiClient.post('/stock-transfer-orders/$id/cancel'));

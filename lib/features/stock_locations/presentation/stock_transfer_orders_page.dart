@@ -540,6 +540,10 @@ class _HistoryState extends ConsumerState<StockTransferHistoryPage> {
                       child: Text('Menunggu penerimaan'),
                     ),
                     DropdownMenuItem(
+                      value: 'awaiting_qty_approval',
+                      child: Text('Menunggu persetujuan qty'),
+                    ),
+                    DropdownMenuItem(
                       value: 'completed',
                       child: Text('Selesai'),
                     ),
@@ -1333,6 +1337,18 @@ class _TransferOrderCard extends ConsumerWidget {
                 padding: const EdgeInsets.only(bottom: 4),
                 child: Text('• ${_compactItemLine(item)}'),
               ),
+            if (o.pendingQtyApproval != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Pengajuan selisih qty oleh '
+                '${o.pendingQtyApproval!.requestedByName ?? 'admin gudang'}: '
+                '${o.pendingQtyApproval!.items.map((i) => '${i.productName} rencana ${i.quantityBefore} → diajukan ${i.quantityRequested} pcs (selisih ${i.signedDelta})').join('; ')}. '
+                'Alasan: ${o.pendingQtyApproval!.reason}. '
+                'Stok belum berubah, menunggu persetujuan Admin Utama'
+                '${isAdmin ? ' di menu Persetujuan Qty' : ''}.',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ],
             if (actors.isNotEmpty) ...[
               const SizedBox(height: 6),
               Text(actors, style: const TextStyle(color: AppTheme.mutedText)),
@@ -1407,81 +1423,162 @@ class _TransferOrderCard extends ConsumerWidget {
     final noteControllers = {
       for (final i in o.items) i.id: TextEditingController(),
     };
+    final reasonController = TextEditingController();
+    // Selisih qty admin gudang (penyerahan mutasi / penerimaan
+    // supplier) wajib persetujuan Admin Utama. Penerimaan mutasi
+    // oleh Admin Utama sendiri tidak perlu persetujuan.
+    final approvalApplies = handover || o.isSupplierInbound;
+    String? dialogError;
+
+    bool hasDifference() => o.items.any(
+      (i) => (int.tryParse(controllers[i.id]!.text) ?? -1) != i.plannedPieces,
+    );
+
     final ok = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(handover ? 'Checklist Penyerahan' : 'Checklist Penerimaan'),
-        content: SizedBox(
-          width: 560,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  handover
-                      ? 'Stok belum berkurang; berkurang saat Admin '
-                            'Utama menerima di Store.'
-                      : (o.isSupplierInbound
-                            ? 'Stok gudang bertambah qty diterima.'
-                            : 'Stok gudang berkurang, Store bertambah '
-                                  'qty diterima.'),
-                ),
-                const SizedBox(height: 16),
-                for (final item in o.items)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${item.productCode} — ${item.productName} (direncanakan ${item.plannedPieces} pcs${item.handedOverPieces != null ? ', diserahkan ${item.handedOverPieces} pcs' : ''})',
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        const SizedBox(height: 6),
-                        Row(
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final difference = approvalApplies && hasDifference();
+          return AlertDialog(
+            title: Text(
+              handover ? 'Checklist Penyerahan' : 'Checklist Penerimaan',
+            ),
+            content: SizedBox(
+              width: 560,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      handover
+                          ? 'Qty sama dengan rencana langsung lanjut. '
+                                'Stok belum berkurang; berkurang saat '
+                                'Admin Utama menerima di Store.'
+                          : (o.isSupplierInbound
+                                ? 'Qty sama dengan rencana langsung '
+                                      'tercatat. Stok gudang bertambah '
+                                      'qty diterima.'
+                                : 'Stok gudang berkurang, Store '
+                                      'bertambah qty diterima.'),
+                    ),
+                    if (difference) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        handover
+                            ? 'Qty beda dari rencana: wajib alasan '
+                                  'singkat, lalu menunggu persetujuan '
+                                  'Admin Utama. Stok belum berubah dan '
+                                  'penerimaan Store belum bisa '
+                                  'dilanjutkan sampai disetujui.'
+                            : 'Qty beda dari rencana: wajib alasan '
+                                  'singkat, lalu menunggu persetujuan '
+                                  'Admin Utama. Stok belum bertambah '
+                                  'sampai disetujui.',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    for (final item in o.items)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Expanded(
-                              child: TextField(
-                                controller: controllers[item.id],
-                                keyboardType: TextInputType.number,
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.digitsOnly,
-                                ],
-                                decoration: const InputDecoration(
-                                  labelText: 'Qty pcs',
-                                  border: OutlineInputBorder(),
-                                ),
+                            Text(
+                              '${item.productCode} — ${item.productName} (direncanakan ${item.plannedPieces} pcs${item.handedOverPieces != null ? ', diserahkan ${item.handedOverPieces} pcs' : ''})',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: TextField(
-                                controller: noteControllers[item.id],
-                                decoration: const InputDecoration(
-                                  labelText: 'Catatan selisih (opsional)',
-                                  border: OutlineInputBorder(),
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: controllers[item.id],
+                                    keyboardType: TextInputType.number,
+                                    inputFormatters: [
+                                      FilteringTextInputFormatter.digitsOnly,
+                                    ],
+                                    decoration: const InputDecoration(
+                                      labelText: 'Qty pcs',
+                                      border: OutlineInputBorder(),
+                                    ),
+                                    onChanged: (_) => setDialogState(() {
+                                      dialogError = null;
+                                    }),
+                                  ),
                                 ),
-                              ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: TextField(
+                                    controller: noteControllers[item.id],
+                                    decoration: const InputDecoration(
+                                      labelText: 'Catatan selisih (opsional)',
+                                      border: OutlineInputBorder(),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ),
-                      ],
-                    ),
-                  ),
-              ],
+                      ),
+                    if (approvalApplies) ...[
+                      TextField(
+                        key: const ValueKey('checklist-qty-reason'),
+                        controller: reasonController,
+                        maxLines: 2,
+                        decoration: InputDecoration(
+                          labelText: difference
+                              ? 'Alasan selisih (wajib)'
+                              : 'Alasan selisih (wajib bila qty beda rencana)',
+                          hintText: 'Mis. 2 pcs rusak / kurang kirim...',
+                          border: const OutlineInputBorder(),
+                        ),
+                        onChanged: (_) => setDialogState(() {
+                          dialogError = null;
+                        }),
+                      ),
+                    ],
+                    if (dialogError != null) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        dialogError!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Submit Checklist'),
-          ),
-        ],
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Batal'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  if (difference && reasonController.text.trim().length < 3) {
+                    setDialogState(() {
+                      dialogError =
+                          'Alasan selisih wajib diisi singkat karena '
+                          'qty beda dari rencana.';
+                    });
+                    return;
+                  }
+                  Navigator.pop(context, true);
+                },
+                child: Text(
+                  difference ? 'Ajukan Persetujuan Qty' : 'Submit Checklist',
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
     if (ok != true) return;
@@ -1500,12 +1597,16 @@ class _TransferOrderCard extends ConsumerWidget {
     }
     try {
       final repo = ref.read(stockTransferOrdersRepositoryProvider);
-      if (handover) {
-        await repo.handover(id: o.id, items: items);
-      } else {
-        await repo.receive(id: o.id, items: items);
-      }
-      AppSnackBar.showSuccess('Checklist tersimpan.');
+      final reason = reasonController.text.trim();
+      final result = handover
+          ? await repo.handover(id: o.id, items: items, reason: reason)
+          : await repo.receive(id: o.id, items: items, reason: reason);
+      AppSnackBar.showSuccess(
+        result.isAwaitingQtyApproval
+            ? 'Qty beda rencana: pengajuan terkirim, stok belum '
+                  'berubah. Menunggu persetujuan Admin Utama.'
+            : 'Checklist tersimpan.',
+      );
       await onChanged();
     } on ApiFailure catch (e) {
       AppSnackBar.showError(e.message);

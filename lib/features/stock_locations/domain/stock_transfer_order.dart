@@ -1,3 +1,5 @@
+import 'qty_approval.dart';
+
 class StockTransferOrderItem {
   const StockTransferOrderItem({
     required this.id,
@@ -62,6 +64,7 @@ class StockTransferOrder {
     this.receivedAt,
     this.cancelledAt,
     this.narrative,
+    this.pendingQtyApproval,
     this.items = const [],
   });
   final int id;
@@ -84,6 +87,7 @@ class StockTransferOrder {
   final DateTime? receivedAt;
   final DateTime? cancelledAt;
   final String? narrative;
+  final QtyApproval? pendingQtyApproval;
   final List<StockTransferOrderItem> items;
   bool get isSupplierInbound => type == 'supplier_inbound';
   String get typeLabel =>
@@ -91,6 +95,7 @@ class StockTransferOrder {
 
   bool get isAwaitingHandover => status == 'awaiting_handover';
   bool get isAwaitingReceipt => status == 'awaiting_receipt';
+  bool get isAwaitingQtyApproval => status == 'awaiting_qty_approval';
   bool get isCompleted => status == 'completed';
   bool get isCancelled => status == 'cancelled';
 
@@ -102,6 +107,7 @@ class StockTransferOrder {
       isSupplierInbound
           ? 'Menunggu penerimaan admin gudang'
           : 'Menunggu penerimaan admin utama di Store',
+    'awaiting_qty_approval' => 'Menunggu persetujuan qty Admin Utama',
     'completed' => 'Selesai',
     'cancelled' => 'Dibatalkan',
     _ => statusLabel,
@@ -147,6 +153,7 @@ class StockTransferOrder {
       receivedAt: d(j['received_at']),
       cancelledAt: d(j['cancelled_at']),
       narrative: j['narrative'] as String?,
+      pendingQtyApproval: QtyApproval.tryFromJson(j['pending_qty_approval']),
       items: (j['items'] is List
           ? (j['items'] as List)
                 .map(StockTransferOrderItem.tryFromJson)

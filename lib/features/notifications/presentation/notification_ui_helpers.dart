@@ -13,7 +13,10 @@ IconData notificationIconFor(AppNotification notification) {
   // Notifikasi transfer stok (termasuk tipe lama dari backend):
   // target_path lama diarahkan ke Transfer Stok oleh
   // resolveNotificationTarget di bawah.
-  if (has('transfer_request') || has('persetujuan') || has('pengajuan')) {
+  if (has('qty_approval') ||
+      has('transfer_request') ||
+      has('persetujuan') ||
+      has('pengajuan')) {
     return Icons.fact_check_outlined;
   }
   if (has('transfer')) return Icons.swap_horiz_outlined;

@@ -68,6 +68,9 @@ class AppRoutes {
       '/admin/transfer-stok/mutasi-ke-store';
   static const String adminStockTransferHistory =
       '/admin/transfer-stok/semua-riwayat';
+
+  /// Persetujuan perubahan qty admin gudang (Admin Utama).
+  static const String adminQtyApprovals = '/admin/persetujuan-qty';
   static const String adminWarehouseChecklists = '/admin/checklist-gudang';
   static String adminWarehouseChecklistDetail(int orderId) =>
       '/admin/checklist-gudang/$orderId';
@@ -114,6 +117,8 @@ class AppRoutes {
   static const String warehouseStockTransferHistory =
       '/gudang/transfer-stok/semua-riwayat';
 
+  /// Status pengajuan perubahan qty admin gudang sendiri.
+  static const String warehouseQtyApprovals = '/gudang/persetujuan-qty';
   static const String warehouseStockMovements = '/gudang/riwayat-stok';
   static const String warehouseNotifications = '/gudang/notifikasi';
 
@@ -245,6 +250,7 @@ class AppRoutes {
         path == adminWarehouseUsers ||
         path == adminStockLocations ||
         path == adminStockTransfer ||
+        path == adminQtyApprovals ||
         path == adminWarehouseChecklists ||
         path == adminPrinter ||
         path == adminSettings ||
@@ -260,6 +266,7 @@ class AppRoutes {
         path == warehouseChecklists ||
         path == warehouseProducts ||
         path == warehouseStockTransfer ||
+        path == warehouseQtyApprovals ||
         path == warehouseStockMovements ||
         path == warehouseNotifications ||
         path == employeeHome;
@@ -599,6 +606,7 @@ class AppRoutes {
         adminStockTransferCreateSupplier,
         adminStockTransferCreateMutation,
         adminStockTransferHistory,
+        adminQtyApprovals,
         adminWarehouseChecklists,
         adminPrinter,
         adminSettings,
@@ -629,6 +637,7 @@ class AppRoutes {
         warehouseStockTransfer,
         warehouseStockTransferCreateMutation,
         warehouseStockTransferHistory,
+        warehouseQtyApprovals,
         warehouseStockMovements,
         warehouseNotifications,
       };
