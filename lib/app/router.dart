@@ -787,8 +787,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const WarehouseProductsPage(),
           ),
           GoRoute(
-            path: AppRoutes.warehouseTransferRequests,
-            name: 'warehouse_transfer_requests',
+            path: AppRoutes.warehouseStockTransfer,
+            name: 'warehouse_stock_transfer',
             builder: (context, state) => const StockTransferOrdersPage(),
           ),
           GoRoute(

@@ -467,7 +467,7 @@ class _HistoryState extends ConsumerState<StockTransferHistoryPage> {
       context.go(
         isAdmin
             ? AppRoutes.adminStockTransfer
-            : AppRoutes.warehouseTransferRequests,
+            : AppRoutes.warehouseStockTransfer,
       );
     }
   }
@@ -734,7 +734,7 @@ class _CreateState extends ConsumerState<StockTransferCreatePage> {
     } else {
       context.go(
         _warehouseAdmin
-            ? AppRoutes.warehouseTransferRequests
+            ? AppRoutes.warehouseStockTransfer
             : AppRoutes.adminStockTransfer,
       );
     }

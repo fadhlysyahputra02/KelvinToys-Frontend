@@ -229,10 +229,10 @@ const List<_ShellDestination> _warehouseDestinations = <_ShellDestination>[
   ),
   _ShellDestination(
     label: 'Transfer Stok',
-    route: AppRoutes.warehouseTransferRequests,
+    route: AppRoutes.warehouseStockTransfer,
     icon: Icons.swap_horiz_outlined,
     selectedIcon: Icons.swap_horiz,
-    matchesPrefixes: <String>[AppRoutes.warehouseTransferRequests],
+    matchesPrefixes: <String>[AppRoutes.warehouseStockTransfer],
   ),
   _ShellDestination(
     label: 'Riwayat Stok',
@@ -331,10 +331,10 @@ List<_ShellDestination> _employeeDestinations(UserAccount user) {
       ),
       _ShellDestination(
         label: 'Transfer Stok',
-        route: AppRoutes.warehouseTransferRequests,
+        route: AppRoutes.warehouseStockTransfer,
         icon: Icons.swap_horiz_outlined,
         selectedIcon: Icons.swap_horiz,
-        matchesPrefixes: <String>[AppRoutes.warehouseTransferRequests],
+        matchesPrefixes: <String>[AppRoutes.warehouseStockTransfer],
       ),
       _ShellDestination(
         label: 'Riwayat Stok Gudang',

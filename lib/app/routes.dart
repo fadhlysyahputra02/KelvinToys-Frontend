@@ -61,13 +61,13 @@ class AppRoutes {
   static const String adminStockLocations = '/admin/gudang-luar';
 
   /// Halaman Transfer Stok antar gudang (Admin Utama).
-  static const String adminStockTransfer = '/admin/riwayat-transfer';
+  static const String adminStockTransfer = '/admin/transfer-stok';
   static const String adminStockTransferCreateSupplier =
-      '/admin/riwayat-transfer/kirim-ke-gudang-luar';
+      '/admin/transfer-stok/kirim-ke-gudang-luar';
   static const String adminStockTransferCreateMutation =
-      '/admin/riwayat-transfer/mutasi-ke-store';
+      '/admin/transfer-stok/mutasi-ke-store';
   static const String adminStockTransferHistory =
-      '/admin/riwayat-transfer/semua-riwayat';
+      '/admin/transfer-stok/semua-riwayat';
   static const String adminWarehouseChecklists = '/admin/checklist-gudang';
   static String adminWarehouseChecklistDetail(int orderId) =>
       '/admin/checklist-gudang/$orderId';
@@ -106,13 +106,13 @@ class AppRoutes {
   static const String warehouseProducts = '/gudang/barang';
 
   /// Halaman Transfer Stok gudang tugas (Admin Gudang).
-  static const String warehouseTransferRequests = '/gudang/riwayat-transfer';
+  static const String warehouseStockTransfer = '/gudang/transfer-stok';
 
   /// Form Mutasi ke Store Admin Gudang dari gudang tugasnya sendiri.
   static const String warehouseStockTransferCreateMutation =
-      '/gudang/riwayat-transfer/mutasi-ke-store';
+      '/gudang/transfer-stok/mutasi-ke-store';
   static const String warehouseStockTransferHistory =
-      '/gudang/riwayat-transfer/semua-riwayat';
+      '/gudang/transfer-stok/semua-riwayat';
 
   static const String warehouseStockMovements = '/gudang/riwayat-stok';
   static const String warehouseNotifications = '/gudang/notifikasi';
@@ -259,7 +259,7 @@ class AppRoutes {
         path == warehouseHome ||
         path == warehouseChecklists ||
         path == warehouseProducts ||
-        path == warehouseTransferRequests ||
+        path == warehouseStockTransfer ||
         path == warehouseStockMovements ||
         path == warehouseNotifications ||
         path == employeeHome;
@@ -282,16 +282,34 @@ class AppRoutes {
     if (path == adminSalesUsers || path == adminWarehouseUsers) {
       return adminEmployees;
     }
-    if (path == '/admin/transfer-stok' ||
-        path == '/admin/persetujuan-perpindahan') {
+    // Alur lama Persetujuan/Pengajuan Perpindahan, Transfer Langsung,
+    // dan Riwayat Transfer sudah dihapus. Semua path lamanya (termasuk
+    // subpath dari bookmark/notifikasi lama) dialihkan ke Transfer Stok.
+    const legacyAdminTransferPaths = <String>[
+      '/admin/persetujuan-perpindahan',
+      '/admin/pengajuan-pindah-stok',
+      '/admin/transfer-langsung',
+      '/admin/riwayat-transfer',
+    ];
+    if (legacyAdminTransferPaths.any(
+      (legacy) => path == legacy || path.startsWith('$legacy/'),
+    )) {
       return adminStockTransfer;
     }
-    if (path == '/gudang/pengajuan-perpindahan') {
-      return warehouseTransferRequests;
+    const legacyWarehouseTransferPaths = <String>[
+      '/gudang/pengajuan-perpindahan',
+      '/gudang/pengajuan-pindah-stok',
+      '/gudang/transfer-langsung',
+      '/gudang/riwayat-transfer',
+    ];
+    if (legacyWarehouseTransferPaths.any(
+      (legacy) => path == legacy || path.startsWith('$legacy/'),
+    )) {
+      return warehouseStockTransfer;
     }
-    if (RegExp(r'^/riwayat-transfer/\d+$').hasMatch(path)) {
+    if (RegExp(r'^/riwayat-transfer(?:/\d+)?$').hasMatch(path)) {
       return role != null && role.isWarehouseArea
-          ? warehouseTransferRequests
+          ? warehouseStockTransfer
           : adminStockTransfer;
     }
     if (path == '/admin/sales') return adminEmployees;
@@ -608,7 +626,7 @@ class AppRoutes {
         warehouseHome,
         warehouseChecklists,
         warehouseProducts,
-        warehouseTransferRequests,
+        warehouseStockTransfer,
         warehouseStockTransferCreateMutation,
         warehouseStockTransferHistory,
         warehouseStockMovements,

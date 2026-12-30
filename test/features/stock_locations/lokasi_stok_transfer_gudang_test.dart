@@ -241,7 +241,7 @@ void main() {
                 const Scaffold(body: WarehouseProductsPage()),
           ),
           GoRoute(
-            path: AppRoutes.warehouseTransferRequests,
+            path: AppRoutes.warehouseStockTransfer,
             builder: (context, state) =>
                 const Scaffold(body: Text('Transfer Stok')),
           ),
@@ -263,15 +263,15 @@ void main() {
       return repository;
     }
 
-    test('route lama pengajuan dialihkan ke riwayat transfer', () {
+    test('route lama dialihkan ke Transfer Stok', () {
       expect(
         AppRoutes.mapLegacyPath(
           '/gudang/pengajuan-perpindahan',
           role: UserRole.warehouseAdmin,
         ),
-        AppRoutes.warehouseTransferRequests,
+        AppRoutes.warehouseStockTransfer,
       );
-      expect(AppRoutes.warehouseTransferRequests, '/gudang/riwayat-transfer');
+      expect(AppRoutes.warehouseStockTransfer, '/gudang/transfer-stok');
       expect(
         AppRoutes.mapLegacyPath(
           '/riwayat-transfer/7',
