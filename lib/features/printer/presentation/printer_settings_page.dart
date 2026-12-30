@@ -41,9 +41,10 @@ class _PrinterSettingsPageState extends ConsumerState<PrinterSettingsPage> {
       body: SafeArea(
         child: ResponsiveCenterContainer(
           maxWidth: 760,
-          onRefresh: state.status == PrinterConnectionStatus.unsupported
-              ? null
-              : controller.refreshDevices,
+          // Selalu terdaftar (juga saat unsupported, handler-nya
+          // no-op) supaya pull-to-refresh dan ikon app bar web
+          // tetap bisa dipakai di halaman ini.
+          onRefresh: controller.refreshDevices,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -99,10 +100,10 @@ class _PrinterSettingsPageState extends ConsumerState<PrinterSettingsPage> {
                 if (state.status == PrinterConnectionStatus.permissionDenied)
                   _PermissionCard(state: state, controller: controller)
                 else if (state.status == PrinterConnectionStatus.bluetoothOff)
-                  _BluetoothOffCard(controller: controller)
+                  const _BluetoothOffCard()
                 else if (state.status ==
                     PrinterConnectionStatus.bluetoothUnavailable)
-                  _BluetoothUnavailableCard(controller: controller)
+                  const _BluetoothUnavailableCard()
                 else ...[
                   _SelectedPrinterCard(state: state, controller: controller),
                   const SizedBox(height: 16),
@@ -458,9 +459,7 @@ class _PermissionCard extends StatelessWidget {
 }
 
 class _BluetoothOffCard extends StatelessWidget {
-  const _BluetoothOffCard({required this.controller});
-
-  final PrinterController controller;
+  const _BluetoothOffCard();
 
   @override
   Widget build(BuildContext context) {
@@ -479,16 +478,11 @@ class _BluetoothOffCard extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             'Nyalakan Bluetooth di perangkat ini, pastikan printer '
-            'POS80-01 menyala, lalu muat ulang daftar perangkat.',
+            'POS80-01 menyala, lalu tarik halaman ke bawah untuk '
+            'memuat ulang daftar perangkat.',
             style: theme.textTheme.bodyMedium?.copyWith(
               color: colorScheme.onSurfaceVariant,
             ),
-          ),
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: controller.refreshDevices,
-            icon: const Icon(Icons.refresh),
-            label: const Text('Muat Ulang'),
           ),
         ],
       ),
@@ -497,9 +491,7 @@ class _BluetoothOffCard extends StatelessWidget {
 }
 
 class _BluetoothUnavailableCard extends StatelessWidget {
-  const _BluetoothUnavailableCard({required this.controller});
-
-  final PrinterController controller;
+  const _BluetoothUnavailableCard();
 
   @override
   Widget build(BuildContext context) {
@@ -519,16 +511,10 @@ class _BluetoothUnavailableCard extends StatelessWidget {
           Text(
             'Android tidak menyediakan adapter Bluetooth untuk aplikasi '
             'ini. Periksa apakah perangkat kasir memiliki Bluetooth, '
-            'lalu muat ulang.',
+            'lalu tarik halaman ke bawah untuk memuat ulang.',
             style: theme.textTheme.bodyMedium?.copyWith(
               color: colorScheme.onSurfaceVariant,
             ),
-          ),
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: controller.refreshDevices,
-            icon: const Icon(Icons.refresh),
-            label: const Text('Muat Ulang'),
           ),
         ],
       ),
@@ -694,11 +680,6 @@ class _PairedDevicesCard extends StatelessWidget {
                   ),
                 ),
               ),
-              TextButton.icon(
-                onPressed: state.isBusy ? null : controller.refreshDevices,
-                icon: const Icon(Icons.refresh, size: 18),
-                label: const Text('Muat Ulang'),
-              ),
             ],
           ),
           const SizedBox(height: 6),
@@ -714,7 +695,7 @@ class _PairedDevicesCard extends StatelessWidget {
               'Android: nyalakan POS80-01, buka Pengaturan > Perangkat '
               'terhubung > Pasangkan perangkat baru, lalu pilih printer '
               'tersebut. Setelah ter-pairing, kembali ke halaman ini dan '
-              'tekan Muat Ulang.',
+              'tarik halaman ke bawah untuk memuat ulang.',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: colorScheme.onSurfaceVariant,
               ),

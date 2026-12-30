@@ -412,7 +412,14 @@ class _ReturnReceiptPreviewPageState
             ),
             Expanded(
               child: _isLoading
-                  ? const Center(child: CircularProgressIndicator())
+                  ? ResponsiveCenterContainer(
+                      maxWidth: 600,
+                      onRefresh: _loadReceipt,
+                      child: const Padding(
+                        padding: EdgeInsets.all(40),
+                        child: Center(child: CircularProgressIndicator()),
+                      ),
+                    )
                   : _loadError != null
                   ? ResponsiveCenterContainer(
                       maxWidth: 600,
@@ -445,6 +452,7 @@ class _ReturnReceiptPreviewPageState
                   : _renderError != null
                   ? ResponsiveCenterContainer(
                       maxWidth: 600,
+                      onRefresh: _loadReceipt,
                       child: Card(
                         child: Padding(
                           padding: const EdgeInsets.all(24),
@@ -560,31 +568,35 @@ class _ReturnReceiptPreviewPageState
           ),
         ),
         Expanded(
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              // Single print preview in the legacy PDF document
-              // format on every platform, following the selected
-              // paper size. Actions are disabled: Android prints
-              // direct to Bluetooth, web keeps its PDF fallback
-              // button above.
-              Text(
-                'Pratinjau Cetak',
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
+          child: RefreshIndicator(
+            onRefresh: () => _isActing ? Future<void>.value() : _loadReceipt(),
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.all(16),
+              children: [
+                // Single print preview in the legacy PDF document
+                // format on every platform, following the selected
+                // paper size. Actions are disabled: Android prints
+                // direct to Bluetooth, web keeps its PDF fallback
+                // button above.
+                Text(
+                  'Pratinjau Cetak',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              PdfFormatPreview(
-                key: ValueKey<String>(
-                  '${_layoutConfig.preset.name}:'
-                  '${_layoutConfig.customWidthMm}:${bytes.length}',
+                const SizedBox(height: 8),
+                PdfFormatPreview(
+                  key: ValueKey<String>(
+                    '${_layoutConfig.preset.name}:'
+                    '${_layoutConfig.customWidthMm}:${bytes.length}',
+                  ),
+                  bytes: bytes,
+                  pageCount: _slices.length,
+                  useNativePdfPreview: widget.useNativePdfPreview,
                 ),
-                bytes: bytes,
-                pageCount: _slices.length,
-                useNativePdfPreview: widget.useNativePdfPreview,
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ],

@@ -101,6 +101,13 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
     }
   }
 
+  /// Pull-to-refresh / ikon refresh app bar: periksa sesi dan data
+  /// akun terbaru tanpa menyentuh isian kata sandi.
+  Future<void> _refreshPage() async {
+    if (_isSubmitting) return;
+    await ref.read(authControllerProvider.notifier).checkActiveSession();
+  }
+
   Widget _passwordField({
     required Key fieldKey,
     required TextEditingController controller,
@@ -151,6 +158,7 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
       body: SafeArea(
         child: ResponsiveCenterContainer(
           maxWidth: 720,
+          onRefresh: _refreshPage,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

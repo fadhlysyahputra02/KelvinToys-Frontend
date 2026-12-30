@@ -11,6 +11,7 @@ import '../../../core/utils/idempotency_key.dart';
 import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
+import '../../auth/presentation/auth_controller.dart';
 import '../data/product_import_repository.dart';
 import '../domain/product_import.dart';
 import 'product_import_file_delegate.dart';
@@ -180,6 +181,19 @@ class _ProductImportPageState extends ConsumerState<ProductImportPage> {
     }
   }
 
+  /// Pull-to-refresh / ikon refresh app bar: bila file sudah dipilih
+  /// dan import belum dijalankan, pratinjau dihitung ulang terhadap
+  /// data server terbaru. File, mode, dan hasil import yang sudah
+  /// selesai tidak diubah.
+  Future<void> _refreshPage() async {
+    if (_busy || _downloadingTemplate) return;
+    if (_file != null && _result == null) {
+      await _runPreview();
+    } else {
+      await ref.read(authControllerProvider.notifier).checkActiveSession();
+    }
+  }
+
   Future<void> _confirmAndImport() async {
     final file = _file;
     final preview = _preview;
@@ -270,6 +284,7 @@ class _ProductImportPageState extends ConsumerState<ProductImportPage> {
       body: SafeArea(
         child: ResponsiveCenterContainer(
           maxWidth: 1440,
+          onRefresh: _refreshPage,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

@@ -805,8 +805,8 @@ void main() {
     expect(find.textContaining('Mutasi ke Store #'), findsWidgets);
   });
 
-  testWidgets('tata letak mobile: refresh kanan judul, tombol aksi bertumpuk '
-      'full-width sama rata, riwayat simetris', (tester) async {
+  testWidgets('tata letak mobile: tanpa tombol refresh body, tombol aksi '
+      'bertumpuk full-width sama rata, riwayat simetris', (tester) async {
     tester.view.physicalSize = const Size(390, 1800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -827,12 +827,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Refresh sejajar kanan judul, bukan sendirian di kiri.
-    final titleRect = tester.getRect(find.text('Transfer Stok'));
-    final refreshRect = tester.getRect(find.byIcon(Icons.refresh));
-    expect(refreshRect.right, closeTo(390 - 12, 1));
-    expect(refreshRect.center.dy, greaterThan(titleRect.top));
-    expect(refreshRect.top, lessThan(titleRect.bottom + 40));
+    // Tidak ada tombol refresh di body: refresh lewat tarik ke bawah
+    // (mobile) atau ikon app bar (web).
+    expect(find.byIcon(Icons.refresh), findsNothing);
+    expect(find.byType(RefreshIndicator), findsOneWidget);
 
     // Dua tombol aksi sama lebar/tinggi, bertumpuk full-width.
     final supplier = find.byKey(const ValueKey('transfer-action-supplier'));
@@ -896,8 +894,7 @@ void main() {
       expect(supplierRect.left, closeTo(40, 1));
       expect(mutationRect.right, closeTo(1240, 1));
 
-      final refreshRect = tester.getRect(find.byIcon(Icons.refresh));
-      expect(refreshRect.right, closeTo(1240, 1));
+      expect(find.byIcon(Icons.refresh), findsNothing);
 
       final historyTitleRect = tester.getRect(find.text('Riwayat Terbaru'));
       final historyButtonRect = tester.getRect(
@@ -984,8 +981,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final refreshRect = tester.getRect(find.byIcon(Icons.refresh));
-    expect(refreshRect.right, closeTo(390 - 12, 1));
+    expect(find.byIcon(Icons.refresh), findsNothing);
 
     final typeRect = tester.getRect(
       find.widgetWithText(DropdownButtonFormField<String?>, 'Jenis'),

@@ -7,6 +7,7 @@ import '../../../core/network/api_failure.dart';
 import '../../../core/utils/decimal_price.dart';
 import '../../../core/utils/idr_input_formatter.dart';
 import '../../../core/widgets/responsive_center_container.dart';
+import '../../auth/presentation/auth_controller.dart';
 import '../data/products_repository.dart';
 import '../domain/product.dart';
 
@@ -34,6 +35,7 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
   bool _isLoadingInitial = false;
   ApiFailure? _loadError;
   bool _isSubmitting = false;
+  String? _loadedSnapshot;
   String? _errorMessage;
   Map<String, List<String>> _fieldErrors = const <String, List<String>>{};
 
@@ -89,8 +91,29 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
     );
     _isActive = product.isActive;
     _version = product.version;
+    _loadedSnapshot = _formSnapshot();
     _errorMessage = null;
     _fieldErrors = const <String, List<String>>{};
+  }
+
+  String _formSnapshot() => <String>[
+    _itemCodeController.text,
+    _nameController.text,
+    _piecesPerBoxController.text,
+    _pricePieceController.text,
+    _priceBoxController.text,
+    '$_isActive',
+  ].join('|');
+
+  /// Pull-to-refresh / ikon refresh app bar: muat ulang hanya bila
+  /// isian belum diubah dari data server terakhir.
+  Future<void> _refreshPage() async {
+    if (_isSubmitting || _isLoadingInitial) return;
+    if (widget.isEditing && _formSnapshot() == _loadedSnapshot) {
+      await _loadProductForEdit();
+    } else {
+      await ref.read(authControllerProvider.notifier).checkActiveSession();
+    }
   }
 
   Future<void> _submit({
@@ -339,6 +362,7 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
       body: SafeArea(
         child: ResponsiveCenterContainer(
           maxWidth: 640,
+          onRefresh: _refreshPage,
           child: _isLoadingInitial
               ? const Card(
                   child: Padding(

@@ -263,11 +263,10 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 16),
-            FilledButton.icon(
+            FilledButton(
               onPressed: () =>
                   ref.read(notificationsControllerProvider.notifier).refresh(),
-              icon: const Icon(Icons.refresh_rounded, size: 18),
-              label: const Text('Coba Lagi'),
+              child: const Text('Coba Lagi'),
             ),
           ],
         ),

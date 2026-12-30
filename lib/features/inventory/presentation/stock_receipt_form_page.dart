@@ -16,6 +16,7 @@ import '../../../core/utils/idempotency_key.dart';
 import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
+import '../../auth/presentation/auth_controller.dart';
 import '../data/inventory_repository.dart';
 import '../domain/inventory_product.dart';
 import '../domain/stock_receipt.dart';
@@ -574,6 +575,24 @@ class _StockReceiptFormPageState extends ConsumerState<StockReceiptFormPage> {
     }
   }
 
+  /// Pull-to-refresh / ikon refresh app bar: data barang tiap baris
+  /// (isi dus, modal terakhir, status aktif) dimuat ulang dari
+  /// server; qty, modal ketikan, dan catatan tidak diubah.
+  Future<void> _refreshPage() async {
+    if (_isSubmitting) return;
+    final productIds = <int>{
+      for (final row in _rows)
+        if (row.product != null) row.product!.id,
+    };
+    if (productIds.isEmpty) {
+      await ref.read(authControllerProvider.notifier).checkActiveSession();
+      return;
+    }
+    for (final productId in productIds) {
+      await _refreshConflictedProduct(productId);
+    }
+  }
+
   Future<bool?> _showWarningDialog({
     required String title,
     required Widget body,
@@ -610,6 +629,7 @@ class _StockReceiptFormPageState extends ConsumerState<StockReceiptFormPage> {
       body: SafeArea(
         child: ResponsiveCenterContainer(
           maxWidth: 880,
+          onRefresh: _refreshPage,
           child: Form(
             key: _formKey,
             child: Column(

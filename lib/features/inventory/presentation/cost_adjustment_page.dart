@@ -110,7 +110,14 @@ class _CostAdjustmentPageState extends ConsumerState<CostAdjustmentPage> {
     super.dispose();
   }
 
-  Future<void> _loadProduct() async {
+  Future<void> _loadProduct({bool preserveInputs = false}) async {
+    // Saat refresh, modal yang sudah diubah pengguna tidak ditimpa
+    // nilai server; alasan memang tidak pernah ditimpa _applyProduct.
+    final editedCost = preserveInputs ? _costController.text : null;
+    final costWasEdited =
+        preserveInputs &&
+        _product?.latestCostPiece != null &&
+        editedCost != DecimalPrice.formatForInput(_product!.latestCostPiece!);
     setState(() {
       _isLoading = true;
       _loadError = null;
@@ -121,8 +128,13 @@ class _CostAdjustmentPageState extends ConsumerState<CostAdjustmentPage> {
           .fetchInventoryProductDetail(widget.productId);
       if (!mounted) return;
       _applyProduct(product);
+      if (costWasEdited) {
+        _costController.text = editedCost!;
+      }
       setState(() => _isLoading = false);
-      await _draftCoordinator.checkForRecoverableDraft();
+      if (!preserveInputs) {
+        await _draftCoordinator.checkForRecoverableDraft();
+      }
     } on ApiFailure catch (failure) {
       if (!mounted) return;
       setState(() {
@@ -130,6 +142,12 @@ class _CostAdjustmentPageState extends ConsumerState<CostAdjustmentPage> {
         _loadError = failure;
       });
     }
+  }
+
+  /// Pull-to-refresh / ikon refresh app bar.
+  Future<void> _refreshPage() async {
+    if (_isSubmitting || _isLoading) return;
+    await _loadProduct(preserveInputs: true);
   }
 
   void _applyProduct(InventoryProduct product) {
@@ -369,6 +387,7 @@ class _CostAdjustmentPageState extends ConsumerState<CostAdjustmentPage> {
       body: SafeArea(
         child: ResponsiveCenterContainer(
           maxWidth: 620,
+          onRefresh: _refreshPage,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

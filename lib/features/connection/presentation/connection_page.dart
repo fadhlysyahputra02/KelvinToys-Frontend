@@ -34,6 +34,9 @@ class ConnectionPage extends ConsumerWidget {
         child: SafeArea(
           child: ResponsiveCenterContainer(
             centerVertically: true,
+            onRefresh: () => ref
+                .read(connectionControllerProvider.notifier)
+                .checkConnection(),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

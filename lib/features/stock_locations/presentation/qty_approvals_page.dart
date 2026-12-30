@@ -145,11 +145,6 @@ class _QtyApprovalsPageState extends ConsumerState<QtyApprovalsPage> {
                       'Stok belum berubah sampai disetujui.'
                 : 'Status pengajuan perubahan qty Anda. Stok belum '
                       'berubah sampai Admin Utama menyetujui.',
-            titleTrailing: IconButton(
-              onPressed: _load,
-              icon: const Icon(Icons.refresh),
-              tooltip: 'Muat ulang',
-            ),
           ),
           const SizedBox(height: 16),
           DropdownButtonFormField<String?>(

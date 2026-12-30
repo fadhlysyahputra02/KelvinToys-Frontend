@@ -10,6 +10,7 @@ import '../../../core/navigation/navigation_guard.dart';
 import '../../../core/network/api_failure.dart';
 import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
+import '../../auth/presentation/auth_controller.dart';
 import '../data/customers_repository.dart';
 import '../domain/customer.dart';
 
@@ -174,6 +175,19 @@ class _CustomerFormPageState extends ConsumerState<CustomerFormPage> {
     _hasUnsavedChanges = false;
     _errorMessage = null;
     _fieldErrors = const <String, List<String>>{};
+  }
+
+  /// Pull-to-refresh / ikon refresh app bar: muat ulang data
+  /// pelanggan dari server hanya bila tidak ada isian belum
+  /// tersimpan, supaya ketikan tidak tertimpa. Form baru dan form
+  /// kotor cukup memeriksa sesi aktif.
+  Future<void> _refreshPage() async {
+    if (_isSubmitting || _isLoadingInitial) return;
+    if (widget.isEditing && !_hasUnsavedChanges) {
+      await _loadCustomerForEdit();
+    } else {
+      await ref.read(authControllerProvider.notifier).checkActiveSession();
+    }
   }
 
   Future<void> _submit({bool acknowledgeSimilarName = false}) async {
@@ -391,6 +405,7 @@ class _CustomerFormPageState extends ConsumerState<CustomerFormPage> {
         body: SafeArea(
           child: ResponsiveCenterContainer(
             maxWidth: 620,
+            onRefresh: _refreshPage,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
