@@ -16,7 +16,8 @@ import '../../stock_locations/data/stock_locations_repository.dart';
 import '../domain/warehouse_models.dart';
 
 /// Daftar barang gudang luar yang ditugaskan ke Admin Gudang:
-/// tambah barang katalog dan edit qty saja.
+/// hanya koreksi qty item yang sudah ada di gudangnya. Item baru
+/// masuk lewat kiriman supplier Admin Utama + checklist penerimaan.
 /// Nama/kode/harga/modal/status tidak bisa diubah dari sini.
 ///
 /// Koreksi qty naik/turun dan hapus baris ber-qty berlaku langsung
@@ -37,8 +38,6 @@ class _WarehouseProductsPageState extends ConsumerState<WarehouseProductsPage> {
   ApiFailure? _error;
   List<WarehouseProduct> _items = const <WarehouseProduct>[];
 
-  /// Barang katalog yang belum ada di gudang luar ini (admin_gudang).
-  List<WarehouseProduct> _catalogNotInLocation = const <WarehouseProduct>[];
   int _page = 1;
   int _lastPage = 1;
   int _total = 0;
@@ -73,9 +72,6 @@ class _WarehouseProductsPageState extends ConsumerState<WarehouseProductsPage> {
       if (!mounted) return;
       setState(() {
         _items = result.items.where((i) => i.inStockLocation).toList();
-        _catalogNotInLocation = result.items
-            .where((i) => !i.inStockLocation)
-            .toList();
         _page = result.pagination.currentPage;
         _lastPage = result.pagination.lastPage;
         _total = result.pagination.total;
@@ -106,27 +102,6 @@ class _WarehouseProductsPageState extends ConsumerState<WarehouseProductsPage> {
     AppSnackBar.showSuccess(
       'Qty ${updated.name} diperbarui dan tercatat untuk admin.',
     );
-  }
-
-  Future<void> _addProduct() async {
-    if (_catalogNotInLocation.isEmpty) {
-      AppSnackBar.showWarning(
-        'Semua barang katalog sudah ada di gudang luar ini. '
-        'Barang baru dibuat admin utama dulu.',
-      );
-      return;
-    }
-    final created = await showDialog<bool>(
-      context: context,
-      builder: (context) =>
-          _AddExternalProductDialog(catalog: _catalogNotInLocation),
-    );
-    if (created == true && mounted) {
-      AppSnackBar.showSuccess(
-        'Barang ditambahkan ke gudang luar ini; Admin Utama ternotifikasi.',
-      );
-      await _load();
-    }
   }
 
   /// Hapus baris = koreksi qty ke 0 langsung, Admin Utama ternotifikasi.
@@ -195,8 +170,10 @@ class _WarehouseProductsPageState extends ConsumerState<WarehouseProductsPage> {
                       'Hubungi Admin Utama agar diikat ke satu gudang '
                       'luar; sebelum itu stok dan checklist lokasi '
                       'mana pun belum bisa dikelola.'
-                : 'Koreksi qty naik/turun dan hapus baris berlaku '
-                      'langsung sebagai koreksi stok gudang ini saja, '
+                : 'Item baru masuk lewat kiriman supplier Admin Utama. '
+                      'Koreksi qty naik/turun item yang sudah ada dan '
+                      'hapus baris berlaku langsung sebagai koreksi '
+                      'stok gudang ini saja, '
                       'tidak menarik/mengembalikan Store. Admin Utama '
                       'ternotifikasi. Tanpa harga/modal.',
             style: theme.textTheme.bodyMedium?.copyWith(
@@ -205,38 +182,12 @@ class _WarehouseProductsPageState extends ConsumerState<WarehouseProductsPage> {
             ),
           ),
           const SizedBox(height: 16),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final addButton = FilledButton.icon(
-                onPressed: isUnbound ? null : _addProduct,
-                icon: const Icon(Icons.add, size: 18),
-                label: const Text('Tambah Barang'),
-              );
-              final requestButton = OutlinedButton.icon(
-                onPressed: isUnbound
-                    ? null
-                    : () => context.go(AppRoutes.warehouseTransferRequests),
-                icon: const Icon(Icons.swap_horiz_outlined, size: 18),
-                label: const Text('Riwayat Transfer'),
-              );
-              if (constraints.maxWidth < 720) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    addButton,
-                    const SizedBox(height: 12),
-                    requestButton,
-                  ],
-                );
-              }
-              return Row(
-                children: [
-                  Expanded(child: addButton),
-                  const SizedBox(width: 12),
-                  Expanded(child: requestButton),
-                ],
-              );
-            },
+          OutlinedButton.icon(
+            onPressed: isUnbound
+                ? null
+                : () => context.go(AppRoutes.warehouseTransferRequests),
+            icon: const Icon(Icons.swap_horiz_outlined, size: 18),
+            label: const Text('Riwayat Transfer'),
           ),
           const SizedBox(height: 16),
           AppFilterBar(
@@ -740,157 +691,6 @@ class _StoreTransferInfo extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _AddExternalProductDialog extends ConsumerStatefulWidget {
-  const _AddExternalProductDialog({required this.catalog});
-
-  final List<WarehouseProduct> catalog;
-
-  @override
-  ConsumerState<_AddExternalProductDialog> createState() =>
-      _AddExternalProductDialogState();
-}
-
-class _AddExternalProductDialogState
-    extends ConsumerState<_AddExternalProductDialog> {
-  final _formKey = GlobalKey<FormState>();
-  final _qtyController = TextEditingController(text: '0');
-  final _reasonController = TextEditingController();
-  late int? _productId = widget.catalog.first.id;
-  bool _isSubmitting = false;
-  String? _formError;
-
-  @override
-  void dispose() {
-    _qtyController.dispose();
-    _reasonController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _submit() async {
-    final productId = _productId;
-    if (productId == null) return;
-    if (!(_formKey.currentState?.validate() ?? false)) return;
-    setState(() {
-      _isSubmitting = true;
-      _formError = null;
-    });
-    try {
-      await ref
-          .read(stockLocationsRepositoryProvider)
-          .addExternalWarehouseProduct(
-            productId: productId,
-            quantityPieces: int.parse(_qtyController.text.trim()),
-            reason: _reasonController.text.trim(),
-          );
-      if (!mounted) return;
-      Navigator.of(context).pop(true);
-    } on ApiFailure catch (failure) {
-      if (!mounted) return;
-      setState(() {
-        _isSubmitting = false;
-        _formError = failure.message;
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Tambah Barang ke Gudang Luar'),
-      content: SizedBox(
-        width: 440,
-        child: Form(
-          key: _formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text(
-                  'Pilih barang katalog yang belum ada di gudang luar '
-                  'ini. Qty awal adalah koreksi stok gudang ini saja, '
-                  'tidak mengambil dari Store; Admin Utama ternotifikasi. '
-                  'Harga jual diatur admin utama.',
-                ),
-                const SizedBox(height: 16),
-                AppSearchableDropdown<int>(
-                  label: 'Barang',
-                  value: _productId,
-                  searchHint: 'Cari kode atau nama barang',
-                  emptyMessage: 'Barang tidak ditemukan. Coba kata kunci lain.',
-                  options: [
-                    for (final item in widget.catalog)
-                      AppFilterOption<int>(
-                        value: item.id,
-                        label: '${item.itemCode} — ${item.name}',
-                      ),
-                  ],
-                  onChanged: (value) => setState(() => _productId = value),
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _qtyController,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  decoration: const InputDecoration(
-                    labelText: 'Qty awal gudang ini',
-                    suffixText: 'pcs',
-                    border: OutlineInputBorder(),
-                  ),
-                  onChanged: (_) => setState(() {}),
-                  validator: (value) {
-                    final parsed = int.tryParse(value?.trim() ?? '');
-                    if (parsed == null || parsed < 0) {
-                      return 'Qty tidak valid.';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 12),
-                const _StoreTransferInfo(
-                  lines: [
-                    'Koreksi stok gudang saja.',
-                    'Store tidak berkurang dan Admin Utama ternotifikasi.',
-                  ],
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _reasonController,
-                  decoration: const InputDecoration(
-                    labelText: 'Alasan (opsional)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                if (_formError != null) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    _formError!,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: _isSubmitting
-              ? null
-              : () => Navigator.of(context).pop(false),
-          child: const Text('Batal'),
-        ),
-        FilledButton(
-          onPressed: _isSubmitting || _productId == null ? null : _submit,
-          child: Text(_isSubmitting ? 'Menyimpan...' : 'Simpan Koreksi'),
-        ),
-      ],
     );
   }
 }

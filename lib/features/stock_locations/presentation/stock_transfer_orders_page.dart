@@ -218,6 +218,11 @@ class _State extends ConsumerState<StockTransferOrdersPage> {
     final canReceive =
         o.status == 'awaiting_receipt' &&
         (o.isSupplierInbound ? !isAdmin : isAdmin);
+    final actors = [
+      if (o.createdByName != null) 'Dibuat ${o.createdByName}',
+      if (o.handedOverByName != null) 'Diserahkan ${o.handedOverByName}',
+      if (o.receivedByName != null) 'Diterima ${o.receivedByName}',
+    ].join(' • ');
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -237,47 +242,36 @@ class _State extends ConsumerState<StockTransferOrdersPage> {
                   ),
                 ),
                 Chip(label: Text(o.statusLabel)),
-                if (o.createdAt != null)
-                  Text(
-                    formatIndonesianDateTimeWib(o.createdAt!),
-                    style: const TextStyle(color: AppTheme.mutedText),
-                  ),
               ],
             ),
+            if (o.createdAt != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                _shortDateTimeWib(o.createdAt!),
+                style: const TextStyle(color: AppTheme.mutedText),
+              ),
+            ],
             const SizedBox(height: 8),
             Text(
-              '${o.fromLocationName ?? 'Supplier'} → ${o.toLocationName ?? '-'}',
+              '${_shortLocation(o.fromLocationName ?? 'Supplier')} → '
+              '${_shortLocation(o.toLocationName ?? '-')}',
+              style: const TextStyle(fontWeight: FontWeight.w600),
             ),
-            if (o.narrative != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text(o.narrative!),
-              ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 4),
+            Text(_transferSummary(o)),
+            const SizedBox(height: 8),
             for (final item in o.items)
               Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Text(
-                  '${item.productCode} — ${item.productName}: direncanakan ${item.plannedPieces} pcs'
-                  '${item.handedOverPieces != null ? ', diserahkan ${item.handedOverPieces} pcs' : ''}'
-                  '${item.receivedPieces != null ? ', diterima ${item.receivedPieces} pcs' : ''}'
-                  '${item.discrepancyNote != null ? ' (${item.discrepancyNote})' : ''}',
-                ),
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text('• ${_compactItemLine(item)}'),
               ),
-            Wrap(
-              spacing: 16,
-              children: [
-                if (o.createdByName != null) Text('Dibuat: ${o.createdByName}'),
-                if (o.handedOverByName != null)
-                  Text(
-                    'Diserahkan: ${o.handedOverByName}${o.handedOverAt != null ? ' • ${formatIndonesianDateTimeWib(o.handedOverAt!)}' : ''}',
-                  ),
-                if (o.receivedByName != null)
-                  Text(
-                    'Diterima: ${o.receivedByName}${o.receivedAt != null ? ' • ${formatIndonesianDateTimeWib(o.receivedAt!)}' : ''}',
-                  ),
-              ],
-            ),
+            if (actors.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                actors,
+                style: const TextStyle(color: AppTheme.mutedText),
+              ),
+            ],
             if (canHandover ||
                 canReceive ||
                 (isAdmin && o.status != 'completed' && o.status != 'cancelled'))
@@ -316,6 +310,77 @@ class _State extends ConsumerState<StockTransferOrdersPage> {
         ),
       ),
     );
+  }
+
+  String _shortDateTimeWib(DateTime value) {
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+      'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+    ];
+    final wib = jakartaWallClock(value);
+    final hour = wib.hour.toString().padLeft(2, '0');
+    final minute = wib.minute.toString().padLeft(2, '0');
+    return '${wib.day} ${months[wib.month - 1]} ${wib.year} • $hour.$minute WIB';
+  }
+
+  String _shortLocation(String value) {
+    var label = value.trim();
+    label = label.replaceFirst(
+      RegExp(r'^Stock\s+', caseSensitive: false),
+      '',
+    );
+    label = label.replaceFirst(
+      RegExp(r'^Gudang\s+Luar\s+', caseSensitive: false),
+      'Gudang ',
+    );
+    if (label.toLowerCase() == 'gudang store') return 'Store';
+    return label;
+  }
+
+  String _transferSummary(StockTransferOrder o) {
+    final hasReceived = o.items.any((item) => item.receivedPieces != null);
+    final hasHandedOver = o.items.any((item) => item.handedOverPieces != null);
+    final total = o.items.fold<int>(
+      0,
+      (sum, item) =>
+          sum +
+          (hasReceived
+              ? (item.receivedPieces ?? 0)
+              : hasHandedOver
+              ? (item.handedOverPieces ?? 0)
+              : item.plannedPieces),
+    );
+    final stage = hasReceived
+        ? 'diterima'
+        : hasHandedOver
+        ? 'diserahkan'
+        : 'direncanakan';
+    return '${o.items.length} item • $total pcs $stage';
+  }
+
+  String _compactItemLine(StockTransferOrderItem item) {
+    final quantity =
+        item.receivedPieces ?? item.handedOverPieces ?? item.plannedPieces;
+    final stages = <String>[
+      'rencana ${item.plannedPieces}',
+      if (item.handedOverPieces != null)
+        'diserahkan ${item.handedOverPieces}',
+      if (item.receivedPieces != null) 'diterima ${item.receivedPieces}',
+    ];
+    final hasDifference =
+        (item.handedOverPieces != null &&
+            item.handedOverPieces != item.plannedPieces) ||
+        (item.receivedPieces != null &&
+            item.receivedPieces != item.plannedPieces);
+    if (!hasDifference) {
+      return '${item.productName} ×$quantity'
+          '${item.discrepancyNote == null ? '' : ' (${item.discrepancyNote})'}';
+    }
+    final difference = quantity - item.plannedPieces;
+    final signedDifference = difference > 0 ? '+$difference' : '$difference';
+    return '${item.productName} ×$quantity — ${stages.join(', ')} '
+        '(selisih $signedDifference)'
+        '${item.discrepancyNote == null ? '' : ' (${item.discrepancyNote})'}';
   }
 
   Future<void> _cancel(StockTransferOrder o) async {

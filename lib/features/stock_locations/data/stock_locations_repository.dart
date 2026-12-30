@@ -28,8 +28,8 @@ abstract interface class StockLocationsRepository {
 
   Future<String> deleteStockLocation({required int id});
 
-  /// Daftar barang katalog + qty gudang luar admin_gudang saja.
-  /// Item dengan `inStockLocation == false` belum ada di gudang itu.
+  /// Daftar item yang sudah ada di gudang luar admin_gudang.
+  /// Item baru hanya masuk lewat kiriman supplier Admin Utama.
   Future<
     ({
       List<WarehouseProduct> items,
@@ -44,13 +44,6 @@ abstract interface class StockLocationsRepository {
     int perPage = 25,
   });
 
-  /// Tambahkan barang katalog yang belum ada di gudang luar ini;
-  /// [quantityPieces] koreksi awal gudang ini, bukan dari Store.
-  Future<WarehouseProduct> addExternalWarehouseProduct({
-    required int productId,
-    required int quantityPieces,
-    String? reason,
-  });
 
   /// Set qty absolut barang di gudang luar ini: koreksi langsung
   /// naik/turun, Store tidak berubah, Admin Utama ternotifikasi.
@@ -172,24 +165,6 @@ class ApiStockLocationsRepository implements StockLocationsRepository {
       pagination: PaginationMeta.fromJson(data['pagination']),
       stockLocation: StockLocation.tryFromJson(data['stock_location']),
     );
-  }
-
-  @override
-  Future<WarehouseProduct> addExternalWarehouseProduct({
-    required int productId,
-    required int quantityPieces,
-    String? reason,
-  }) async {
-    final json = await _apiClient.post(
-      '/admin-gudang/products',
-      data: <String, dynamic>{
-        'product_id': productId,
-        'quantity_pieces': quantityPieces,
-        if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
-      },
-    );
-    final data = _dataMap(json);
-    return WarehouseProduct.fromJson(data['product'] ?? data);
   }
 
   @override
