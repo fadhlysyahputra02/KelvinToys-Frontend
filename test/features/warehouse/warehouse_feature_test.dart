@@ -288,6 +288,8 @@ void main() {
         expect(tester.getTopLeft(card).dx, closeTo(12, 0.1));
       }
       expect(find.byIcon(Icons.chevron_right_rounded), findsNWidgets(4));
+      expect(find.textContaining('kelola qty stok'), findsNothing);
+      expect(find.textContaining('Admin Utama ternotifikasi'), findsNothing);
     });
 
     testWidgets('titik dua kartu ringkasan checklist sejajar', (tester) async {
