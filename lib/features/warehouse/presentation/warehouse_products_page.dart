@@ -141,7 +141,7 @@ class _WarehouseProductsPageState extends ConsumerState<WarehouseProductsPage> {
           OutlinedButton.icon(
             onPressed: isUnbound
                 ? null
-                : () => context.go(AppRoutes.warehouseTransferRequests),
+                : () => context.go(AppRoutes.warehouseStockTransfer),
             icon: const Icon(Icons.swap_horiz_outlined, size: 18),
             label: const Text('Transfer Stok'),
           ),

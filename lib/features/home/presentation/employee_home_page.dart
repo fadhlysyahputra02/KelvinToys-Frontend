@@ -251,7 +251,7 @@ class _EmployeeHomePageState extends ConsumerState<EmployeeHomePage> {
                       title: 'Transfer Stok',
                       subtitle:
                           'Penerimaan supplier dan mutasi ke Store gudang ini.',
-                      route: AppRoutes.warehouseTransferRequests,
+                      route: AppRoutes.warehouseStockTransfer,
                     ),
                   ],
                 ),

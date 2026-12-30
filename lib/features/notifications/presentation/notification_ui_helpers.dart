@@ -10,10 +10,9 @@ IconData notificationIconFor(AppNotification notification) {
   final target = (notification.targetType ?? '').toLowerCase();
   bool has(String needle) => type.contains(needle) || target.contains(needle);
 
-  // Hasil keputusan pengajuan perpindahan + transfer stok: ikon
-  // persetujuan/transfer, judul + isi notifikasi tetap persis dari
-  // backend dan target_path-nya diarahkan ke halaman persetujuan /
-  // pengajuan oleh resolveNotificationTarget di bawah.
+  // Notifikasi transfer stok (termasuk tipe lama dari backend):
+  // target_path lama diarahkan ke Transfer Stok oleh
+  // resolveNotificationTarget di bawah.
   if (has('transfer_request') || has('persetujuan') || has('pengajuan')) {
     return Icons.fact_check_outlined;
   }

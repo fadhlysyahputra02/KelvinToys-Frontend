@@ -206,8 +206,7 @@ class SalesHomePage extends ConsumerWidget {
                       const _SalesMenuItem(
                         icon: Icons.warehouse_outlined,
                         title: 'Barang Gudang Luar',
-                        subtitle:
-                            'Tambah/naikkan qty gudang luar Anda; turun lewat pengajuan.',
+                        subtitle: 'Kelola qty barang di gudang luar Anda.',
                         route: AppRoutes.warehouseProducts,
                       ),
                   ];

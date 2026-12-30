@@ -126,7 +126,7 @@ class _WarehouseHomePageState extends ConsumerState<WarehouseHomePage> {
                   icon: Icons.send_outlined,
                   title: 'Transfer Stok',
                   subtitle: 'Kiriman dan mutasi gudang ini',
-                  onTap: () => context.go(AppRoutes.warehouseTransferRequests),
+                  onTap: () => context.go(AppRoutes.warehouseStockTransfer),
                 ),
                 // Akun multi-akses: jalan pintas area sales juga tampil.
                 if (user?.hasSalesAccess ?? false)

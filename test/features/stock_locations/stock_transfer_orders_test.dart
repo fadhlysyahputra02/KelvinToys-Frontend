@@ -55,32 +55,46 @@ void main() {
     expect(order.receivedByName, 'Handoyo');
   });
 
-  test('route riwayat transfer terpisah admin dan gudang', () {
-    expect(AppRoutes.adminStockTransfer, '/admin/riwayat-transfer');
-    expect(AppRoutes.warehouseTransferRequests, '/gudang/riwayat-transfer');
-    expect(
-      AppRoutes.mapLegacyPath('/admin/persetujuan-perpindahan'),
-      AppRoutes.adminStockTransfer,
-    );
+  test('route Transfer Stok terpisah admin dan gudang', () {
+    expect(AppRoutes.adminStockTransfer, '/admin/transfer-stok');
+    expect(AppRoutes.warehouseStockTransfer, '/gudang/transfer-stok');
+    for (final legacy in <String>[
+      '/admin/persetujuan-perpindahan',
+      '/admin/pengajuan-pindah-stok',
+      '/admin/transfer-langsung',
+      '/admin/riwayat-transfer',
+      '/admin/riwayat-transfer/semua-riwayat',
+    ]) {
+      expect(AppRoutes.mapLegacyPath(legacy), AppRoutes.adminStockTransfer);
+    }
+    for (final legacy in <String>[
+      '/gudang/pengajuan-perpindahan',
+      '/gudang/pengajuan-pindah-stok',
+      '/gudang/transfer-langsung',
+      '/gudang/riwayat-transfer',
+      '/gudang/riwayat-transfer/semua-riwayat',
+    ]) {
+      expect(AppRoutes.mapLegacyPath(legacy), AppRoutes.warehouseStockTransfer);
+    }
     expect(
       AppRoutes.adminStockTransferCreateSupplier,
-      '/admin/riwayat-transfer/kirim-ke-gudang-luar',
+      '/admin/transfer-stok/kirim-ke-gudang-luar',
     );
     expect(
       AppRoutes.adminStockTransferCreateMutation,
-      '/admin/riwayat-transfer/mutasi-ke-store',
+      '/admin/transfer-stok/mutasi-ke-store',
     );
     expect(
       AppRoutes.adminStockTransferHistory,
-      '/admin/riwayat-transfer/semua-riwayat',
+      '/admin/transfer-stok/semua-riwayat',
     );
     expect(
       AppRoutes.warehouseStockTransferHistory,
-      '/gudang/riwayat-transfer/semua-riwayat',
+      '/gudang/transfer-stok/semua-riwayat',
     );
     expect(
       AppRoutes.warehouseStockTransferCreateMutation,
-      '/gudang/riwayat-transfer/mutasi-ke-store',
+      '/gudang/transfer-stok/mutasi-ke-store',
     );
   });
 
@@ -424,10 +438,10 @@ void main() {
       final repo = _FakeRepo(_mutationAwaitingHandoverByWarehouse);
       final stockRepo = _FakeStockLocationsRepository();
       final router = GoRouter(
-        initialLocation: AppRoutes.warehouseTransferRequests,
+        initialLocation: AppRoutes.warehouseStockTransfer,
         routes: [
           GoRoute(
-            path: AppRoutes.warehouseTransferRequests,
+            path: AppRoutes.warehouseStockTransfer,
             builder: (context, state) =>
                 const Scaffold(body: StockTransferOrdersPage()),
           ),
