@@ -281,25 +281,33 @@ void main() {
       );
     });
 
-    testWidgets('tambah barang: koreksi gudang saja, bukan dari Store', (
-      tester,
-    ) async {
-      final repository = await pumpPage(tester);
-      await tester.tap(find.text('Tambah Barang'));
-      await tester.pumpAndSettle();
-      expect(find.text('Tambah Barang ke Gudang Luar'), findsOneWidget);
-      expect(find.textContaining('tidak mengambil dari Store'), findsWidgets);
-      final qtyField = find.widgetWithText(
-        TextFormField,
-        'Qty awal gudang ini',
-      );
-      await tester.enterText(qtyField, '301');
-      await tester.pump();
-      await tester.tap(find.text('Simpan Koreksi'));
-      await tester.pumpAndSettle();
-      expect(repository.addCalls, 1);
-      expect(repository.lastAddQty, 301);
-    });
+    testWidgets(
+      'admin gudang tidak bisa tambah barang, koreksi qty item existing jalan',
+      (tester) async {
+        final repository = await pumpPage(tester);
+        // Item baru hanya masuk lewat kiriman supplier Admin Utama:
+        // tidak ada tombol/dialog tambah barang, dan barang katalog yang
+        // belum ada di gudang ini tidak ditampilkan untuk ditambahkan.
+        expect(find.text('Tambah Barang'), findsNothing);
+        expect(find.text('Tambah Barang ke Gudang Luar'), findsNothing);
+        expect(find.text('Mobil'), findsNothing);
+        // Koreksi qty item yang sudah ada di gudang ini tetap bisa.
+        await tester.tap(find.text('Edit Qty'));
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('tidak menarik/mengembalikan Store'),
+          findsWidgets,
+        );
+        final piecesField = find.widgetWithText(TextField, 'Pcs (sisa)');
+        await tester.enterText(piecesField, '4');
+        await tester.pump();
+        expect(find.textContaining('Koreksi turun 6 pcs'), findsOneWidget);
+        await tester.tap(find.text('Simpan Koreksi Qty'));
+        await tester.pumpAndSettle();
+        expect(repository.setQtyCalls, 1);
+        expect(repository.lastSetQty, 4);
+      },
+    );
 
     testWidgets('edit qty turun: koreksi langsung tersimpan', (tester) async {
       final repository = await pumpPage(tester);
@@ -354,8 +362,6 @@ class _FakeAuthController extends AuthController {
 }
 
 class _FakeStockLocationsRepository implements StockLocationsRepository {
-  int addCalls = 0;
-  int? lastAddQty;
   int setQtyCalls = 0;
   int? lastSetQty;
   int deleteCalls = 0;
@@ -451,17 +457,6 @@ class _FakeStockLocationsRepository implements StockLocationsRepository {
         type: StockLocationType.external,
       ),
     );
-  }
-
-  @override
-  Future<WarehouseProduct> addExternalWarehouseProduct({
-    required int productId,
-    required int quantityPieces,
-    String? reason,
-  }) async {
-    addCalls++;
-    lastAddQty = quantityPieces;
-    return _catalog;
   }
 
   @override
