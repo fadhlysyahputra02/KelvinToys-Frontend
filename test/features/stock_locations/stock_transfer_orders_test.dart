@@ -546,9 +546,10 @@ void main() {
     final addRect = tester.getRect(
       _buttonWithText<OutlinedButton>('Tambah Item'),
     );
-    // Di dalam kartu Barang (padding halaman 12 + padding kartu 18).
-    expect(addRect.left, closeTo(30, 1));
-    expect(addRect.right, closeTo(390 - 30, 1));
+    // Di dalam kartu Barang (padding halaman 12 + margin kartu 4 +
+    // padding kartu 18), full-width selebar isi kartu.
+    expect(addRect.left, closeTo(34, 1));
+    expect(addRect.right, closeTo(390 - 34, 1));
     expect(addRect.height, 48);
 
     await tester.ensureVisible(find.text('Buat Transfer'));
