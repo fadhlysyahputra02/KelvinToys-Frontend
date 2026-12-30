@@ -431,15 +431,6 @@ void main() {
       await repo.updateStockLocation(id: 2, name: 'A Baru');
       expect(client.calls.last, 'PATCH /admin/stock-locations/2');
 
-      await repo.addExternalWarehouseProduct(
-        productId: 100,
-        quantityPieces: 24,
-      );
-      expect(client.calls.last, 'POST /admin-gudang/products');
-      expect(client.lastData, <String, dynamic>{
-        'product_id': 100,
-        'quantity_pieces': 24,
-      });
 
       await repo.setExternalWarehouseProductQty(
         productId: 100,
@@ -494,8 +485,8 @@ void main() {
       expect(find.text('Total: 15 pcs'), findsOneWidget);
     });
 
-    testWidgets('admin_gudang: barang qty-only tanpa harga, bisa tambah dan '
-        'hapus baris koreksi ke 0 langsung', (tester) async {
+    testWidgets('admin_gudang: barang qty-only tanpa harga, tidak bisa tambah '
+        'item sendiri, hapus baris koreksi ke 0 langsung', (tester) async {
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -521,7 +512,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
 
       expect(find.textContaining('Gudang Luar A'), findsWidgets);
-      expect(find.text('Tambah Barang'), findsOneWidget);
+      expect(find.text('Tambah Barang'), findsNothing);
       expect(find.text('Edit Qty'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Hapus Baris (Koreksi ke 0)'),
@@ -536,17 +527,6 @@ void main() {
       expect(find.textContaining('Modal'), findsNothing);
       expect(find.textContaining('Rp'), findsNothing);
 
-      await tester.scrollUntilVisible(
-        find.text('Tambah Barang'),
-        -200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.tap(find.text('Tambah Barang'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('Tambah Barang ke Gudang Luar'), findsOneWidget);
-      expect(find.textContaining('Harga Pcs'), findsNothing);
-      expect(find.textContaining('Harga Dus'), findsNothing);
     });
 
     testWidgets('checklist detail berkelompok per lokasi', (tester) async {
