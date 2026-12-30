@@ -9,8 +9,9 @@ import '../domain/stock_location.dart';
 /// Gudang luar dalam satu store dan stok qty-only Admin Gudang.
 /// Transfer antar gudang memakai StockTransferOrdersRepository
 /// (penerimaan supplier + mutasi bertahap), bukan endpoint lama.
-/// Koreksi qty Admin Gudang naik/turun/hapus berlaku langsung
-/// sebagai koreksi gudang saja + notifikasi Admin Utama.
+/// Koreksi qty Admin Gudang naik/turun berlaku langsung sebagai
+/// koreksi gudang saja + notifikasi Admin Utama. Admin Gudang tidak
+/// bisa menghapus baris stok maupun mengoreksi qty menjadi 0.
 abstract interface class StockLocationsRepository {
   Future<List<StockLocation>> fetchStockLocations();
 
@@ -44,18 +45,14 @@ abstract interface class StockLocationsRepository {
     int perPage = 25,
   });
 
-
   /// Set qty absolut barang di gudang luar ini: koreksi langsung
   /// naik/turun, Store tidak berubah, Admin Utama ternotifikasi.
+  /// Qty wajib minimal 1 pcs; koreksi ke 0 ditolak backend.
   Future<WarehouseProduct> setExternalWarehouseProductQty({
     required int productId,
     required int quantityPieces,
     String? reason,
   });
-
-  /// Hapus baris stok barang dari gudang luar ini: koreksi ke 0
-  /// langsung, Store tidak bertambah, Admin Utama ternotifikasi.
-  Future<String> deleteExternalWarehouseProduct({required int id});
 }
 
 class ApiStockLocationsRepository implements StockLocationsRepository {
@@ -182,12 +179,6 @@ class ApiStockLocationsRepository implements StockLocationsRepository {
     );
     final data = _dataMap(json);
     return WarehouseProduct.fromJson(data['product'] ?? data);
-  }
-
-  @override
-  Future<String> deleteExternalWarehouseProduct({required int id}) async {
-    final json = await _apiClient.delete('/admin-gudang/products/$id');
-    return _message(json, 'Barang berhasil dihapus dari gudang luar.');
   }
 
   StockLocation _locationResult(dynamic json) {

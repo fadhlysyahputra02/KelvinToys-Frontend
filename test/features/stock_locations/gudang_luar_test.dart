@@ -438,9 +438,6 @@ void main() {
       );
       expect(client.calls.last, 'PATCH /admin-gudang/products/100');
       expect(client.lastData?['quantity_pieces'], 30);
-
-      await repo.deleteExternalWarehouseProduct(id: 100);
-      expect(client.calls.last, 'DELETE /admin-gudang/products/100');
     });
 
     test('hard delete hasil hanya pesan tetap sukses', () {
@@ -485,7 +482,7 @@ void main() {
     });
 
     testWidgets('admin_gudang: barang qty-only tanpa harga, tidak bisa tambah '
-        'item sendiri, hapus baris koreksi ke 0 langsung', (tester) async {
+        'item sendiri, tanpa tombol hapus baris', (tester) async {
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -515,12 +512,9 @@ void main() {
       expect(find.textContaining('Tanpa harga/modal'), findsNothing);
       expect(find.text('Tambah Barang'), findsNothing);
       expect(find.text('Edit Qty'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.text('Hapus Baris (Koreksi ke 0)'),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.text('Hapus Baris (Koreksi ke 0)'), findsOneWidget);
+      // Admin Gudang tidak bisa menghapus baris stok.
+      expect(find.text('Hapus Baris (Koreksi ke 0)'), findsNothing);
+      expect(find.textContaining('Hapus Baris'), findsNothing);
       expect(find.text('Transfer Stok'), findsOneWidget);
       // Tanpa harga/modal di mana pun.
       expect(find.textContaining('Harga Pcs'), findsNothing);

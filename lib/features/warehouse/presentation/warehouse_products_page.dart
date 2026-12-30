@@ -20,9 +20,10 @@ import '../domain/warehouse_models.dart';
 /// masuk lewat kiriman supplier Admin Utama + checklist penerimaan.
 /// Nama/kode/harga/modal/status tidak bisa diubah dari sini.
 ///
-/// Koreksi qty naik/turun dan hapus baris ber-qty berlaku langsung
-/// sebagai koreksi stok gudang ini saja (hapus = koreksi ke 0),
-/// tidak menarik/mengembalikan Store, dan Admin Utama ternotifikasi.
+/// Koreksi qty naik/turun berlaku langsung sebagai koreksi stok
+/// gudang ini saja, tidak menarik/mengembalikan Store, dan Admin
+/// Utama ternotifikasi. Admin Gudang tidak bisa menghapus baris
+/// stok maupun mengoreksi qty menjadi 0 (minimal 1 pcs).
 class WarehouseProductsPage extends ConsumerStatefulWidget {
   const WarehouseProductsPage({super.key});
 
@@ -102,46 +103,6 @@ class _WarehouseProductsPageState extends ConsumerState<WarehouseProductsPage> {
     AppSnackBar.showSuccess(
       'Qty ${updated.name} diperbarui dan tercatat untuk admin.',
     );
-  }
-
-  /// Hapus baris = koreksi qty ke 0 langsung, Admin Utama ternotifikasi.
-  Future<void> _deleteProductRow(WarehouseProduct product) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Hapus Baris dari Gudang Luar?'),
-        content: Text(
-          'Baris ${product.itemCode} — ${product.name} akan dikoreksi '
-          'menjadi 0 pcs dan dihapus dari gudang ini. Store tidak '
-          'bertambah; Admin Utama menerima notifikasi koreksi ini.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-              foregroundColor: Theme.of(context).colorScheme.onError,
-            ),
-            child: const Text('Hapus Baris'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    try {
-      final message = await ref
-          .read(stockLocationsRepositoryProvider)
-          .deleteExternalWarehouseProduct(id: product.id);
-      if (!mounted) return;
-      AppSnackBar.showSuccess(message);
-      await _load(page: _page);
-    } on ApiFailure catch (failure) {
-      AppSnackBar.showError(failure.message);
-    }
   }
 
   @override
@@ -231,9 +192,6 @@ class _WarehouseProductsPageState extends ConsumerState<WarehouseProductsPage> {
               _WarehouseProductCard(
                 product: product,
                 onEditQty: isUnbound ? null : () => _editQty(product),
-                onDeleteRow: isUnbound
-                    ? null
-                    : () => _deleteProductRow(product),
               ),
               const SizedBox(height: 12),
             ],
@@ -362,19 +320,12 @@ class _WarehousePagination extends StatelessWidget {
 }
 
 class _WarehouseProductCard extends StatelessWidget {
-  const _WarehouseProductCard({
-    required this.product,
-    required this.onEditQty,
-    this.onDeleteRow,
-  });
+  const _WarehouseProductCard({required this.product, required this.onEditQty});
 
   final WarehouseProduct product;
 
   /// `null` bila akun belum terikat gudang luar.
   final VoidCallback? onEditQty;
-
-  /// Hapus baris = koreksi ke 0 langsung + notifikasi Admin Utama.
-  final VoidCallback? onDeleteRow;
 
   @override
   Widget build(BuildContext context) {
@@ -550,18 +501,6 @@ class _WarehouseProductCard extends StatelessWidget {
                 label: const Text('Edit Qty'),
               ),
             ),
-            if (onDeleteRow != null) ...[
-              const SizedBox(height: 10),
-              OutlinedButton.icon(
-                onPressed: onDeleteRow,
-                icon: const Icon(Icons.delete_outline, size: 19),
-                label: const Text('Hapus Baris (Koreksi ke 0)'),
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size.fromHeight(50),
-                  foregroundColor: theme.colorScheme.error,
-                ),
-              ),
-            ],
           ],
         ),
       ),
@@ -696,7 +635,8 @@ class _EditQtyResult {
 }
 
 /// Edit qty absolut admin_gudang: koreksi langsung naik/turun
-/// stok gudang ini saja, Store tidak berubah, Admin Utama ternotifikasi.
+/// stok gudang ini saja, Store tidak berubah, Admin Utama
+/// ternotifikasi. Qty minimal 1 pcs, tidak bisa 0.
 class _SetExternalQtyDialog extends ConsumerStatefulWidget {
   const _SetExternalQtyDialog({required this.product});
 
@@ -724,7 +664,11 @@ class _SetExternalQtyDialogState extends ConsumerState<_SetExternalQtyDialog> {
 
   bool get _belowBooked => _countedQty < _booked;
 
-  bool get _canSubmit => !_isSubmitting && !_belowBooked;
+  /// Admin Gudang tidak boleh mengosongkan baris stok menjadi 0;
+  /// baris ber-qty minimal disisakan 1 pcs (backend menolak qty 0).
+  bool get _isZeroQty => _countedQty < 1;
+
+  bool get _canSubmit => !_isSubmitting && !_belowBooked && !_isZeroQty;
 
   @override
   void initState() {
@@ -773,6 +717,12 @@ class _SetExternalQtyDialogState extends ConsumerState<_SetExternalQtyDialog> {
   }
 
   List<String> get _transferLines {
+    if (_isZeroQty) {
+      return [
+        'Qty tidak boleh 0. Baris stok gudang luar minimal '
+            'disisakan 1 pcs.',
+      ];
+    }
     if (_belowBooked) {
       return [
         'Qty baru tidak boleh di bawah qty yang dibooking/ditahan '
@@ -845,7 +795,7 @@ class _SetExternalQtyDialogState extends ConsumerState<_SetExternalQtyDialog> {
                   context,
                 ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
               ),
-              if (_belowBooked) ...[
+              if (_isZeroQty || _belowBooked) ...[
                 const SizedBox(height: 12),
                 _StoreTransferInfo(lines: _transferLines, isError: true),
               ],

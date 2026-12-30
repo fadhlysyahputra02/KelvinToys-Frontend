@@ -291,17 +291,19 @@ void main() {
         expect(find.text('Tambah Barang'), findsNothing);
         expect(find.text('Tambah Barang ke Gudang Luar'), findsNothing);
         expect(find.text('Mobil'), findsNothing);
-        // Koreksi qty item yang sudah ada di gudang ini tetap bisa.
+        // Koreksi qty item yang sudah ada di gudang ini tetap bisa,
+        // tanpa paragraf penjelasan panjang di dialog.
+        expect(find.text('Hapus Baris (Koreksi ke 0)'), findsNothing);
         await tester.tap(find.text('Edit Qty'));
         await tester.pumpAndSettle();
         expect(
           find.textContaining('tidak menarik/mengembalikan Store'),
-          findsWidgets,
+          findsNothing,
         );
         final piecesField = find.widgetWithText(TextField, 'Pcs (sisa)');
         await tester.enterText(piecesField, '4');
         await tester.pump();
-        expect(find.textContaining('Koreksi turun 6 pcs'), findsOneWidget);
+        expect(find.textContaining('Total qty baru: 4 pcs'), findsOneWidget);
         await tester.tap(find.text('Simpan Koreksi Qty'));
         await tester.pumpAndSettle();
         expect(repository.setQtyCalls, 1);
@@ -313,29 +315,42 @@ void main() {
       final repository = await pumpPage(tester);
       await tester.tap(find.text('Edit Qty'));
       await tester.pumpAndSettle();
-      expect(
-        find.textContaining('tidak menarik/mengembalikan Store'),
-        findsWidgets,
-      );
       final piecesField = find.widgetWithText(TextField, 'Pcs (sisa)');
       await tester.enterText(piecesField, '4');
       await tester.pump();
-      expect(find.textContaining('Koreksi turun 6 pcs'), findsOneWidget);
+      expect(find.textContaining('Total qty baru: 4 pcs'), findsOneWidget);
       await tester.tap(find.text('Simpan Koreksi Qty'));
       await tester.pumpAndSettle();
       expect(repository.setQtyCalls, 1);
       expect(repository.lastSetQty, 4);
     });
 
-    testWidgets('hapus baris ber-qty: koreksi ke 0 langsung', (tester) async {
+    testWidgets('tanpa hapus baris dan edit qty ke 0 ditolak', (tester) async {
       final repository = await pumpPage(tester);
-      await tester.tap(find.text('Hapus Baris (Koreksi ke 0)'));
+      // Tombol Hapus Baris (Koreksi ke 0) sudah tidak ada.
+      expect(find.text('Hapus Baris (Koreksi ke 0)'), findsNothing);
+      expect(find.textContaining('Hapus Baris'), findsNothing);
+      await tester.tap(find.text('Edit Qty'));
       await tester.pumpAndSettle();
-      expect(find.text('Hapus Baris dari Gudang Luar?'), findsOneWidget);
-      expect(find.textContaining('Store tidak'), findsWidgets);
-      await tester.tap(find.widgetWithText(FilledButton, 'Hapus Baris'));
+      final piecesField = find.widgetWithText(TextField, 'Pcs (sisa)');
+      await tester.enterText(piecesField, '0');
+      await tester.pump();
+      expect(find.textContaining('Qty tidak boleh 0'), findsOneWidget);
+      expect(find.textContaining('minimal disisakan 1 pcs'), findsOneWidget);
+      final saveButton = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Simpan Koreksi Qty'),
+      );
+      expect(saveButton.onPressed, isNull);
+      await tester.tap(find.text('Simpan Koreksi Qty'));
       await tester.pumpAndSettle();
-      expect(repository.deleteCalls, 1);
+      expect(repository.setQtyCalls, 0);
+      // Qty 1 tetap bisa disimpan.
+      await tester.enterText(piecesField, '1');
+      await tester.pump();
+      await tester.tap(find.text('Simpan Koreksi Qty'));
+      await tester.pumpAndSettle();
+      expect(repository.setQtyCalls, 1);
+      expect(repository.lastSetQty, 1);
     });
   });
 }
@@ -364,9 +379,8 @@ class _FakeAuthController extends AuthController {
 class _FakeStockLocationsRepository implements StockLocationsRepository {
   int setQtyCalls = 0;
   int? lastSetQty;
-  int deleteCalls = 0;
 
-  /// `true` = baris gudang luar qty 0 (boleh hapus langsung).
+  /// `true` = baris gudang luar qty 0 existing (hanya boleh dinaikkan).
   bool emptyInLocation = false;
 
   static const _inLocation = WarehouseProduct(
@@ -485,12 +499,6 @@ class _FakeStockLocationsRepository implements StockLocationsRepository {
       inStockLocation: true,
       storeAvailablePieces: 306,
     );
-  }
-
-  @override
-  Future<String> deleteExternalWarehouseProduct({required int id}) async {
-    deleteCalls++;
-    return 'Baris dihapus dari gudang luar.';
   }
 
   @override

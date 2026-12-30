@@ -12,18 +12,19 @@ import '../../../core/widgets/responsive_center_container.dart';
 import '../../../core/widgets/responsive_layout.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../products/data/products_repository.dart';
-import '../../products/domain/product.dart';
 import '../data/stock_locations_repository.dart';
 import '../data/stock_transfer_orders_repository.dart';
 import '../domain/stock_location.dart';
 import '../domain/stock_transfer_order.dart';
 import 'widgets/transfer_product_search_field.dart';
+import 'widgets/warehouse_transfer_product_search_field.dart';
 
 /// Halaman Transfer Stok antar gudang + aksi tahapnya.
 ///
 /// Admin Utama: buat kiriman ke gudang luar / mutasi ke Store dari
 /// halaman form tersendiri, terima mutasi di Store.
-/// Admin Gudang: terima kiriman, checklist penyerahan mutasi.
+/// Admin Gudang: buat mutasi ke Store dari gudang tugasnya, terima
+/// kiriman, checklist penyerahan mutasi.
 ///
 /// Halaman ini hanya menampilkan 5 riwayat terbaru; riwayat lengkap
 /// ada di halaman [StockTransferHistoryPage] (tombol
@@ -84,6 +85,11 @@ class _State extends ConsumerState<StockTransferOrdersPage> {
     if (mounted) _load();
   }
 
+  Future<void> _openWarehouseMutation() async {
+    await context.push(AppRoutes.warehouseStockTransferCreateMutation);
+    if (mounted) _load();
+  }
+
   Future<void> _openHistory({required bool isAdmin}) async {
     await context.push(
       isAdmin
@@ -120,6 +126,24 @@ class _State extends ConsumerState<StockTransferOrdersPage> {
               onMutation: () => _openCreate(supplier: false),
             ),
             const SizedBox(height: 20),
+          ] else ...[
+            // Admin Gudang: satu tombol full kanan-kiri setinggi
+            // tombol aksi Admin Utama, tanpa paragraf penjelasan.
+            _EqualActionButtons(
+              height: 52,
+              children: [
+                FilledButton.icon(
+                  key: const ValueKey('transfer-action-mutation-warehouse'),
+                  onPressed: _openWarehouseMutation,
+                  icon: const Icon(Icons.swap_horiz),
+                  label: const Text(
+                    'Mutasi ke Store',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 20),
           ],
           _LatestHistoryHeader(onHistory: () => _openHistory(isAdmin: isAdmin)),
           const SizedBox(height: 12),
@@ -136,6 +160,7 @@ class _State extends ConsumerState<StockTransferOrdersPage> {
                 child: _TransferOrderCard(
                   order: order,
                   isAdmin: isAdmin,
+                  currentUserId: user?.id,
                   onChanged: _load,
                 ),
               ),
@@ -461,10 +486,12 @@ class _HistoryState extends ConsumerState<StockTransferHistoryPage> {
         children: [
           PageHeader(
             title: 'Semua Riwayat',
-            subtitle:
-                'Seluruh riwayat kiriman ke gudang luar dan mutasi '
-                'ke Store. Saring menurut jenis atau status, lalu '
-                'pindah halaman di bagian bawah.',
+            // Admin Gudang tanpa paragraf penjelasan panjang.
+            subtitle: isAdmin
+                ? 'Seluruh riwayat kiriman ke gudang luar dan mutasi '
+                      'ke Store. Saring menurut jenis atau status, lalu '
+                      'pindah halaman di bagian bawah.'
+                : null,
             onBack: () => _back(isAdmin),
             backTooltip: 'Kembali ke Transfer Stok',
             titleTrailing: _RefreshButton(onPressed: _load),
@@ -556,6 +583,7 @@ class _HistoryState extends ConsumerState<StockTransferHistoryPage> {
                 child: _TransferOrderCard(
                   order: order,
                   isAdmin: isAdmin,
+                  currentUserId: user?.id,
                   onChanged: _load,
                 ),
               ),
@@ -587,10 +615,19 @@ class _HistoryState extends ConsumerState<StockTransferHistoryPage> {
 /// luar ([supplier] true) atau mutasi gudang luar ke Store.
 /// Picker barang tetap search server 10 item per halaman dengan
 /// scroll pagination, bisa multi-item, qty, dan catatan.
+///
+/// [warehouseAdmin] true = Admin Gudang membuat mutasi ke Store
+/// dari gudang tugasnya sendiri: gudang asal terkunci, picker hanya
+/// barang gudang itu, tanpa paragraf penjelasan panjang.
 class StockTransferCreatePage extends ConsumerStatefulWidget {
-  const StockTransferCreatePage({super.key, required this.supplier});
+  const StockTransferCreatePage({
+    super.key,
+    required this.supplier,
+    this.warehouseAdmin = false,
+  });
 
   final bool supplier;
+  final bool warehouseAdmin;
 
   @override
   ConsumerState<StockTransferCreatePage> createState() => _CreateState();
@@ -611,12 +648,48 @@ class _CreateState extends ConsumerState<StockTransferCreatePage> {
   final _note = TextEditingController();
 
   bool get _supplier => widget.supplier;
+  bool get _warehouseAdmin => widget.warehouseAdmin;
   String get _title => _supplier ? 'Kirim ke Gudang Luar' : 'Mutasi ke Store';
+
+  /// Qty baris melebihi stok tersedia gudang asal (mutasi saja).
+  /// Kiriman supplier tidak dibatasi stok existing karena stoknya
+  /// stok baru, jadi tidak pernah dianggap kurang.
+  bool _rowInsufficient(_TransferItemRow row) {
+    if (_supplier) return false;
+    final available = row.availablePieces;
+    if (available == null) return false;
+    return (int.tryParse(row.qty.text) ?? 0) > available;
+  }
+
+  bool get _hasInsufficientStock => _rows.any(_rowInsufficient);
+
+  /// Gudang asal efektif: Admin Gudang selalu gudang tugasnya,
+  /// Admin Utama gudang yang dipilih di dropdown.
+  int? get _effectiveWarehouseId {
+    if (!_warehouseAdmin) return _warehouseId;
+    final auth = ref.read(authControllerProvider);
+    return auth is AuthAuthenticated ? auth.user.stockLocationId : null;
+  }
+
+  String get _warehouseAdminLabel {
+    final auth = ref.read(authControllerProvider);
+    final name = auth is AuthAuthenticated ? auth.user.stockLocationName : null;
+    return stockLocationTransferLabel(
+      type: StockLocationType.external,
+      name: name,
+    );
+  }
 
   @override
   void initState() {
     super.initState();
-    Future.microtask(_loadWarehouses);
+    if (_warehouseAdmin) {
+      // Gudang asal terkunci ke gudang tugas; daftar gudang Admin
+      // Utama tidak diambil (endpoint-nya khusus admin utama).
+      _loadingWarehouses = false;
+    } else {
+      Future.microtask(_loadWarehouses);
+    }
   }
 
   @override
@@ -659,29 +732,47 @@ class _CreateState extends ConsumerState<StockTransferCreatePage> {
     if (Navigator.of(context).canPop()) {
       Navigator.of(context).pop();
     } else {
-      context.go(AppRoutes.adminStockTransfer);
+      context.go(
+        _warehouseAdmin
+            ? AppRoutes.warehouseTransferRequests
+            : AppRoutes.adminStockTransfer,
+      );
     }
   }
 
   Future<void> _submit() async {
-    final warehouseId = _warehouseId;
+    final warehouseId = _effectiveWarehouseId;
     final items = _rows
         .map(
           (r) => (
-            productId: r.product?.id ?? 0,
+            productId: r.productId ?? 0,
             quantityPieces: int.tryParse(r.qty.text) ?? 0,
           ),
         )
         .toList();
     String? problem;
     if (warehouseId == null) {
-      problem = 'Pilih gudang luar terlebih dahulu.';
+      problem = _warehouseAdmin
+          ? 'Akun Admin Gudang belum terikat gudang luar.'
+          : 'Pilih gudang luar terlebih dahulu.';
     } else if (items.any((e) => e.productId == 0)) {
       problem = 'Setiap baris wajib memilih barang.';
     } else if (items.any((e) => e.quantityPieces <= 0)) {
       problem = 'Qty setiap item wajib lebih dari 0 pcs.';
     } else if (items.map((e) => e.productId).toSet().length != items.length) {
       problem = 'Barang yang sama tidak boleh dipilih dua kali.';
+    } else if (!_supplier) {
+      // Mutasi tidak boleh melebihi stok tersedia gudang asal;
+      // backend tetap penegak terakhirnya.
+      for (var i = 0; i < _rows.length; i++) {
+        final available = _rows[i].availablePieces;
+        if (available != null && items[i].quantityPieces > available) {
+          problem =
+              'Qty ${_rows[i].productLabel ?? 'barang'} melebihi stok '
+              'tersedia $available pcs di gudang asal.';
+          break;
+        }
+      }
     }
     if (problem != null) {
       setState(() => _validationMessage = problem);
@@ -709,7 +800,10 @@ class _CreateState extends ConsumerState<StockTransferCreatePage> {
       }
       if (!mounted) return;
       AppSnackBar.showSuccess(
-        'Transfer dibuat dan Admin Gudang ternotifikasi.',
+        _warehouseAdmin
+            ? 'Mutasi ke Store dibuat dan Admin Utama ternotifikasi. '
+                  'Checklist penyerahan dari kartu transfer.'
+            : 'Transfer dibuat dan Admin Gudang ternotifikasi.',
       );
       _back();
     } on ApiFailure catch (e) {
@@ -731,7 +825,10 @@ class _CreateState extends ConsumerState<StockTransferCreatePage> {
         children: [
           PageHeader(
             title: _title,
-            subtitle: _supplier
+            // Admin Gudang tanpa paragraf penjelasan panjang.
+            subtitle: _warehouseAdmin
+                ? null
+                : _supplier
                 ? 'Buat kiriman barang supplier ke gudang luar. '
                       'Stok belum tercatat sampai Admin Gudang menerima '
                       'dan menchecklist qty yang sampai.'
@@ -749,39 +846,68 @@ class _CreateState extends ConsumerState<StockTransferCreatePage> {
               message: _warehouseError!.message,
               onRetry: _loadWarehouses,
             )
-          else if (_warehouses.isEmpty)
+          else if (!_warehouseAdmin && _warehouses.isEmpty)
             const _EmptyCard(
               message:
                   'Gudang luar aktif belum ada. Tambahkan dulu di menu '
                   'Gudang Luar, lalu kembali ke halaman ini.',
             )
+          else if (_warehouseAdmin && _effectiveWarehouseId == null)
+            const _EmptyCard(
+              message: 'Akun Admin Gudang belum terikat gudang luar.',
+            )
           else ...[
-            _SectionCard(
-              title: _supplier ? 'Gudang Tujuan' : 'Gudang Asal',
-              icon: Icons.warehouse_outlined,
-              child: DropdownButtonFormField<int>(
-                initialValue: _warehouseId,
-                isExpanded: true,
-                decoration: InputDecoration(
-                  labelText: _supplier ? 'Gudang tujuan' : 'Gudang asal',
-                  border: const OutlineInputBorder(),
-                ),
-                items: _warehouses
-                    .map(
-                      (w) => DropdownMenuItem(
-                        value: w.id,
-                        child: Text(w.transferLabel),
+            if (_warehouseAdmin)
+              _SectionCard(
+                title: 'Gudang Asal',
+                icon: Icons.warehouse_outlined,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '$_warehouseAdminLabel → Store',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
-                    )
-                    .toList(),
-                onChanged: _submitting
-                    ? null
-                    : (v) => setState(() {
-                        _warehouseId = v ?? _warehouseId;
-                        _validationMessage = null;
-                      }),
+                    ),
+                  ],
+                ),
+              )
+            else
+              _SectionCard(
+                title: _supplier ? 'Gudang Tujuan' : 'Gudang Asal',
+                icon: Icons.warehouse_outlined,
+                child: DropdownButtonFormField<int>(
+                  initialValue: _warehouseId,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: _supplier ? 'Gudang tujuan' : 'Gudang asal',
+                    border: const OutlineInputBorder(),
+                  ),
+                  items: _warehouses
+                      .map(
+                        (w) => DropdownMenuItem(
+                          value: w.id,
+                          child: Text(w.transferLabel),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: _submitting
+                      ? null
+                      : (v) => setState(() {
+                          _warehouseId = v ?? _warehouseId;
+                          _validationMessage = null;
+                          // Patokan stok tersedia mengikuti gudang
+                          // asal baru; peringatan langsung dinilai
+                          // ulang tanpa menunggu submit.
+                          for (final row in _rows) {
+                            row.availablePieces =
+                                _supplier || row.productId == null
+                                ? null
+                                : row.availableByLocationId[_warehouseId] ?? 0;
+                          }
+                        }),
+                ),
               ),
-            ),
             const SizedBox(height: 16),
             _SectionCard(
               title: 'Barang',
@@ -867,7 +993,11 @@ class _CreateState extends ConsumerState<StockTransferCreatePage> {
                   child: SizedBox(
                     height: 52,
                     child: FilledButton.icon(
-                      onPressed: _submitting ? null : _submit,
+                      // Nonaktif selama ada qty melebihi stok tersedia
+                      // gudang asal (validasi langsung, bukan saat klik).
+                      onPressed: _submitting || _hasInsufficientStock
+                          ? null
+                          : _submit,
                       icon: _submitting
                           ? const SizedBox(
                               width: 18,
@@ -892,29 +1022,56 @@ class _CreateState extends ConsumerState<StockTransferCreatePage> {
 
   Widget _itemRow(int index, StockLocation? warehouse) {
     final row = _rows[index];
-    final picker = TransferProductSearchField(
-      repository: ref.read(productsRepositoryProvider),
-      warehouseId: _warehouseId ?? 0,
-      warehouseLabel: warehouse?.transferLabel ?? 'Gudang Luar',
-      supplier: _supplier,
-      excludedProductIds: {
-        for (final other in _rows)
-          if (other.key != row.key && other.product != null) other.product!.id,
-      },
-      onChanged: (product) => setState(() {
-        row.product = product;
-        _validationMessage = null;
-      }),
-    );
+    final excludedProductIds = {
+      for (final other in _rows)
+        if (other.key != row.key && other.productId != null) other.productId!,
+    };
+    // Admin Gudang: picker barang gudang tugasnya saja. Admin
+    // Utama: picker katalog dengan stok gudang terpilih.
+    final Widget picker = _warehouseAdmin
+        ? WarehouseTransferProductSearchField(
+            repository: ref.read(stockLocationsRepositoryProvider),
+            warehouseLabel: _warehouseAdminLabel,
+            excludedProductIds: excludedProductIds,
+            onChanged: (product) => setState(() {
+              row.productId = product?.id;
+              row.productLabel = product == null
+                  ? null
+                  : '${product.itemCode} — ${product.name}';
+              row.availableByLocationId = const {};
+              row.availablePieces = product?.availableStock;
+              _validationMessage = null;
+            }),
+          )
+        : TransferProductSearchField(
+            repository: ref.read(productsRepositoryProvider),
+            warehouseId: _warehouseId ?? 0,
+            warehouseLabel: warehouse?.transferLabel ?? 'Gudang Luar',
+            supplier: _supplier,
+            excludedProductIds: excludedProductIds,
+            onChanged: (product) => setState(() {
+              row.productId = product?.id;
+              row.productLabel = product == null
+                  ? null
+                  : '${product.itemCode} — ${product.name}';
+              row.availableByLocationId = {
+                for (final location in product?.stockLocations ?? const [])
+                  location.id: location.availablePieces,
+              };
+              row.availablePieces = _supplier || product == null
+                  ? null
+                  : row.availableByLocationId[_warehouseId] ?? 0;
+              _validationMessage = null;
+            }),
+          );
     final qtyField = TextField(
       controller: row.qty,
       keyboardType: TextInputType.number,
       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-      onChanged: (_) {
-        if (_validationMessage != null) {
-          setState(() => _validationMessage = null);
-        }
-      },
+      // Validasi langsung tiap qty diketik/diubah: peringatan stok
+      // tidak mencukupi dan status tombol submit dinilai ulang
+      // seketika, tidak menunggu klik Buat Transfer.
+      onChanged: (_) => setState(() => _validationMessage = null),
       decoration: const InputDecoration(
         labelText: 'Qty pcs',
         border: OutlineInputBorder(),
@@ -968,6 +1125,40 @@ class _CreateState extends ConsumerState<StockTransferCreatePage> {
               );
             },
           ),
+          if (_rowInsufficient(row)) ...[
+            const SizedBox(height: 10),
+            Container(
+              key: ValueKey('insufficient-stock-${row.key}'),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.errorContainer,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Theme.of(context).colorScheme.error),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.warning_amber_rounded,
+                    size: 18,
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Peringatan: stok tidak mencukupi. Tersedia '
+                      '${row.availablePieces} pcs di gudang asal, qty '
+                      'transfer ${int.tryParse(row.qty.text) ?? 0} pcs.',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onErrorContainer,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -1077,24 +1268,28 @@ class _TransferOrderCard extends ConsumerWidget {
   const _TransferOrderCard({
     required this.order,
     required this.isAdmin,
+    required this.currentUserId,
     required this.onChanged,
   });
 
   final StockTransferOrder order;
   final bool isAdmin;
+  final int? currentUserId;
   final Future<void> Function() onChanged;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final o = order;
-    final canHandover = !isAdmin && o.status == 'awaiting_handover';
+    final canHandover = !isAdmin && o.isAwaitingHandover;
     final canReceive =
-        o.status == 'awaiting_receipt' &&
-        (o.isSupplierInbound ? !isAdmin : isAdmin);
+        o.isAwaitingReceipt && (o.isSupplierInbound ? !isAdmin : isAdmin);
+    // Batal: pembuat sebelum penyerahan, Admin Utama sebelum selesai.
+    final canCancel = o.canCancelBy(userId: currentUserId, isAdmin: isAdmin);
     final actors = [
       if (o.createdByName != null) 'Dibuat ${o.createdByName}',
       if (o.handedOverByName != null) 'Diserahkan ${o.handedOverByName}',
       if (o.receivedByName != null) 'Diterima ${o.receivedByName}',
+      if (o.cancelledByName != null) 'Dibatalkan ${o.cancelledByName}',
     ].join(' • ');
     return Card(
       child: Padding(
@@ -1114,7 +1309,7 @@ class _TransferOrderCard extends ConsumerWidget {
                     fontSize: 16,
                   ),
                 ),
-                Chip(label: Text(o.statusLabel)),
+                Chip(label: Text(o.stageLabel)),
               ],
             ),
             if (o.createdAt != null) ...[
@@ -1142,9 +1337,7 @@ class _TransferOrderCard extends ConsumerWidget {
               const SizedBox(height: 6),
               Text(actors, style: const TextStyle(color: AppTheme.mutedText)),
             ],
-            if (canHandover ||
-                canReceive ||
-                (isAdmin && o.status != 'completed' && o.status != 'cancelled'))
+            if (canHandover || canReceive || canCancel)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: _EqualActionButtons(
@@ -1171,9 +1364,7 @@ class _TransferOrderCard extends ConsumerWidget {
                           textAlign: TextAlign.center,
                         ),
                       ),
-                    if (isAdmin &&
-                        o.status != 'completed' &&
-                        o.status != 'cancelled')
+                    if (canCancel)
                       OutlinedButton(
                         onPressed: () => _cancel(ref, o),
                         child: const Text(
@@ -1228,10 +1419,12 @@ class _TransferOrderCard extends ConsumerWidget {
               children: [
                 Text(
                   handover
-                      ? 'Stok gudang belum berkurang setelah checklist ini; baru berkurang saat Admin Utama menerima di Store.'
+                      ? 'Stok belum berkurang; berkurang saat Admin '
+                            'Utama menerima di Store.'
                       : (o.isSupplierInbound
-                            ? 'Stok gudang bertambah qty diterima; Store tidak berkurang. Koreksi qty bila yang sampai berbeda.'
-                            : 'Stok gudang berkurang dan Store bertambah qty diterima.'),
+                            ? 'Stok gudang bertambah qty diterima.'
+                            : 'Stok gudang berkurang, Store bertambah '
+                                  'qty diterima.'),
                 ),
                 const SizedBox(height: 16),
                 for (final item in o.items)
@@ -1401,7 +1594,16 @@ class _TransferItemRow {
   _TransferItemRow({required this.key});
 
   final int key;
-  Product? product;
+  int? productId;
+  String? productLabel;
+
+  /// Stok tersedia gudang asal saat barang dipilih (mutasi saja);
+  /// `null` untuk kiriman supplier.
+  int? availablePieces;
+
+  /// Stok tersedia per lokasi dari picker katalog Admin Utama,
+  /// supaya ganti gudang asal langsung menilai ulang peringatan.
+  Map<int, int> availableByLocationId = const {};
   final TextEditingController qty = TextEditingController();
 
   void dispose() => qty.dispose();
