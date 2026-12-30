@@ -431,7 +431,6 @@ void main() {
       await repo.updateStockLocation(id: 2, name: 'A Baru');
       expect(client.calls.last, 'PATCH /admin/stock-locations/2');
 
-
       await repo.setExternalWarehouseProductQty(
         productId: 100,
         quantityPieces: 30,
@@ -520,13 +519,12 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       expect(find.text('Hapus Baris (Koreksi ke 0)'), findsOneWidget);
-      expect(find.text('Riwayat Transfer'), findsOneWidget);
+      expect(find.text('Transfer Stok'), findsOneWidget);
       // Tanpa harga/modal di mana pun.
       expect(find.textContaining('Harga Pcs'), findsNothing);
       expect(find.textContaining('Harga Dus'), findsNothing);
       expect(find.textContaining('Modal'), findsNothing);
       expect(find.textContaining('Rp'), findsNothing);
-
     });
 
     testWidgets('checklist detail berkelompok per lokasi', (tester) async {

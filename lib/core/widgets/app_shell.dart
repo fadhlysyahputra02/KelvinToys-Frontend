@@ -115,7 +115,7 @@ const List<_ShellDestination> _adminDestinations = <_ShellDestination>[
     matchesPrefixes: <String>[AppRoutes.adminStockLocations],
   ),
   _ShellDestination(
-    label: 'Riwayat Transfer',
+    label: 'Transfer Stok',
     route: AppRoutes.adminStockTransfer,
     icon: Icons.swap_horiz_outlined,
     selectedIcon: Icons.swap_horiz,
@@ -228,7 +228,7 @@ const List<_ShellDestination> _warehouseDestinations = <_ShellDestination>[
     matchesPrefixes: <String>[AppRoutes.warehouseProducts],
   ),
   _ShellDestination(
-    label: 'Riwayat Transfer',
+    label: 'Transfer Stok',
     route: AppRoutes.warehouseTransferRequests,
     icon: Icons.swap_horiz_outlined,
     selectedIcon: Icons.swap_horiz,
@@ -330,7 +330,7 @@ List<_ShellDestination> _employeeDestinations(UserAccount user) {
         matchesPrefixes: <String>[AppRoutes.warehouseProducts],
       ),
       _ShellDestination(
-        label: 'Riwayat Transfer',
+        label: 'Transfer Stok',
         route: AppRoutes.warehouseTransferRequests,
         icon: Icons.swap_horiz_outlined,
         selectedIcon: Icons.swap_horiz,
@@ -722,7 +722,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                 'Barang & Stok' => 'Barang',
                 'Barang Gudang Luar' => 'Gudang Luar',
                 'Checklist Gudang' => 'Checklist',
-                'Riwayat Transfer' => 'Transfer',
+                'Transfer Stok' => 'Transfer',
                 _ => d.label,
               },
             ),

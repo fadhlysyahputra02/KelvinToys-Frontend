@@ -248,7 +248,7 @@ class _EmployeeHomePageState extends ConsumerState<EmployeeHomePage> {
                     ),
                     _Shortcut(
                       icon: Icons.swap_horiz_outlined,
-                      title: 'Riwayat Transfer',
+                      title: 'Transfer Stok',
                       subtitle:
                           'Penerimaan supplier dan mutasi ke Store gudang ini.',
                       route: AppRoutes.warehouseTransferRequests,
