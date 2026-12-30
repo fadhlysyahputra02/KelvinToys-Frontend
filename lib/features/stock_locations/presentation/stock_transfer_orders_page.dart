@@ -122,9 +122,7 @@ class _State extends ConsumerState<StockTransferOrdersPage> {
             ),
             const SizedBox(height: 20),
           ],
-          _LatestHistoryHeader(
-            onHistory: () => _openHistory(isAdmin: isAdmin),
-          ),
+          _LatestHistoryHeader(onHistory: () => _openHistory(isAdmin: isAdmin)),
           const SizedBox(height: 12),
           if (_loading)
             const _LoadingCard()
@@ -169,11 +167,7 @@ class _RefreshButton extends StatelessWidget {
           child: const SizedBox(
             width: 44,
             height: 44,
-            child: Icon(
-              Icons.refresh,
-              size: 20,
-              color: AppTheme.deepOrange,
-            ),
+            child: Icon(Icons.refresh, size: 20, color: AppTheme.deepOrange),
           ),
         ),
       ),
@@ -282,10 +276,7 @@ class _LatestHistoryHeader extends StatelessWidget {
       child: OutlinedButton.icon(
         onPressed: onHistory,
         icon: const Icon(Icons.history_outlined, size: 18),
-        label: const Text(
-          'Lihat Semua Riwayat',
-          textAlign: TextAlign.center,
-        ),
+        label: const Text('Lihat Semua Riwayat', textAlign: TextAlign.center),
       ),
     );
     return LayoutBuilder(
@@ -546,11 +537,7 @@ class _HistoryState extends ConsumerState<StockTransferHistoryPage> {
               }
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  filters[0],
-                  const SizedBox(height: 12),
-                  filters[1],
-                ],
+                children: [filters[0], const SizedBox(height: 12), filters[1]],
               );
             },
           ),
@@ -872,10 +859,7 @@ class _CreateState extends ConsumerState<StockTransferCreatePage> {
                     height: 52,
                     child: OutlinedButton(
                       onPressed: _submitting ? null : _back,
-                      child: const Text(
-                        'Batal',
-                        textAlign: TextAlign.center,
-                      ),
+                      child: const Text('Batal', textAlign: TextAlign.center),
                     ),
                   ),
                 ),
