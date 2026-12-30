@@ -243,7 +243,7 @@ void main() {
           GoRoute(
             path: AppRoutes.warehouseTransferRequests,
             builder: (context, state) =>
-                const Scaffold(body: Text('Riwayat Transfer')),
+                const Scaffold(body: Text('Transfer Stok')),
           ),
         ],
       );

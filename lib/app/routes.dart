@@ -60,8 +60,14 @@ class AppRoutes {
   static const String adminWarehouseUsers = '/admin/pengguna-gudang';
   static const String adminStockLocations = '/admin/gudang-luar';
 
-  /// Halaman khusus Riwayat Transfer antar gudang (Admin Utama).
+  /// Halaman Transfer Stok antar gudang (Admin Utama).
   static const String adminStockTransfer = '/admin/riwayat-transfer';
+  static const String adminStockTransferCreateSupplier =
+      '/admin/riwayat-transfer/kirim-ke-gudang-luar';
+  static const String adminStockTransferCreateMutation =
+      '/admin/riwayat-transfer/mutasi-ke-store';
+  static const String adminStockTransferHistory =
+      '/admin/riwayat-transfer/semua-riwayat';
   static const String adminWarehouseChecklists = '/admin/checklist-gudang';
   static String adminWarehouseChecklistDetail(int orderId) =>
       '/admin/checklist-gudang/$orderId';
@@ -99,8 +105,10 @@ class AppRoutes {
   /// Barang & qty gudang luar yang ditugaskan ke Admin Gudang.
   static const String warehouseProducts = '/gudang/barang';
 
-  /// Halaman khusus Riwayat Transfer gudang tugas (Admin Gudang).
+  /// Halaman Transfer Stok gudang tugas (Admin Gudang).
   static const String warehouseTransferRequests = '/gudang/riwayat-transfer';
+  static const String warehouseStockTransferHistory =
+      '/gudang/riwayat-transfer/semua-riwayat';
 
   static const String warehouseStockMovements = '/gudang/riwayat-stok';
   static const String warehouseNotifications = '/gudang/notifikasi';
@@ -566,6 +574,9 @@ class AppRoutes {
         adminEmployees,
         adminStockLocations,
         adminStockTransfer,
+        adminStockTransferCreateSupplier,
+        adminStockTransferCreateMutation,
+        adminStockTransferHistory,
         adminWarehouseChecklists,
         adminPrinter,
         adminSettings,
@@ -594,6 +605,7 @@ class AppRoutes {
         warehouseChecklists,
         warehouseProducts,
         warehouseTransferRequests,
+        warehouseStockTransferHistory,
         warehouseStockMovements,
         warehouseNotifications,
       };

@@ -170,7 +170,7 @@ class _WarehouseProductsPageState extends ConsumerState<WarehouseProductsPage> {
                       'Hubungi Admin Utama agar diikat ke satu gudang '
                       'luar; sebelum itu stok dan checklist lokasi '
                       'mana pun belum bisa dikelola.'
-                : 'Item baru masuk lewat kiriman supplier Admin Utama. '
+                : 'Item baru masuk lewat Kirim ke Gudang Luar oleh Admin Utama. '
                       'Koreksi qty naik/turun item yang sudah ada dan '
                       'hapus baris berlaku langsung sebagai koreksi '
                       'stok gudang ini saja, '
@@ -187,7 +187,7 @@ class _WarehouseProductsPageState extends ConsumerState<WarehouseProductsPage> {
                 ? null
                 : () => context.go(AppRoutes.warehouseTransferRequests),
             icon: const Icon(Icons.swap_horiz_outlined, size: 18),
-            label: const Text('Riwayat Transfer'),
+            label: const Text('Transfer Stok'),
           ),
           const SizedBox(height: 16),
           AppFilterBar(

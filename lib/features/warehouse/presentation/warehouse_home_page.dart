@@ -127,7 +127,7 @@ class _WarehouseHomePageState extends ConsumerState<WarehouseHomePage> {
                 ),
                 _MenuCard(
                   icon: Icons.send_outlined,
-                  title: 'Riwayat Transfer',
+                  title: 'Transfer Stok',
                   subtitle:
                       'Penerimaan supplier dan mutasi ke Store gudang ini',
                   onTap: () => context.go(AppRoutes.warehouseTransferRequests),

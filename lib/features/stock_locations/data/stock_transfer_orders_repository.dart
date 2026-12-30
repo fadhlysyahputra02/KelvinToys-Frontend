@@ -4,8 +4,37 @@ import '../../../core/network/api_failure.dart';
 import '../../../core/utils/idempotency_key.dart';
 import '../domain/stock_transfer_order.dart';
 
+/// Satu halaman riwayat transfer stok beserta metadata pagination-nya.
+class StockTransferOrderPage {
+  const StockTransferOrderPage({
+    required this.items,
+    required this.currentPage,
+    required this.perPage,
+    this.lastPage,
+    this.total,
+  });
+
+  final List<StockTransferOrder> items;
+  final int currentPage;
+  final int perPage;
+  final int? lastPage;
+  final int? total;
+
+  /// Metadata pagination bersifat opsional pada kontrak; bila server
+  /// tidak menyertakannya, halaman penuh dianggap pertanda mungkin
+  /// masih ada halaman berikutnya.
+  bool get hasMore =>
+      lastPage != null ? currentPage < lastPage! : items.length >= perPage;
+}
+
 abstract interface class StockTransferOrdersRepository {
   Future<List<StockTransferOrder>> fetchOrders({String? type, String? status});
+  Future<StockTransferOrderPage> fetchOrderPage({
+    String? type,
+    String? status,
+    int page = 1,
+    int perPage = 10,
+  });
   Future<StockTransferOrder> createSupplierInbound({
     required int warehouseId,
     required List<({int productId, int quantityPieces})> items,
@@ -49,11 +78,21 @@ class ApiStockTransferOrdersRepository
   Future<List<StockTransferOrder>> fetchOrders({
     String? type,
     String? status,
+  }) async =>
+      (await fetchOrderPage(type: type, status: status, perPage: 50)).items;
+
+  @override
+  Future<StockTransferOrderPage> fetchOrderPage({
+    String? type,
+    String? status,
+    int page = 1,
+    int perPage = 10,
   }) async {
     final j = await _apiClient.get(
       '/stock-transfer-orders',
       queryParameters: {
-        'per_page': 50,
+        'page': page,
+        'per_page': perPage,
         if (type != null) 'type': type,
         if (status != null) 'status': status,
       },
@@ -65,10 +104,23 @@ class ApiStockTransferOrdersRepository
         message: 'Format riwayat transfer tidak sesuai kontrak.',
       );
     }
-    return raw
-        .map(StockTransferOrder.tryFromJson)
-        .whereType<StockTransferOrder>()
-        .toList();
+    int? asInt(dynamic v) => v is num ? v.toInt() : int.tryParse('${v ?? ''}');
+    final metaSource = data is Map<String, dynamic>
+        ? (data['meta'] ?? data['pagination'] ?? data)
+        : null;
+    final meta = metaSource is Map<String, dynamic>
+        ? metaSource
+        : const <String, dynamic>{};
+    return StockTransferOrderPage(
+      items: raw
+          .map(StockTransferOrder.tryFromJson)
+          .whereType<StockTransferOrder>()
+          .toList(),
+      currentPage: asInt(meta['current_page']) ?? page,
+      perPage: asInt(meta['per_page']) ?? perPage,
+      lastPage: asInt(meta['last_page']),
+      total: asInt(meta['total']),
+    );
   }
 
   Future<StockTransferOrder> _create(

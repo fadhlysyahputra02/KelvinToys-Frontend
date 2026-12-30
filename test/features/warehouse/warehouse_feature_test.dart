@@ -274,7 +274,7 @@ void main() {
       for (final title in [
         'Checklist Pengambilan',
         'Barang Gudang Luar',
-        'Riwayat Transfer',
+        'Transfer Stok',
         'Notifikasi',
       ]) {
         final card = find.ancestor(

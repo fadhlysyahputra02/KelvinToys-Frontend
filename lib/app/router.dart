@@ -604,6 +604,23 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const StockTransferOrdersPage(),
           ),
           GoRoute(
+            path: AppRoutes.adminStockTransferCreateSupplier,
+            name: 'admin_stock_transfer_create_supplier',
+            builder: (context, state) =>
+                const StockTransferCreatePage(supplier: true),
+          ),
+          GoRoute(
+            path: AppRoutes.adminStockTransferCreateMutation,
+            name: 'admin_stock_transfer_create_mutation',
+            builder: (context, state) =>
+                const StockTransferCreatePage(supplier: false),
+          ),
+          GoRoute(
+            path: AppRoutes.adminStockTransferHistory,
+            name: 'admin_stock_transfer_history',
+            builder: (context, state) => const StockTransferHistoryPage(),
+          ),
+          GoRoute(
             path: AppRoutes.adminWarehouseChecklists,
             name: 'admin_warehouse_checklists',
             builder: (context, state) =>
@@ -773,6 +790,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: AppRoutes.warehouseTransferRequests,
             name: 'warehouse_transfer_requests',
             builder: (context, state) => const StockTransferOrdersPage(),
+          ),
+          GoRoute(
+            path: AppRoutes.warehouseStockTransferHistory,
+            name: 'warehouse_stock_transfer_history',
+            builder: (context, state) => const StockTransferHistoryPage(),
           ),
           GoRoute(
             path: AppRoutes.warehouseStockMovements,
