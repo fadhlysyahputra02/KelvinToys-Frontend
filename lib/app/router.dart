@@ -47,9 +47,7 @@ import '../features/sales/presentation/sale_detail_page.dart';
 import '../features/sales/presentation/transactions_page.dart';
 import '../features/settings/presentation/admin_settings_page.dart';
 import '../features/stock_locations/presentation/admin_stock_locations_page.dart';
-import '../features/stock_locations/presentation/admin_stock_transfer_page.dart';
-import '../features/stock_locations/presentation/admin_transfer_requests_page.dart';
-import '../features/stock_locations/presentation/warehouse_transfer_requests_page.dart';
+import '../features/stock_locations/presentation/stock_transfer_orders_page.dart';
 import '../features/warehouse/presentation/warehouse_checklist_detail_page.dart';
 import '../features/warehouse/presentation/warehouse_checklists_page.dart';
 import '../features/warehouse/presentation/warehouse_home_page.dart';
@@ -603,13 +601,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: AppRoutes.adminStockTransfer,
             name: 'admin_stock_transfer',
-            onExit: confirmFormExit,
-            builder: (context, state) => const AdminStockTransferPage(),
-          ),
-          GoRoute(
-            path: AppRoutes.adminTransferRequests,
-            name: 'admin_transfer_requests',
-            builder: (context, state) => const AdminTransferRequestsPage(),
+            builder: (context, state) => const StockTransferOrdersPage(),
           ),
           GoRoute(
             path: AppRoutes.adminWarehouseChecklists,
@@ -780,18 +772,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: AppRoutes.warehouseTransferRequests,
             name: 'warehouse_transfer_requests',
-            onExit: confirmFormExit,
-            builder: (context, state) => WarehouseTransferRequestsPage(
-              // Terisi otomatis dari edit qty turun / hapus baris
-              // gudang luar (lihat warehouseTransferRequestPrefill).
-              initialProductId: int.tryParse(
-                state.uri.queryParameters['product_id'] ?? '',
-              ),
-              initialQuantityPieces: int.tryParse(
-                state.uri.queryParameters['quantity_pieces'] ?? '',
-              ),
-              initialReason: state.uri.queryParameters['reason'],
-            ),
+            builder: (context, state) => const StockTransferOrdersPage(),
           ),
           GoRoute(
             path: AppRoutes.warehouseStockMovements,

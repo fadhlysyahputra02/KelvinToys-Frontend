@@ -9,16 +9,13 @@ import 'package:kelvin_toys/features/inventory/domain/inventory_product.dart';
 import 'package:kelvin_toys/features/products/presentation/unified_products_page.dart';
 import 'package:kelvin_toys/features/sales_management/domain/sales_page_result.dart';
 import 'package:kelvin_toys/features/stock_locations/data/stock_locations_repository.dart';
-import 'package:kelvin_toys/features/stock_locations/data/warehouse_transfer_requests_repository.dart';
 import 'package:kelvin_toys/features/stock_locations/domain/stock_location.dart';
-import 'package:kelvin_toys/features/stock_locations/domain/warehouse_transfer_request.dart';
 import 'package:kelvin_toys/features/stock_locations/presentation/stock_location_widgets.dart';
-import 'package:kelvin_toys/features/stock_locations/presentation/warehouse_transfer_requests_page.dart';
 import 'package:kelvin_toys/features/warehouse/domain/warehouse_models.dart';
 import 'package:kelvin_toys/features/warehouse/presentation/warehouse_products_page.dart';
 
 /// Revisi screenshot web admin Barang & Stok + semantik stok gudang
-/// luar sebagai pindahan dari Store.
+/// luar sebagai koreksi gudang saja.
 void main() {
   group('kolom Lokasi Stok tabel admin', () {
     InventoryProduct product(int id, String code) => InventoryProduct(
@@ -225,20 +222,16 @@ void main() {
     });
   });
 
-  group('dialog pindahan Store ke gudang luar', () {
-    Future<
-      ({
-        _FakeStockLocationsRepository repository,
-        _FakeTransferRequestsRepository requestsRepository,
-      })
-    >
-    pumpPage(WidgetTester tester, {bool emptyRow = false}) async {
+  group('dialog koreksi qty gudang luar', () {
+    Future<_FakeStockLocationsRepository> pumpPage(
+      WidgetTester tester, {
+      bool emptyRow = false,
+    }) async {
       tester.view.physicalSize = const Size(900, 1600);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final repository = _FakeStockLocationsRepository()
         ..emptyInLocation = emptyRow;
-      final requestsRepository = _FakeTransferRequestsRepository();
       final router = GoRouter(
         initialLocation: AppRoutes.warehouseProducts,
         routes: [
@@ -249,15 +242,8 @@ void main() {
           ),
           GoRoute(
             path: AppRoutes.warehouseTransferRequests,
-            builder: (context, state) => WarehouseTransferRequestsPage(
-              initialProductId: int.tryParse(
-                state.uri.queryParameters['product_id'] ?? '',
-              ),
-              initialQuantityPieces: int.tryParse(
-                state.uri.queryParameters['quantity_pieces'] ?? '',
-              ),
-              initialReason: state.uri.queryParameters['reason'],
-            ),
+            builder: (context, state) =>
+                const Scaffold(body: Text('Riwayat Transfer')),
           ),
         ],
       );
@@ -266,9 +252,6 @@ void main() {
         ProviderScope(
           overrides: [
             stockLocationsRepositoryProvider.overrideWithValue(repository),
-            warehouseTransferRequestsRepositoryProvider.overrideWithValue(
-              requestsRepository,
-            ),
             authControllerProvider.overrideWith(
               () => _FakeAuthController(_adminGudangUser),
             ),
@@ -277,243 +260,72 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      return (repository: repository, requestsRepository: requestsRepository);
+      return repository;
     }
 
-    test('route pengajuan terisi qty selisih/penuh + alasan ter-encode', () {
-      final uri = Uri.parse(
-        AppRoutes.warehouseTransferRequestPrefill(
-          productId: 1,
-          quantityPieces: 6,
-          reason: 'Hitung fisik & koreksi',
+    test('route lama pengajuan dialihkan ke riwayat transfer', () {
+      expect(
+        AppRoutes.mapLegacyPath(
+          '/gudang/pengajuan-perpindahan',
+          role: UserRole.warehouseAdmin,
         ),
+        AppRoutes.warehouseTransferRequests,
       );
-      expect(uri.path, AppRoutes.warehouseTransferRequests);
-      expect(uri.queryParameters['product_id'], '1');
-      expect(uri.queryParameters['quantity_pieces'], '6');
-      expect(uri.queryParameters['reason'], 'Hitung fisik & koreksi');
+      expect(AppRoutes.warehouseTransferRequests, '/gudang/riwayat-transfer');
+      expect(
+        AppRoutes.mapLegacyPath(
+          '/riwayat-transfer/7',
+          role: UserRole.administrator,
+        ),
+        AppRoutes.adminStockTransfer,
+      );
     });
 
-    testWidgets('tambah barang: wording pindahan, sisa Store 300-5=295, '
-        'validasi melebihi stok Store', (tester) async {
-      final repository = (await pumpPage(tester)).repository;
-
+    testWidgets('tambah barang: koreksi gudang saja, bukan dari Store', (
+      tester,
+    ) async {
+      final repository = await pumpPage(tester);
       await tester.tap(find.text('Tambah Barang'));
       await tester.pumpAndSettle();
       expect(find.text('Tambah Barang ke Gudang Luar'), findsOneWidget);
-      expect(find.textContaining('dipindahkan dari stok Store'), findsWidgets);
-      expect(find.textContaining('bukan stok baru'), findsOneWidget);
-      expect(find.text('Stok Store tersedia: 300 pcs.'), findsOneWidget);
-
+      expect(find.textContaining('tidak mengambil dari Store'), findsWidgets);
       final qtyField = find.widgetWithText(
         TextFormField,
-        'Qty dipindahkan dari Store',
+        'Qty awal gudang ini',
       );
-      await tester.enterText(qtyField, '5');
-      await tester.pump();
-      expect(find.textContaining('Store tersisa 295 pcs'), findsOneWidget);
-      expect(
-        find.textContaining('gudang luar ini berisi 5 pcs'),
-        findsOneWidget,
-      );
-
       await tester.enterText(qtyField, '301');
       await tester.pump();
-      expect(
-        find.textContaining('Qty melebihi stok Store tersedia (300 pcs)'),
-        findsWidgets,
-      );
-      final submit = tester.widget<FilledButton>(
-        find.widgetWithText(FilledButton, 'Pindahkan & Simpan'),
-      );
-      expect(submit.onPressed, isNull);
-      expect(repository.addCalls, 0);
-
-      await tester.enterText(qtyField, '5');
-      await tester.pump();
-      await tester.tap(find.text('Pindahkan & Simpan'));
+      await tester.tap(find.text('Simpan Koreksi'));
       await tester.pumpAndSettle();
       expect(repository.addCalls, 1);
-      expect(repository.lastAddQty, 5);
+      expect(repository.lastAddQty, 301);
     });
 
-    testWidgets('edit qty naik: ambil selisih dari Store dan langsung '
-        'tersimpan, naik melebihi stok Store ditolak', (tester) async {
-      final repository = (await pumpPage(tester)).repository;
-
+    testWidgets('edit qty turun: koreksi langsung tersimpan', (tester) async {
+      final repository = await pumpPage(tester);
       await tester.tap(find.text('Edit Qty'));
       await tester.pumpAndSettle();
-      expect(find.text('Edit Qty Gudang Luar'), findsOneWidget);
       expect(
-        find.textContaining(
-          'menaikkan qty langsung mengambil selisihnya dari Store',
-        ),
-        findsOneWidget,
+        find.textContaining('tidak menarik/mengembalikan Store'),
+        findsWidgets,
       );
-      expect(
-        find.textContaining('menurunkan qty menjadi pengajuan'),
-        findsOneWidget,
-      );
-      expect(find.text('Stok Store tersedia: 300 pcs.'), findsOneWidget);
-
-      // Qty saat ini 10 pcs; naikkan ke 15: selisih 5 dari Store.
-      final piecesField = find.widgetWithText(TextField, 'Pcs (sisa)');
-      await tester.enterText(piecesField, '15');
-      await tester.pump();
-      expect(
-        find.textContaining('Selisih 5 pcs akan diambil dari Store'),
-        findsOneWidget,
-      );
-      expect(
-        find.textContaining('sisa stok Store tersedia: 295 pcs'),
-        findsOneWidget,
-      );
-
-      // Naik ke 311: selisih 301 melebihi stok Store 300.
-      await tester.enterText(piecesField, '311');
-      await tester.pump();
-      expect(
-        find.textContaining(
-          'Selisih 301 pcs melebihi stok Store tersedia (300 pcs)',
-        ),
-        findsOneWidget,
-      );
-      final submit = tester.widget<FilledButton>(
-        find.widgetWithText(FilledButton, 'Simpan Qty'),
-      );
-      expect(submit.onPressed, isNull);
-      expect(repository.setQtyCalls, 0);
-
-      // Kembali ke 15 lalu simpan: naik tetap langsung tersimpan
-      // tanpa pengajuan persetujuan.
-      await tester.enterText(piecesField, '15');
-      await tester.pump();
-      await tester.tap(find.text('Simpan Qty'));
-      await tester.pumpAndSettle();
-      expect(repository.setQtyCalls, 1);
-      expect(repository.lastSetQty, 15);
-    });
-
-    testWidgets('edit qty turun: tidak simpan langsung, diarahkan ke '
-        'pengajuan sebesar selisih dan stok belum bergerak', (tester) async {
-      final pumped = await pumpPage(tester);
-      final repository = pumped.repository;
-      final requestsRepository = pumped.requestsRepository;
-
-      await tester.tap(find.text('Edit Qty'));
-      await tester.pumpAndSettle();
-
-      // Turun dari 10 ke 4: selisih 6 wajib pengajuan persetujuan,
-      // bukan simpan qty langsung yang mengembalikan stok ke Store.
       final piecesField = find.widgetWithText(TextField, 'Pcs (sisa)');
       await tester.enterText(piecesField, '4');
       await tester.pump();
-      expect(
-        find.textContaining('Selisih 6 pcs tidak langsung kembali ke Store'),
-        findsOneWidget,
-      );
-      expect(
-        find.textContaining('menyetujui pengajuan pindah 6 pcs ke Store'),
-        findsOneWidget,
-      );
-      expect(find.text('Simpan Qty'), findsNothing);
-      expect(find.text('Ajukan Pindah 6 pcs ke Store'), findsOneWidget);
-
-      await tester.enterText(
-        find.widgetWithText(TextField, 'Alasan (opsional)'),
-        'Hitung fisik gudang',
-      );
-      await tester.tap(find.text('Ajukan Pindah 6 pcs ke Store'));
+      expect(find.textContaining('Koreksi turun 6 pcs'), findsOneWidget);
+      await tester.tap(find.text('Simpan Koreksi Qty'));
       await tester.pumpAndSettle();
-
-      // Mendarat di Pengajuan Pindah ke Store terisi selisih 6 pcs
-      // + alasan; endpoint set qty tidak pernah dipanggil.
-      expect(find.text('Pengajuan Pindah Stok'), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('transfer-request-prefill-info')),
-        findsOneWidget,
-      );
-      final qtyField = tester.widget<TextFormField>(
-        find.byKey(const ValueKey('transfer-request-qty')),
-      );
-      expect(qtyField.controller!.text, '6');
-      final reasonField = tester.widget<TextFormField>(
-        find.byKey(const ValueKey('transfer-request-reason')),
-      );
-      expect(reasonField.controller!.text, 'Hitung fisik gudang');
-      expect(repository.setQtyCalls, 0);
-      expect(requestsRepository.createCalls, 0);
-
-      // Kirim pengajuan: konfirmasi menegaskan stok belum bergerak.
-      await tester.tap(find.byKey(const ValueKey('transfer-request-submit')));
-      await tester.pumpAndSettle();
-      expect(find.text('Ajukan pindah stok ke Store?'), findsOneWidget);
-      expect(
-        find.textContaining('bukan pindahan langsung: stok belum bergerak'),
-        findsOneWidget,
-      );
-      await tester.tap(find.text('Ya, ajukan'));
-      await tester.pumpAndSettle();
-      expect(requestsRepository.createCalls, 1);
-      expect(requestsRepository.lastCreateProductId, 1);
-      expect(requestsRepository.lastCreateQty, 6);
-      expect(requestsRepository.lastCreateReason, 'Hitung fisik gudang');
-      expect(repository.setQtyCalls, 0);
-      expect(repository.deleteCalls, 0);
+      expect(repository.setQtyCalls, 1);
+      expect(repository.lastSetQty, 4);
     });
 
-    testWidgets('hapus baris ber-qty: tidak ada hapus langsung, diarahkan '
-        'ke pengajuan sebesar qty penuh', (tester) async {
-      final pumped = await pumpPage(tester);
-      final repository = pumped.repository;
-      final requestsRepository = pumped.requestsRepository;
-
-      expect(find.text('Hapus Barang'), findsNothing);
-      await tester.tap(find.text('Ajukan Pindah Semua ke Store'));
+    testWidgets('hapus baris ber-qty: koreksi ke 0 langsung', (tester) async {
+      final repository = await pumpPage(tester);
+      await tester.tap(find.text('Hapus Baris (Koreksi ke 0)'));
       await tester.pumpAndSettle();
-
-      // Pengajuan terisi qty penuh baris itu (10 pcs), bukan
-      // penghapusan langsung yang mengembalikan qty ke Store.
-      expect(find.text('Pengajuan Pindah Stok'), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('transfer-request-prefill-info')),
-        findsOneWidget,
-      );
-      final qtyField = tester.widget<TextFormField>(
-        find.byKey(const ValueKey('transfer-request-qty')),
-      );
-      expect(qtyField.controller!.text, '10');
-      final reasonField = tester.widget<TextFormField>(
-        find.byKey(const ValueKey('transfer-request-reason')),
-      );
-      expect(reasonField.controller!.text, contains('Hapus baris stok'));
-      expect(repository.deleteCalls, 0);
-
-      await tester.tap(find.byKey(const ValueKey('transfer-request-submit')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Ya, ajukan'));
-      await tester.pumpAndSettle();
-      expect(requestsRepository.createCalls, 1);
-      expect(requestsRepository.lastCreateProductId, 1);
-      expect(requestsRepository.lastCreateQty, 10);
-      expect(repository.deleteCalls, 0);
-      expect(repository.setQtyCalls, 0);
-    });
-
-    testWidgets('hapus baris kosong qty 0 tetap langsung karena tidak '
-        'ada stok yang berpindah', (tester) async {
-      final repository = (await pumpPage(tester, emptyRow: true)).repository;
-
-      expect(find.text('Ajukan Pindah Semua ke Store'), findsNothing);
-      await tester.tap(find.text('Hapus Baris Kosong'));
-      await tester.pumpAndSettle();
-      expect(find.text('Hapus Baris Kosong dari Gudang Luar?'), findsOneWidget);
-      expect(
-        find.textContaining('tidak memindahkan stok apa pun ke Store'),
-        findsOneWidget,
-      );
-
-      await tester.tap(find.widgetWithText(FilledButton, 'Hapus Baris Kosong'));
+      expect(find.text('Hapus Baris dari Gudang Luar?'), findsOneWidget);
+      expect(find.textContaining('Store tidak'), findsWidgets);
+      await tester.tap(find.widgetWithText(FilledButton, 'Hapus Baris'));
       await tester.pumpAndSettle();
       expect(repository.deleteCalls, 1);
     });
@@ -683,41 +495,8 @@ class _FakeStockLocationsRepository implements StockLocationsRepository {
   @override
   Future<String> deleteExternalWarehouseProduct({required int id}) async {
     deleteCalls++;
-    return 'Baris kosong dihapus dari gudang luar.';
+    return 'Baris dihapus dari gudang luar.';
   }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-class _FakeTransferRequestsRepository
-    implements WarehouseTransferRequestsRepository {
-  int createCalls = 0;
-  int? lastCreateProductId;
-  int? lastCreateQty;
-  String? lastCreateReason;
-
-  @override
-  Future<WarehouseTransferRequestResult> createTransferRequest({
-    required int productId,
-    required int quantityPieces,
-    String? reason,
-  }) async {
-    createCalls++;
-    lastCreateProductId = productId;
-    lastCreateQty = quantityPieces;
-    lastCreateReason = reason;
-    return const WarehouseTransferRequestResult(
-      message:
-          'Pengajuan pindah stok terkirim. Stok belum bergerak '
-          'sebelum disetujui Admin Utama.',
-    );
-  }
-
-  @override
-  Future<List<WarehouseTransferRequest>> fetchTransferRequests({
-    WarehouseTransferRequestStatus? status,
-  }) async => const <WarehouseTransferRequest>[];
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

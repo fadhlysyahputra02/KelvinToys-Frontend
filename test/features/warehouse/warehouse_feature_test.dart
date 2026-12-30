@@ -274,7 +274,7 @@ void main() {
       for (final title in [
         'Checklist Pengambilan',
         'Barang Gudang Luar',
-        'Pengajuan Pindah Stok',
+        'Riwayat Transfer',
         'Notifikasi',
       ]) {
         final card = find.ancestor(
@@ -353,13 +353,13 @@ void main() {
       await tester.enterText(piecesField, '10');
       await tester.pump();
       expect(find.textContaining('Total qty baru: 34 pcs'), findsOneWidget);
-      expect(find.text('Simpan Qty'), findsOneWidget);
+      expect(find.text('Simpan Koreksi Qty'), findsOneWidget);
 
       await tester.enterText(
         find.widgetWithText(TextField, 'Alasan (opsional)'),
         'Hitung fisik gudang luar',
       );
-      await tester.tap(find.text('Simpan Qty'));
+      await tester.tap(find.text('Simpan Koreksi Qty'));
       await tester.pumpAndSettle();
 
       expect(repository.lastSetQty, 34);
