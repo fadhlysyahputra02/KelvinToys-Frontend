@@ -111,43 +111,19 @@ class _State extends ConsumerState<StockTransferOrdersPage> {
                       'ke Store, lalu pantau riwayat terbarunya di sini.'
                 : 'Terima kiriman dari Admin Utama dan checklist '
                       'penyerahan mutasi ke Store dari sini.',
-            actions: [
-              IconButton(
-                onPressed: _load,
-                icon: const Icon(Icons.refresh),
-                tooltip: 'Muat ulang',
-              ),
-              if (isAdmin)
-                FilledButton.icon(
-                  onPressed: () => _openCreate(supplier: true),
-                  icon: const Icon(Icons.local_shipping_outlined),
-                  label: const Text('Kirim ke Gudang Luar'),
-                ),
-              if (isAdmin)
-                FilledButton.icon(
-                  onPressed: () => _openCreate(supplier: false),
-                  icon: const Icon(Icons.swap_horiz),
-                  label: const Text('Mutasi ke Store'),
-                ),
-            ],
+            // Refresh menempel sejajar kanan judul, bukan sendirian di
+            // baris tombol aksi.
+            titleTrailing: _RefreshButton(onPressed: _load),
           ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Riwayat Terbaru',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              OutlinedButton.icon(
-                onPressed: () => _openHistory(isAdmin: isAdmin),
-                icon: const Icon(Icons.history_outlined, size: 18),
-                label: const Text('Lihat Semua Riwayat'),
-              ),
-            ],
+          if (isAdmin) ...[
+            _TransferActionButtons(
+              onSupplier: () => _openCreate(supplier: true),
+              onMutation: () => _openCreate(supplier: false),
+            ),
+            const SizedBox(height: 20),
+          ],
+          _LatestHistoryHeader(
+            onHistory: () => _openHistory(isAdmin: isAdmin),
           ),
           const SizedBox(height: 12),
           if (_loading)
@@ -168,6 +144,233 @@ class _State extends ConsumerState<StockTransferOrdersPage> {
               ),
         ],
       ),
+    );
+  }
+}
+
+/// Tombol refresh lingkaran yang menempel sejajar kanan judul halaman
+/// (lewat [PageHeader.titleTrailing]), selaras gaya tombol back.
+class _RefreshButton extends StatelessWidget {
+  const _RefreshButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'Muat ulang',
+      child: Material(
+        color: AppTheme.orangeSoftTint,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onPressed,
+          customBorder: const CircleBorder(),
+          child: const SizedBox(
+            width: 44,
+            height: 44,
+            child: Icon(
+              Icons.refresh,
+              size: 20,
+              color: AppTheme.deepOrange,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Deretan tombol aksi yang selalu sama lebar dan sama tinggi:
+/// berdampingan full kanan-kiri di layar lebar, bertumpuk
+/// full-width sama rata di layar sempit supaya ikon + teks tidak
+/// terpotong. Satu tombol tampil full-width.
+class _EqualActionButtons extends StatelessWidget {
+  const _EqualActionButtons({required this.children, this.height = 48});
+
+  final List<Widget> children;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    if (children.isEmpty) return const SizedBox.shrink();
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final buttons = [
+          for (final child in children) SizedBox(height: height, child: child),
+        ];
+        if (buttons.length == 1) {
+          return SizedBox(width: double.infinity, child: buttons.single);
+        }
+        if (constraints.maxWidth >= 600) {
+          return Row(
+            children: [
+              for (var i = 0; i < buttons.length; i++) ...[
+                if (i > 0) const SizedBox(width: 12),
+                Expanded(child: buttons[i]),
+              ],
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < buttons.length; i++) ...[
+              if (i > 0) const SizedBox(height: 12),
+              buttons[i],
+            ],
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Dua tombol aksi utama Admin Utama di halaman Transfer Stok.
+class _TransferActionButtons extends StatelessWidget {
+  const _TransferActionButtons({
+    required this.onSupplier,
+    required this.onMutation,
+  });
+
+  final VoidCallback onSupplier;
+  final VoidCallback onMutation;
+
+  @override
+  Widget build(BuildContext context) {
+    return _EqualActionButtons(
+      height: 52,
+      children: [
+        FilledButton.icon(
+          key: const ValueKey('transfer-action-supplier'),
+          onPressed: onSupplier,
+          icon: const Icon(Icons.local_shipping_outlined),
+          label: const Text(
+            'Kirim ke Gudang Luar',
+            textAlign: TextAlign.center,
+          ),
+        ),
+        FilledButton.icon(
+          key: const ValueKey('transfer-action-mutation'),
+          onPressed: onMutation,
+          icon: const Icon(Icons.swap_horiz),
+          label: const Text('Mutasi ke Store', textAlign: TextAlign.center),
+        ),
+      ],
+    );
+  }
+}
+
+/// Judul "Riwayat Terbaru" + tombol "Lihat Semua Riwayat" yang
+/// sejajar simetris: satu baris (judul kiri, tombol kanan sama
+/// tinggi) di layar lebar, bertumpuk full-width di layar sempit.
+class _LatestHistoryHeader extends StatelessWidget {
+  const _LatestHistoryHeader({required this.onHistory});
+
+  final VoidCallback onHistory;
+
+  @override
+  Widget build(BuildContext context) {
+    final title = Text(
+      'Riwayat Terbaru',
+      style: Theme.of(
+        context,
+      ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+    );
+    final button = SizedBox(
+      height: 48,
+      child: OutlinedButton.icon(
+        onPressed: onHistory,
+        icon: const Icon(Icons.history_outlined, size: 18),
+        label: const Text(
+          'Lihat Semua Riwayat',
+          textAlign: TextAlign.center,
+        ),
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth >= 600) {
+          return Row(
+            children: [
+              Expanded(child: title),
+              const SizedBox(width: 12),
+              SizedBox(width: 240, child: button),
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [title, const SizedBox(height: 10), button],
+        );
+      },
+    );
+  }
+}
+
+/// Pagination riwayat: tombol Sebelumnya/Berikutnya selalu sama
+/// lebar dan sama tinggi dengan label halaman tepat di tengah.
+/// Di layar sempit label pindah ke atas supaya tombol tetap lega.
+class _HistoryPagination extends StatelessWidget {
+  const _HistoryPagination({
+    required this.label,
+    required this.onPrevious,
+    required this.onNext,
+  });
+
+  final String label;
+  final VoidCallback? onPrevious;
+  final VoidCallback? onNext;
+
+  @override
+  Widget build(BuildContext context) {
+    final previous = SizedBox(
+      height: 48,
+      child: OutlinedButton.icon(
+        onPressed: onPrevious,
+        icon: const Icon(Icons.chevron_left),
+        label: const Text('Sebelumnya', textAlign: TextAlign.center),
+      ),
+    );
+    final next = SizedBox(
+      height: 48,
+      child: OutlinedButton.icon(
+        onPressed: onNext,
+        icon: const Icon(Icons.chevron_right),
+        label: const Text('Berikutnya', textAlign: TextAlign.center),
+      ),
+    );
+    final pageLabel = Text(
+      label,
+      textAlign: TextAlign.center,
+      style: const TextStyle(color: AppTheme.mutedText),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth >= 600) {
+          return Row(
+            children: [
+              SizedBox(width: 180, child: previous),
+              Expanded(child: pageLabel),
+              SizedBox(width: 180, child: next),
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            pageLabel,
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(child: previous),
+                const SizedBox(width: 12),
+                Expanded(child: next),
+              ],
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -274,22 +477,15 @@ class _HistoryState extends ConsumerState<StockTransferHistoryPage> {
                 'pindah halaman di bagian bawah.',
             onBack: () => _back(isAdmin),
             backTooltip: 'Kembali ke Transfer Stok',
-            actions: [
-              IconButton(
-                onPressed: _load,
-                icon: const Icon(Icons.refresh),
-                tooltip: 'Muat ulang',
-              ),
-            ],
+            titleTrailing: _RefreshButton(onPressed: _load),
           ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              SizedBox(
-                width: 240,
-                child: DropdownButtonFormField<String?>(
+          // Filter jenis + status selalu sama lebar: berdampingan
+          // full kanan-kiri di layar lebar, bertumpuk full-width
+          // sama rata di layar sempit.
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final filters = <Widget>[
+                DropdownButtonFormField<String?>(
                   initialValue: _type,
                   isExpanded: true,
                   decoration: const InputDecoration(
@@ -309,10 +505,7 @@ class _HistoryState extends ConsumerState<StockTransferHistoryPage> {
                   ],
                   onChanged: (v) => _applyFilter(type: v, status: _status),
                 ),
-              ),
-              SizedBox(
-                width: 280,
-                child: DropdownButtonFormField<String?>(
+                DropdownButtonFormField<String?>(
                   initialValue: _status,
                   isExpanded: true,
                   decoration: const InputDecoration(
@@ -340,8 +533,26 @@ class _HistoryState extends ConsumerState<StockTransferHistoryPage> {
                   ],
                   onChanged: (v) => _applyFilter(type: _type, status: v),
                 ),
-              ),
-            ],
+              ];
+              if (constraints.maxWidth >= 600) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: filters[0]),
+                    const SizedBox(width: 12),
+                    Expanded(child: filters[1]),
+                  ],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  filters[0],
+                  const SizedBox(height: 12),
+                  filters[1],
+                ],
+              );
+            },
           ),
           const SizedBox(height: 16),
           if (_loading)
@@ -363,30 +574,12 @@ class _HistoryState extends ConsumerState<StockTransferHistoryPage> {
                 ),
               ),
             const SizedBox(height: 4),
-            Row(
-              children: [
-                OutlinedButton.icon(
-                  onPressed: _currentPage > 1
-                      ? () => _goToPage(_currentPage - 1)
-                      : null,
-                  icon: const Icon(Icons.chevron_left),
-                  label: const Text('Sebelumnya'),
-                ),
-                Expanded(
-                  child: Text(
-                    _pageLabel(page),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: AppTheme.mutedText),
-                  ),
-                ),
-                OutlinedButton.icon(
-                  onPressed: page.hasMore
-                      ? () => _goToPage(_currentPage + 1)
-                      : null,
-                  icon: const Icon(Icons.chevron_right),
-                  label: const Text('Berikutnya'),
-                ),
-              ],
+            _HistoryPagination(
+              label: _pageLabel(page),
+              onPrevious: _currentPage > 1
+                  ? () => _goToPage(_currentPage - 1)
+                  : null,
+              onNext: page.hasMore ? () => _goToPage(_currentPage + 1) : null,
             ),
           ],
         ],
@@ -615,8 +808,8 @@ class _CreateState extends ConsumerState<StockTransferCreatePage> {
                     _itemRow(i, warehouse),
                   ],
                   const SizedBox(height: 16),
-                  Align(
-                    alignment: Alignment.centerLeft,
+                  SizedBox(
+                    height: 48,
                     child: OutlinedButton.icon(
                       onPressed: _submitting
                           ? null
@@ -626,7 +819,10 @@ class _CreateState extends ConsumerState<StockTransferCreatePage> {
                               ),
                             ),
                       icon: const Icon(Icons.add),
-                      label: const Text('Tambah Item'),
+                      label: const Text(
+                        'Tambah Item',
+                        textAlign: TextAlign.center,
+                      ),
                     ),
                   ),
                 ],
@@ -667,25 +863,41 @@ class _CreateState extends ConsumerState<StockTransferCreatePage> {
               ),
             ],
             const SizedBox(height: 20),
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              alignment: WrapAlignment.end,
+            // Batal + Buat Transfer sama lebar sama tinggi sejajar
+            // full kanan-kiri, termasuk di mobile.
+            Row(
               children: [
-                OutlinedButton(
-                  onPressed: _submitting ? null : _back,
-                  child: const Text('Batal'),
+                Expanded(
+                  child: SizedBox(
+                    height: 52,
+                    child: OutlinedButton(
+                      onPressed: _submitting ? null : _back,
+                      child: const Text(
+                        'Batal',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
                 ),
-                FilledButton.icon(
-                  onPressed: _submitting ? null : _submit,
-                  icon: _submitting
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.send_outlined),
-                  label: Text(_submitting ? 'Mengirim...' : 'Buat Transfer'),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: SizedBox(
+                    height: 52,
+                    child: FilledButton.icon(
+                      onPressed: _submitting ? null : _submit,
+                      icon: _submitting
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.send_outlined),
+                      label: Text(
+                        _submitting ? 'Mengirim...' : 'Buat Transfer',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -845,10 +1057,17 @@ class _ErrorCard extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(message),
             const SizedBox(height: 12),
-            FilledButton(onPressed: onRetry, child: const Text('Coba Lagi')),
+            SizedBox(
+              height: 48,
+              child: FilledButton(
+                onPressed: onRetry,
+                child: const Text('Coba Lagi', textAlign: TextAlign.center),
+              ),
+            ),
           ],
         ),
       ),
@@ -945,15 +1164,17 @@ class _TransferOrderCard extends ConsumerWidget {
                 (isAdmin && o.status != 'completed' && o.status != 'cancelled'))
               Padding(
                 padding: const EdgeInsets.only(top: 12),
-                child: Wrap(
-                  spacing: 12,
+                child: _EqualActionButtons(
                   children: [
                     if (canHandover)
                       FilledButton.icon(
                         onPressed: () =>
                             _checklistDialog(context, ref, o, handover: true),
                         icon: const Icon(Icons.checklist),
-                        label: const Text('Checklist Penyerahan'),
+                        label: const Text(
+                          'Checklist Penyerahan',
+                          textAlign: TextAlign.center,
+                        ),
                       ),
                     if (canReceive)
                       FilledButton.icon(
@@ -964,6 +1185,7 @@ class _TransferOrderCard extends ConsumerWidget {
                           o.isSupplierInbound
                               ? 'Checklist Penerimaan'
                               : 'Submit Penerimaan di Store',
+                          textAlign: TextAlign.center,
                         ),
                       ),
                     if (isAdmin &&
@@ -971,7 +1193,10 @@ class _TransferOrderCard extends ConsumerWidget {
                         o.status != 'cancelled')
                       OutlinedButton(
                         onPressed: () => _cancel(ref, o),
-                        child: const Text('Batalkan'),
+                        child: const Text(
+                          'Batalkan',
+                          textAlign: TextAlign.center,
+                        ),
                       ),
                   ],
                 ),
