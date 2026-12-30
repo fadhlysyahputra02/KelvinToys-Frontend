@@ -163,24 +163,19 @@ class _WarehouseProductsPageState extends ConsumerState<WarehouseProductsPage> {
               fontWeight: FontWeight.bold,
             ),
           ),
-          const SizedBox(height: 4),
-          Text(
-            isUnbound
-                ? 'Akun Admin Gudang ini belum terikat gudang luar. '
-                      'Hubungi Admin Utama agar diikat ke satu gudang '
-                      'luar; sebelum itu stok dan checklist lokasi '
-                      'mana pun belum bisa dikelola.'
-                : 'Item baru masuk lewat Kirim ke Gudang Luar oleh Admin Utama. '
-                      'Koreksi qty naik/turun item yang sudah ada dan '
-                      'hapus baris berlaku langsung sebagai koreksi '
-                      'stok gudang ini saja, '
-                      'tidak menarik/mengembalikan Store. Admin Utama '
-                      'ternotifikasi. Tanpa harga/modal.',
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: isUnbound ? theme.colorScheme.error : AppTheme.mutedText,
-              fontWeight: isUnbound ? FontWeight.w600 : null,
+          if (isUnbound) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Akun Admin Gudang ini belum terikat gudang luar. '
+              'Hubungi Admin Utama agar diikat ke satu gudang '
+              'luar; sebelum itu stok dan checklist lokasi '
+              'mana pun belum bisa dikelola.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.error,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-          ),
+          ],
           const SizedBox(height: 16),
           OutlinedButton.icon(
             onPressed: isUnbound
@@ -725,8 +720,6 @@ class _SetExternalQtyDialogState extends ConsumerState<_SetExternalQtyDialog> {
     return boxes * widget.product.piecesPerBox + pieces;
   }
 
-  int get _delta => _countedQty - widget.product.sellableStock;
-
   int get _booked => widget.product.reservedStock + widget.product.heldPieces;
 
   bool get _belowBooked => _countedQty < _booked;
@@ -786,12 +779,7 @@ class _SetExternalQtyDialogState extends ConsumerState<_SetExternalQtyDialog> {
             '($_booked pcs) di gudang luar ini.',
       ];
     }
-    if (_delta == 0) return const ['Qty tidak berubah.'];
-    return [
-      'Koreksi ${_delta > 0 ? 'naik' : 'turun'} ${_delta.abs()} pcs '
-          'berlaku langsung di gudang ini saja.',
-      'Store tidak berubah; Admin Utama menerima notifikasi.',
-    ];
+    return const [];
   }
 
   @override
@@ -813,12 +801,8 @@ class _SetExternalQtyDialogState extends ConsumerState<_SetExternalQtyDialog> {
               ),
               const SizedBox(height: 4),
               Text(
-                'Qty di gudang luar ini saat ini: '
-                '${product.sellableStock} pcs'
-                '${booked > 0 ? ', dibooking/ditahan $booked pcs (qty tidak boleh di bawah itu)' : ''}. '
-                'Koreksi qty naik/turun berlaku langsung di gudang ini '
-                'saja, tidak menarik/mengembalikan Store, dan Admin '
-                'Utama ternotifikasi.',
+                'Qty saat ini: ${product.sellableStock} pcs'
+                '${booked > 0 ? ' • dibooking/ditahan $booked pcs' : ''}',
                 style: Theme.of(
                   context,
                 ).textTheme.bodySmall?.copyWith(color: AppTheme.mutedText),
@@ -861,8 +845,10 @@ class _SetExternalQtyDialogState extends ConsumerState<_SetExternalQtyDialog> {
                   context,
                 ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
               ),
-              const SizedBox(height: 12),
-              _StoreTransferInfo(lines: _transferLines, isError: _belowBooked),
+              if (_belowBooked) ...[
+                const SizedBox(height: 12),
+                _StoreTransferInfo(lines: _transferLines, isError: true),
+              ],
               const SizedBox(height: 16),
               TextField(
                 controller: _reasonController,

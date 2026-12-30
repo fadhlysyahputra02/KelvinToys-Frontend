@@ -109,8 +109,7 @@ class _State extends ConsumerState<StockTransferOrdersPage> {
             subtitle: isAdmin
                 ? 'Kirim stok ke gudang luar atau mutasi gudang luar '
                       'ke Store, lalu pantau riwayat terbarunya di sini.'
-                : 'Terima kiriman dari Admin Utama dan checklist '
-                      'penyerahan mutasi ke Store dari sini.',
+                : null,
             // Refresh menempel sejajar kanan judul, bukan sendirian di
             // baris tombol aksi.
             titleTrailing: _RefreshButton(onPressed: _load),

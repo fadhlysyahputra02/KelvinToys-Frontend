@@ -511,6 +511,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
 
       expect(find.textContaining('Gudang Luar A'), findsWidgets);
+      expect(find.textContaining('Item baru masuk lewat'), findsNothing);
+      expect(find.textContaining('Tanpa harga/modal'), findsNothing);
       expect(find.text('Tambah Barang'), findsNothing);
       expect(find.text('Edit Qty'), findsOneWidget);
       await tester.scrollUntilVisible(

@@ -102,6 +102,10 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Transfer Stok'), findsOneWidget);
+    expect(
+      find.textContaining('Terima kiriman dari Admin Utama'),
+      findsNothing,
+    );
     expect(find.text('Lihat Semua Riwayat'), findsOneWidget);
     expect(find.textContaining('Penerimaan Supplier #7'), findsOneWidget);
     expect(find.text('Checklist Penerimaan'), findsOneWidget);
@@ -554,9 +558,7 @@ void main() {
 
     await tester.ensureVisible(find.text('Buat Transfer'));
     await tester.pumpAndSettle();
-    final cancelRect = tester.getRect(
-      _buttonWithText<OutlinedButton>('Batal'),
-    );
+    final cancelRect = tester.getRect(_buttonWithText<OutlinedButton>('Batal'));
     final submitRect = tester.getRect(
       _buttonWithText<FilledButton>('Buat Transfer'),
     );

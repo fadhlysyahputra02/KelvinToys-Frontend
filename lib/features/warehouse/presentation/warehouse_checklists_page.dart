@@ -102,19 +102,18 @@ class _WarehouseChecklistsPageState
               fontWeight: FontWeight.bold,
             ),
           ),
-          const SizedBox(height: 4),
-          Text(
-            widget.adminMode
-                ? 'Checklist pesanan terkonfirmasi/final semua lokasi. '
-                      'Hasil checklist Admin Gudang tampil tersinkron per '
-                      'lokasi; stok lokasi berkurang setelah checklist '
-                      'lokasi itu lengkap.'
-                : 'Pesanan terkonfirmasi atau final/lunas yang menunggu '
-                      'pengecekan barang di gudang luar Anda.',
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: AppTheme.mutedText,
+          if (widget.adminMode) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Checklist pesanan terkonfirmasi/final semua lokasi. '
+              'Hasil checklist Admin Gudang tampil tersinkron per '
+              'lokasi; stok lokasi berkurang setelah checklist '
+              'lokasi itu lengkap.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: AppTheme.mutedText,
+              ),
             ),
-          ),
+          ],
           const SizedBox(height: 16),
           AppFilterBar(
             search: AppSearchField(

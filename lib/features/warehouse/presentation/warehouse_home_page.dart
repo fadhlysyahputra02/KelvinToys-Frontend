@@ -93,9 +93,7 @@ class _WarehouseHomePageState extends ConsumerState<WarehouseHomePage> {
                                 'satu gudang luar sebelum mengelola stok '
                                 'dan checklist.'
                           : 'Admin Gudang'
-                                '${user?.stockLocationName != null ? ' ${user!.stockLocationName}' : ''}: '
-                                'kelola qty stok dan checklist gudang luar '
-                                'yang ditugaskan saja, tanpa harga/modal.',
+                                '${user?.stockLocationName != null ? ' ${user!.stockLocationName}' : ''}',
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: AppTheme.mutedText,
                       ),
@@ -121,15 +119,13 @@ class _WarehouseHomePageState extends ConsumerState<WarehouseHomePage> {
                 _MenuCard(
                   icon: Icons.warehouse_outlined,
                   title: 'Barang Gudang Luar',
-                  subtitle:
-                      'Koreksi qty naik/turun langsung; Admin Utama ternotifikasi',
+                  subtitle: 'Qty barang gudang ini',
                   onTap: () => context.go(AppRoutes.warehouseProducts),
                 ),
                 _MenuCard(
                   icon: Icons.send_outlined,
                   title: 'Transfer Stok',
-                  subtitle:
-                      'Penerimaan supplier dan mutasi ke Store gudang ini',
+                  subtitle: 'Kiriman dan mutasi gudang ini',
                   onTap: () => context.go(AppRoutes.warehouseTransferRequests),
                 ),
                 // Akun multi-akses: jalan pintas area sales juga tampil.
