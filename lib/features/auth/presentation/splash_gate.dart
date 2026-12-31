@@ -1,19 +1,31 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// Asset GIF animasi logo yang diputar sekali di splash screen.
-///
-const String splashAnimationAssetPath = 'assets/images/kelvin_toys_splash_anak_koin.gif';
+/// Asset GIF splash pilihan Syahputra: anak menangkap koin logo
+/// Kelvin Toys, latar transparan, diputar sekali di splash screen.
+const String splashAnimationAssetPath =
+    'assets/images/kelvin_toys_splash_anak_koin.gif';
 
-/// Ukuran maksimum animasi splash di web dan mobile. Sengaja jauh
-/// lebih kecil dari lebar layar supaya logo tidak mendominasi halaman.
-const double splashAnimationMaxSize = 260;
+/// Lebar maksimum animasi splash di web dan mobile. Sengaja tidak
+/// terlalu besar supaya anak + koin tidak mendominasi halaman.
+const double splashAnimationMaxSize = 240;
 
-/// Durasi penuh animasi splash anak menangkap koin logo (3600 ms).
+/// Rasio tampil splash: area anak + koin dari frame GIF 768x432
+/// (margin transparan kiri/kanan dipangkas tampilan BoxFit.cover,
+/// file GIF asli tidak diubah supaya animasi tetap utuh).
+const double splashAnimationAspectRatio = 332 / 426;
+
+/// Latar oren splash, sama dengan warna transparan GIF, supaya
+/// animasi menyatu tanpa kotak/tepi kontras.
+const Color splashBackgroundColor = Color(0xFFBE391D);
+
+/// Durasi penuh animasi splash anak menangkap koin logo
+/// (71 frame, total 2360 ms; gerbang 2400 ms).
 ///
 /// Router menahan pengguna di halaman startup selama durasi ini,
 /// walaupun pemeriksaan sesi selesai lebih dulu, supaya animasi
 /// logo selalu terlihat utuh sekali jalan dan tidak berulang.
-const Duration splashAnimationDuration = Duration(milliseconds: 3600);
+const Duration splashAnimationDuration = Duration(milliseconds: 2400);
 
 /// Durasi splash yang berlaku; bisa di-override di tes (misalnya
 /// [Duration.zero] pada tes lama yang tidak menguji splash).

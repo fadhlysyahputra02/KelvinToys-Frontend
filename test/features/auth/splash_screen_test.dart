@@ -279,15 +279,22 @@ Widget _buildApp({
 
 void main() {
   test('durasi, asset, dan ukuran splash sesuai animasi final', () {
-    expect(splashAnimationDuration, const Duration(milliseconds: 3600));
-    expect(splashAnimationAssetPath, 'assets/images/kelvin_toys_splash_anak_koin.gif');
-    expect(splashAnimationMaxSize, 260);
+    expect(splashAnimationDuration, const Duration(milliseconds: 2400));
+    expect(
+      splashAnimationAssetPath,
+      'assets/images/kelvin_toys_splash_anak_koin.gif',
+    );
+    expect(splashAnimationMaxSize, 240);
+    expect(splashBackgroundColor, const Color(0xFFBE391D));
   });
 
   test('startup web dan Android tidak menampilkan logo lama/spinner', () {
     final index = File('web/index.html').readAsStringSync();
     expect(index, contains('rel="preload"'));
-    expect(index, contains('assets/assets/images/kelvin_toys_splash_anak_koin.gif'));
+    expect(
+      index,
+      contains('assets/assets/images/kelvin_toys_splash_anak_koin.gif'),
+    );
     expect(index, isNot(contains('kt-splash-badge')));
     expect(index, isNot(contains('kt-splash-spinner')));
     expect(index, isNot(contains('id="kt-splash"')));
@@ -297,7 +304,7 @@ void main() {
       'android/app/src/main/res/drawable-v21/launch_background.xml',
     ]) {
       final launch = File(path).readAsStringSync();
-      expect(launch, contains('@android:color/white'));
+      expect(launch, contains('@color/splash_background'));
       expect(launch, isNot(contains('launch_logo')));
     }
     for (final path in <String>[
@@ -321,7 +328,10 @@ void main() {
     expect(image.errorBuilder, isNotNull);
     final gifSize = tester.getSize(_splashGif());
     expect(gifSize.width, lessThanOrEqualTo(splashAnimationMaxSize));
-    expect(gifSize.height, lessThanOrEqualTo(splashAnimationMaxSize));
+    expect(gifSize.width, greaterThan(200));
+    // Latar scaffold oren menyatu dengan GIF, versi putih di bawah.
+    final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+    expect(scaffold.backgroundColor, splashBackgroundColor);
     expect(find.text('Versi 1.0.24'), findsOneWidget);
     expect(find.textContaining('+26'), findsNothing);
     expect(find.byType(BrandLogo), findsNothing);
@@ -330,8 +340,8 @@ void main() {
     expect(find.text('Masuk'), findsNothing);
 
     // Sesi sudah selesai diperiksa (tidak ada sesi), tetapi animasi
-    // belum selesai: tetap di splash sampai 3600 ms.
-    await tester.pump(const Duration(milliseconds: 3599));
+    // belum selesai: tetap di splash sampai 2400 ms.
+    await tester.pump(const Duration(milliseconds: 2399));
     expect(_splashGif(), findsOneWidget);
     expect(find.text('Masuk'), findsNothing);
 
@@ -493,7 +503,7 @@ void main() {
     expect(find.text('Pembaruan Tersedia'), findsOneWidget);
     expect(find.text('Selamat datang kembali'), findsNothing);
 
-    await tester.pump(const Duration(milliseconds: 3740));
+    await tester.pump(const Duration(milliseconds: 2540));
     await tester.pump();
 
     expect(_splashGif(), findsNothing);

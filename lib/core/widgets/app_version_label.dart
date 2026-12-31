@@ -77,6 +77,7 @@ class AppVersionLabel extends ConsumerWidget {
     super.key,
     this.textAlign = TextAlign.center,
     this.prominent = false,
+    this.color,
   });
 
   final TextAlign textAlign;
@@ -84,6 +85,9 @@ class AppVersionLabel extends ConsumerWidget {
   /// Tampilan lebih tegas untuk splash, tempat nomor versi wajib
   /// terlihat jelas di bawah animasi.
   final bool prominent;
+
+  /// Warna teks khusus, mis. putih di atas latar oren splash.
+  final Color? color;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -100,11 +104,11 @@ class AppVersionLabel extends ConsumerWidget {
               textAlign: textAlign,
               style: prominent
                   ? theme.textTheme.bodyMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
+                      color: color ?? theme.colorScheme.onSurfaceVariant,
                       fontWeight: FontWeight.w600,
                     )
                   : theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
+                      color: color ?? theme.colorScheme.onSurfaceVariant,
                     ),
             );
           },
@@ -116,7 +120,7 @@ class AppVersionLabel extends ConsumerWidget {
                   'Versi …',
                   textAlign: textAlign,
                   style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
+                    color: color ?? theme.colorScheme.onSurfaceVariant,
                     fontWeight: FontWeight.w600,
                   ),
                 )

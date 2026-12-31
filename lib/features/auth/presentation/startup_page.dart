@@ -17,8 +17,8 @@ import 'splash_gate.dart';
 /// Timer animasi hanya berjalan sekali per sesi aplikasi. Setelah
 /// animasi selesai, gerbang splash terbuka dan router melanjutkan ke
 /// halaman masuk atau beranda sesuai hasil pemeriksaan sesi; bila sesi
-/// belum selesai diperiksa, halaman putih dan nomor versi ditampilkan
-/// tanpa logo lama, spinner, atau mengulang animasi.
+/// belum selesai diperiksa, latar oren splash dan nomor versi
+/// ditampilkan tanpa logo lama, spinner, atau mengulang animasi.
 class StartupPage extends ConsumerStatefulWidget {
   const StartupPage({super.key});
 
@@ -66,16 +66,17 @@ class _StartupPageState extends ConsumerState<StartupPage> {
   }
 }
 
-/// Splash animasi: GIF logo kecil di tengah latar putih dengan nomor
-/// versi tepat di bawahnya, tanpa logo lama, kartu, spinner, atau
-/// teks merek ganda (teks merek sudah menjadi bagian dari animasi).
+/// Splash animasi: GIF anak menangkap koin di tengah latar oren
+/// yang menyatu dengan GIF, nomor versi tepat di bawahnya, tanpa
+/// logo lama, kartu, spinner, atau teks merek ganda (teks merek
+/// sudah menjadi bagian dari animasi).
 class _SplashAnimationView extends StatelessWidget {
   const _SplashAnimationView();
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: splashBackgroundColor,
       body: SafeArea(
         child: Center(
           child: Padding(
@@ -86,17 +87,18 @@ class _SplashAnimationView extends StatelessWidget {
                 ConstrainedBox(
                   constraints: const BoxConstraints(
                     maxWidth: splashAnimationMaxSize,
-                    maxHeight: splashAnimationMaxSize,
                   ),
                   child: AspectRatio(
-                    aspectRatio: 1,
+                    aspectRatio: splashAnimationAspectRatio,
                     child: Image.asset(
                       splashAnimationAssetPath,
-                      fit: BoxFit.contain,
+                      // Cover memangkas margin transparan kiri/kanan
+                      // frame landscape; anak + koin tampil utuh.
+                      fit: BoxFit.cover,
                       filterQuality: FilterQuality.high,
                       semanticLabel: 'Logo Kelvin Toys',
                       // Asset final wajib ada di repo. Bila gagal
-                      // dimuat, tetap putih kosong; jangan tampilkan
+                      // dimuat, tetap oren kosong; jangan tampilkan
                       // logo lama sebelum/sesudah animasi.
                       errorBuilder: (context, error, stackTrace) =>
                           const SizedBox.expand(),
@@ -104,7 +106,7 @@ class _SplashAnimationView extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 18),
-                const AppVersionLabel(prominent: true),
+                const AppVersionLabel(prominent: true, color: Colors.white),
               ],
             ),
           ),
@@ -114,7 +116,8 @@ class _SplashAnimationView extends StatelessWidget {
   }
 }
 
-/// Animasi sudah selesai tetapi sesi masih diperiksa: latar putih,
+/// Animasi sudah selesai tetapi sesi masih diperiksa: latar oren
+/// splash yang sama,
 /// keterangan pemeriksaan, dan nomor versi, tanpa logo lama/spinner
 /// dan tanpa mengulang animasi.
 class _SplashWaitingView extends StatelessWidget {
@@ -125,7 +128,7 @@ class _SplashWaitingView extends StatelessWidget {
     final theme = Theme.of(context);
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: splashBackgroundColor,
       body: SafeArea(
         child: Center(
           child: Column(
@@ -134,12 +137,12 @@ class _SplashWaitingView extends StatelessWidget {
               Text(
                 'Memeriksa sesi pengguna...',
                 style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+                  color: Colors.white,
                 ),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 18),
-              const AppVersionLabel(prominent: true),
+              const AppVersionLabel(prominent: true, color: Colors.white),
             ],
           ),
         ),
