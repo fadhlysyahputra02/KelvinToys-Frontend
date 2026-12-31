@@ -1,5 +1,6 @@
 /// Pengajuan perubahan qty admin gudang yang wajib disetujui
-/// Admin Utama: koreksi Edit Qty, selisih penerimaan supplier,
+/// Admin Utama: koreksi Edit Qty, selisih penerimaan gudang luar
+/// dari Store,
 /// atau selisih penyerahan mutasi. Selama menunggu, stok belum
 /// berubah.
 class QtyApprovalItem {

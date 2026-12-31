@@ -480,7 +480,7 @@ class _HistoryState extends ConsumerState<StockTransferHistoryPage> {
                     DropdownMenuItem(value: null, child: Text('Semua jenis')),
                     DropdownMenuItem(
                       value: 'supplier_inbound',
-                      child: Text('Penerimaan Supplier'),
+                      child: Text('Kirim ke Gudang Luar'),
                     ),
                     DropdownMenuItem(
                       value: 'warehouse_to_store',
@@ -622,15 +622,17 @@ class _CreateState extends ConsumerState<StockTransferCreatePage> {
   bool get _warehouseAdmin => widget.warehouseAdmin;
   String get _title => _supplier ? 'Kirim ke Gudang Luar' : 'Mutasi ke Store';
 
-  /// Qty baris melebihi stok tersedia gudang asal (mutasi saja).
-  /// Kiriman supplier tidak dibatasi stok existing karena stoknya
-  /// stok baru, jadi tidak pernah dianggap kurang.
+  /// Qty baris melebihi stok tersedia lokasi asal: Store untuk
+  /// Kirim ke Gudang Luar, gudang asal untuk Mutasi ke Store.
+  /// Satu pintu: barang masuk Store dulu, jadi kirim ke gudang
+  /// luar tidak boleh melebihi stok Store tersedia.
   bool _rowInsufficient(_TransferItemRow row) {
-    if (_supplier) return false;
     final available = row.availablePieces;
     if (available == null) return false;
     return (int.tryParse(row.qty.text) ?? 0) > available;
   }
+
+  String get _sourceLabel => _supplier ? 'Store' : 'gudang asal';
 
   bool get _hasInsufficientStock => _rows.any(_rowInsufficient);
 
@@ -749,15 +751,15 @@ class _CreateState extends ConsumerState<StockTransferCreatePage> {
       problem = 'Qty setiap item wajib lebih dari 0 pcs.';
     } else if (items.map((e) => e.productId).toSet().length != items.length) {
       problem = 'Barang yang sama tidak boleh dipilih dua kali.';
-    } else if (!_supplier) {
-      // Mutasi tidak boleh melebihi stok tersedia gudang asal;
-      // backend tetap penegak terakhirnya.
+    } else {
+      // Kedua arah tidak boleh melebihi stok tersedia lokasi asal
+      // (Store / gudang asal); backend tetap penegak terakhirnya.
       for (var i = 0; i < _rows.length; i++) {
         final available = _rows[i].availablePieces;
         if (available != null && items[i].quantityPieces > available) {
           problem =
               'Qty ${_rows[i].productLabel ?? 'barang'} melebihi stok '
-              'tersedia $available pcs di gudang asal.';
+              'tersedia $available pcs di $_sourceLabel.';
           break;
         }
       }
@@ -774,7 +776,7 @@ class _CreateState extends ConsumerState<StockTransferCreatePage> {
     try {
       final repo = ref.read(stockTransferOrdersRepositoryProvider);
       if (_supplier) {
-        await repo.createSupplierInbound(
+        await repo.createStoreToWarehouse(
           warehouseId: warehouseId!,
           items: items,
           note: _note.text,
@@ -818,9 +820,10 @@ class _CreateState extends ConsumerState<StockTransferCreatePage> {
             subtitle: _warehouseAdmin
                 ? null
                 : _supplier
-                ? 'Buat kiriman barang supplier ke gudang luar. '
-                      'Stok belum tercatat sampai Admin Gudang menerima '
-                      'dan menchecklist qty yang sampai.'
+                ? 'Kirim barang dari Store ke gudang luar. Qty '
+                      'ter-reservasi di Store; stok Store berkurang dan '
+                      'gudang bertambah saat Admin Gudang menerima dan '
+                      'menchecklist qty yang sampai.'
                 : 'Minta gudang luar menyerahkan barang ke Store. '
                       'Admin Gudang checklist penyerahan dulu; stok baru '
                       'bergerak saat Anda submit penerimaan di Store.',
@@ -888,11 +891,15 @@ class _CreateState extends ConsumerState<StockTransferCreatePage> {
                           // Patokan stok tersedia mengikuti gudang
                           // asal baru; peringatan langsung dinilai
                           // ulang tanpa menunggu submit.
-                          for (final row in _rows) {
-                            row.availablePieces =
-                                _supplier || row.productId == null
-                                ? null
-                                : row.availableByLocationId[_warehouseId] ?? 0;
+                          // Kirim dari Store: patokan stok Store
+                          // tidak berubah walau gudang tujuan ganti.
+                          if (!_supplier) {
+                            for (final row in _rows) {
+                              row.availablePieces = row.productId == null
+                                  ? null
+                                  : row.availableByLocationId[_warehouseId] ??
+                                        0;
+                            }
                           }
                         }),
                 ),
@@ -1047,8 +1054,14 @@ class _CreateState extends ConsumerState<StockTransferCreatePage> {
                 for (final location in product?.stockLocations ?? const [])
                   location.id: location.availablePieces,
               };
-              row.availablePieces = _supplier || product == null
+              row.availablePieces = product == null
                   ? null
+                  : _supplier
+                  ? (product.stockLocations
+                            .where((l) => l.type == StockLocationType.store)
+                            .firstOrNull
+                            ?.availablePieces ??
+                        0)
                   : row.availableByLocationId[_warehouseId] ?? 0;
               _validationMessage = null;
             }),
@@ -1136,7 +1149,7 @@ class _CreateState extends ConsumerState<StockTransferCreatePage> {
                   Expanded(
                     child: Text(
                       'Peringatan: stok tidak mencukupi. Tersedia '
-                      '${row.availablePieces} pcs di gudang asal, qty '
+                      '${row.availablePieces} pcs di $_sourceLabel, qty '
                       'transfer ${int.tryParse(row.qty.text) ?? 0} pcs.',
                       style: TextStyle(
                         color: Theme.of(context).colorScheme.onErrorContainer,
@@ -1310,7 +1323,7 @@ class _TransferOrderCard extends ConsumerWidget {
             ],
             const SizedBox(height: 8),
             Text(
-              '${_shortLocation(o.fromLocationName ?? 'Supplier')} → '
+              '${_shortLocation(o.fromLocationName ?? 'Store')} → '
               '${_shortLocation(o.toLocationName ?? '-')}',
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),
@@ -1410,7 +1423,8 @@ class _TransferOrderCard extends ConsumerWidget {
     };
     final reasonController = TextEditingController();
     // Selisih qty admin gudang (penyerahan mutasi / penerimaan
-    // supplier) wajib persetujuan Admin Utama. Penerimaan mutasi
+    // gudang luar dari Store) wajib persetujuan Admin Utama.
+    // Penerimaan mutasi
     // oleh Admin Utama sendiri tidak perlu persetujuan.
     final approvalApplies = handover || o.isSupplierInbound;
     String? dialogError;
@@ -1442,8 +1456,8 @@ class _TransferOrderCard extends ConsumerWidget {
                                 'Admin Utama menerima di Store.'
                           : (o.isSupplierInbound
                                 ? 'Qty sama dengan rencana langsung '
-                                      'tercatat. Stok gudang bertambah '
-                                      'qty diterima.'
+                                      'tercatat. Stok Store berkurang '
+                                      'dan gudang bertambah qty diterima.'
                                 : 'Stok gudang berkurang, Store '
                                       'bertambah qty diterima.'),
                     ),
@@ -1683,8 +1697,8 @@ class _TransferItemRow {
   int? productId;
   String? productLabel;
 
-  /// Stok tersedia gudang asal saat barang dipilih (mutasi saja);
-  /// `null` untuk kiriman supplier.
+  /// Stok tersedia lokasi asal saat barang dipilih: Store untuk
+  /// Kirim ke Gudang Luar, gudang asal untuk Mutasi ke Store.
   int? availablePieces;
 
   /// Stok tersedia per lokasi dari picker katalog Admin Utama,

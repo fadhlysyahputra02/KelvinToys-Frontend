@@ -89,9 +89,13 @@ class StockTransferOrder {
   final String? narrative;
   final QtyApproval? pendingQtyApproval;
   final List<StockTransferOrderItem> items;
+
+  /// Type DB lama `supplier_inbound` kini berarti kirim Store ke
+  /// gudang luar (satu pintu: barang masuk Store dulu).
   bool get isSupplierInbound => type == 'supplier_inbound';
+  bool get isStoreToWarehouse => isSupplierInbound;
   String get typeLabel =>
-      isSupplierInbound ? 'Penerimaan Supplier' : 'Mutasi ke Store';
+      isSupplierInbound ? 'Kirim ke Gudang Luar' : 'Mutasi ke Store';
 
   bool get isAwaitingHandover => status == 'awaiting_handover';
   bool get isAwaitingReceipt => status == 'awaiting_receipt';
