@@ -285,7 +285,7 @@ void main() {
       'assets/images/kelvin_toys_splash_anak_koin.gif',
     );
     expect(splashAnimationMaxSize, 240);
-    expect(splashBackgroundColor, const Color(0xFFBE391D));
+    expect(splashBackgroundColor, const Color(0xFFFFFFFF));
   });
 
   test('startup web dan Android tidak menampilkan logo lama/spinner', () {
@@ -298,6 +298,12 @@ void main() {
     expect(index, isNot(contains('kt-splash-badge')));
     expect(index, isNot(contains('kt-splash-spinner')));
     expect(index, isNot(contains('id="kt-splash"')));
+    expect(index, contains('background-color: #ffffff;'));
+    expect(index, isNot(contains('#be391d')));
+    final colors = File(
+      'android/app/src/main/res/values/colors.xml',
+    ).readAsStringSync();
+    expect(colors, contains('<color name="splash_background">#FFFFFF</color>'));
 
     for (final path in <String>[
       'android/app/src/main/res/drawable/launch_background.xml',
@@ -329,7 +335,7 @@ void main() {
     final gifSize = tester.getSize(_splashGif());
     expect(gifSize.width, lessThanOrEqualTo(splashAnimationMaxSize));
     expect(gifSize.width, greaterThan(200));
-    // Latar scaffold oren menyatu dengan GIF, versi putih di bawah.
+    // Latar scaffold putih, GIF transparan di tengah, versi gelap di bawah.
     final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
     expect(scaffold.backgroundColor, splashBackgroundColor);
     expect(find.text('Versi 1.0.24'), findsOneWidget);

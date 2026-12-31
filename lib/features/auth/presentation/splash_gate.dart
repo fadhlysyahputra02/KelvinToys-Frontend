@@ -15,9 +15,9 @@ const double splashAnimationMaxSize = 240;
 /// file GIF asli tidak diubah supaya animasi tetap utuh).
 const double splashAnimationAspectRatio = 332 / 426;
 
-/// Latar oren splash, sama dengan warna transparan GIF, supaya
-/// animasi menyatu tanpa kotak/tepi kontras.
-const Color splashBackgroundColor = Color(0xFFBE391D);
+/// Latar putih splash. GIF berlatar transparan, jadi anak + koin
+/// tampil langsung di atas putih tanpa kotak/tepi kontras.
+const Color splashBackgroundColor = Color(0xFFFFFFFF);
 
 /// Durasi penuh animasi splash anak menangkap koin logo
 /// (71 frame, total 2360 ms; gerbang 2400 ms).

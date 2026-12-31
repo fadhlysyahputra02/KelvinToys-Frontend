@@ -3,7 +3,7 @@
     "short_name": "Kelvin Toys",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#BE391D",
+    "background_color": "#FFFFFF",
     "theme_color": "#D92323",
     "description": "Kelvin Toys - Aplikasi Kasir dan Stok",
     "orientation": "portrait-primary",

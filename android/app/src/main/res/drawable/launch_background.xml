@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Layar awal native hanya oren splash polos. Logo lama tidak ditampilkan
+<!-- Layar awal native hanya putih splash polos. Logo lama tidak ditampilkan
      sebelum animasi GIF Flutter dimulai. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:drawable="@color/splash_background" />

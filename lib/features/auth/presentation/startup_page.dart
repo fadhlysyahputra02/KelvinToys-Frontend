@@ -17,7 +17,7 @@ import 'splash_gate.dart';
 /// Timer animasi hanya berjalan sekali per sesi aplikasi. Setelah
 /// animasi selesai, gerbang splash terbuka dan router melanjutkan ke
 /// halaman masuk atau beranda sesuai hasil pemeriksaan sesi; bila sesi
-/// belum selesai diperiksa, latar oren splash dan nomor versi
+/// belum selesai diperiksa, latar putih splash dan nomor versi
 /// ditampilkan tanpa logo lama, spinner, atau mengulang animasi.
 class StartupPage extends ConsumerStatefulWidget {
   const StartupPage({super.key});
@@ -66,7 +66,7 @@ class _StartupPageState extends ConsumerState<StartupPage> {
   }
 }
 
-/// Splash animasi: GIF anak menangkap koin di tengah latar oren
+/// Splash animasi: GIF anak menangkap koin di tengah latar putih
 /// yang menyatu dengan GIF, nomor versi tepat di bawahnya, tanpa
 /// logo lama, kartu, spinner, atau teks merek ganda (teks merek
 /// sudah menjadi bagian dari animasi).
@@ -98,7 +98,7 @@ class _SplashAnimationView extends StatelessWidget {
                       filterQuality: FilterQuality.high,
                       semanticLabel: 'Logo Kelvin Toys',
                       // Asset final wajib ada di repo. Bila gagal
-                      // dimuat, tetap oren kosong; jangan tampilkan
+                      // dimuat, tetap putih kosong; jangan tampilkan
                       // logo lama sebelum/sesudah animasi.
                       errorBuilder: (context, error, stackTrace) =>
                           const SizedBox.expand(),
@@ -106,7 +106,7 @@ class _SplashAnimationView extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 18),
-                const AppVersionLabel(prominent: true, color: Colors.white),
+                const AppVersionLabel(prominent: true),
               ],
             ),
           ),
@@ -116,7 +116,7 @@ class _SplashAnimationView extends StatelessWidget {
   }
 }
 
-/// Animasi sudah selesai tetapi sesi masih diperiksa: latar oren
+/// Animasi sudah selesai tetapi sesi masih diperiksa: latar putih
 /// splash yang sama,
 /// keterangan pemeriksaan, dan nomor versi, tanpa logo lama/spinner
 /// dan tanpa mengulang animasi.
@@ -137,12 +137,12 @@ class _SplashWaitingView extends StatelessWidget {
               Text(
                 'Memeriksa sesi pengguna...',
                 style: theme.textTheme.bodyMedium?.copyWith(
-                  color: Colors.white,
+                  color: theme.colorScheme.onSurfaceVariant,
                 ),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 18),
-              const AppVersionLabel(prominent: true, color: Colors.white),
+              const AppVersionLabel(prominent: true),
             ],
           ),
         ),
