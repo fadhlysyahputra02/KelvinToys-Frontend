@@ -141,6 +141,67 @@ void main() {
     expect(selected?.id, 20);
     expect(find.text('Tersedia Gudang CC-02: 7 pcs'), findsOneWidget);
   });
+  testWidgets('klik lambat di dropdown tetap memilih barang (regresi web)',
+      (tester) async {
+    final repo = _FakeProductsRepository();
+    Product? selected;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TransferProductSearchField(
+            repository: repo,
+            warehouseId: 2,
+            warehouseLabel: 'Gudang CC-02',
+            supplier: true,
+            onChanged: (p) => selected = p,
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byType(TextField));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'KT-020');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    // Pointer turun, tahan lebih lama dari jeda tutup panel lama
+    // (150ms), baru naik: barang tetap harus terpilih.
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.textContaining('KT-020 — Barang 20')),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(selected?.id, 20);
+  });
+
+  testWidgets('klik lambat picker admin gudang tetap memilih barang',
+      (tester) async {
+    final repo = _FakeWarehouseProductsRepository();
+    WarehouseProduct? selected;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: WarehouseTransferProductSearchField(
+            repository: repo,
+            warehouseLabel: 'Gudang CC-02',
+            onChanged: (p) => selected = p,
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byType(TextField));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'KT-020');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.textContaining('KT-020 — Barang 20')),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(selected?.id, 20);
+  });
 }
 
 class _WarehouseCall {
