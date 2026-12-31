@@ -524,12 +524,32 @@ class _BrandPanel extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          Image.asset(
-            _loginToysAsset,
-            fit: BoxFit.cover,
-            alignment: Alignment.bottomCenter,
-            filterQuality: FilterQuality.high,
-            semanticLabel: 'Ilustrasi mainan anak Kelvin Toys',
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color(0xFFFB923C),
+                  AppTheme.accentOrange,
+                  AppTheme.primaryOrange,
+                ],
+              ),
+            ),
+          ),
+          // Strip mainan ditampilkan utuh (fitWidth, tidak di-crop cover)
+          // dengan ruang di tepi panel agar boneka, dino, dan mobil tidak
+          // terpotong.
+          Positioned(
+            left: 28,
+            right: 28,
+            bottom: 24,
+            child: Image.asset(
+              _loginToysAsset,
+              fit: BoxFit.fitWidth,
+              filterQuality: FilterQuality.high,
+              semanticLabel: 'Ilustrasi mainan anak Kelvin Toys',
+            ),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(44, 48, 44, 40),
@@ -671,7 +691,7 @@ class _MobileBrandHeader extends StatelessWidget {
           SafeArea(
             bottom: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(24, 28, 24, 0),
+              padding: const EdgeInsets.fromLTRB(16, 28, 16, 0),
               child: Column(
                 children: [
                   const BrandLogo(size: 84, borderRadius: 24, padding: 7),
@@ -693,18 +713,18 @@ class _MobileBrandHeader extends StatelessWidget {
                     ),
                     textAlign: TextAlign.center,
                   ),
-                  const SizedBox(height: 18),
-                  SizedBox(
-                    height: 132,
+                  const SizedBox(height: 12),
+                  // Strip mainan utuh selebar kepala (fitWidth, tanpa crop),
+                  // lalu ruang kosong untuk gelombang putih di bawahnya agar
+                  // gelombang tidak menutupi mainan.
+                  Image.asset(
+                    _loginToysAsset,
                     width: double.infinity,
-                    child: Image.asset(
-                      _loginToysAsset,
-                      fit: BoxFit.cover,
-                      alignment: Alignment.bottomCenter,
-                      filterQuality: FilterQuality.high,
-                      semanticLabel: 'Ilustrasi mainan anak Kelvin Toys',
-                    ),
+                    fit: BoxFit.fitWidth,
+                    filterQuality: FilterQuality.high,
+                    semanticLabel: 'Ilustrasi mainan anak Kelvin Toys',
                   ),
+                  const SizedBox(height: 48),
                 ],
               ),
             ),
