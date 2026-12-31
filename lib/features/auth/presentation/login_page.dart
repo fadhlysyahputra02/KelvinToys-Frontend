@@ -12,6 +12,9 @@ import '../../app_update/presentation/app_update_gate.dart';
 import '../data/last_username_store.dart';
 import 'auth_controller.dart';
 
+/// Asset ilustrasi mainan anak untuk panel login (web & mobile).
+const String _loginToysAsset = 'assets/images/kelvin_toys_login_toys.webp';
+
 class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
 
@@ -139,57 +142,85 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         );
       },
       child: Scaffold(
-        body: Stack(
-          children: [
-            const Positioned.fill(child: _LoginBackdrop()),
-            SafeArea(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final isWide = constraints.maxWidth >= 920;
-                  final form = _buildFormColumn(
-                    context,
-                    noticeMessage: noticeMessage,
-                    showBrandHeader: !isWide,
-                  );
-                  return SingleChildScrollView(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: isWide ? 40 : 20,
-                      vertical: isWide ? 36 : 24,
+        backgroundColor: Colors.white,
+        body: LayoutBuilder(
+          builder: (context, constraints) {
+            final isWide = constraints.maxWidth >= 920;
+            if (isWide) {
+              return _buildWideLayout(context, noticeMessage: noticeMessage);
+            }
+            return _buildMobileLayout(context, noticeMessage: noticeMessage);
+          },
+        ),
+      ),
+    );
+  }
+
+  /// Web / layar lebar: panel oren besar di kiri berisi judul dan ilustrasi
+  /// mainan, form login bersih di kanan.
+  Widget _buildWideLayout(
+    BuildContext context, {
+    required String? noticeMessage,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Expanded(flex: 11, child: _BrandPanel()),
+          Expanded(
+            flex: 10,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 48, vertical: 32),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: MediaQuery.sizeOf(context).height - 112,
+                ),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 520),
+                    child: _buildFormColumn(
+                      context,
+                      noticeMessage: noticeMessage,
+                      showBrandHeader: true,
+                      pillFields: false,
                     ),
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        minHeight: constraints.maxHeight - (isWide ? 72 : 48),
-                      ),
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxWidth: isWide ? 1060 : 460,
-                          ),
-                          child: isWide
-                              ? IntrinsicHeight(
-                                  child: Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      const Expanded(
-                                        flex: 11,
-                                        child: _BrandPanel(),
-                                      ),
-                                      const SizedBox(width: 28),
-                                      Expanded(flex: 10, child: form),
-                                    ],
-                                  ),
-                                )
-                              : form,
-                        ),
-                      ),
-                    ),
-                  );
-                },
+                  ),
+                ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Mobile: kepala gradasi oren dengan gelombang putih di bawahnya,
+  /// ilustrasi mainan menyatu di kaki kepala, form di area putih.
+  Widget _buildMobileLayout(
+    BuildContext context, {
+    required String? noticeMessage,
+  }) {
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const _MobileBrandHeader(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 8, 24, 28),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 460),
+                child: _buildFormColumn(
+                  context,
+                  noticeMessage: noticeMessage,
+                  showBrandHeader: false,
+                  pillFields: true,
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -199,12 +230,14 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     required String hint,
     required IconData icon,
     required bool focused,
+    required bool pill,
     String? errorText,
     Widget? suffixIcon,
   }) {
+    final radius = pill ? 999.0 : 18.0;
     OutlineInputBorder border(Color color, [double width = 1]) {
       return OutlineInputBorder(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(radius),
         borderSide: BorderSide(color: color, width: width),
       );
     }
@@ -215,7 +248,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       errorText: errorText,
       suffixIcon: suffixIcon,
       filled: true,
-      fillColor: focused ? Colors.white : const Color(0xFFFFFBF7),
+      fillColor: focused ? const Color(0xFFFFF7ED) : const Color(0xFFF6F7F9),
       labelStyle: TextStyle(
         color: focused ? AppTheme.deepOrange : AppTheme.mutedText,
         fontWeight: FontWeight.w600,
@@ -228,49 +261,15 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         color: AppTheme.mutedText.withValues(alpha: 0.62),
         fontWeight: FontWeight.w400,
       ),
-      prefixIcon: Padding(
-        padding: const EdgeInsets.fromLTRB(10, 9, 8, 9),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOut,
-          width: 38,
-          decoration: BoxDecoration(
-            gradient: focused
-                ? const LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [Color(0xFFE52C2C), AppTheme.primaryOrange],
-                  )
-                : null,
-            color: focused ? null : AppTheme.orangeSoftTint,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: focused
-                  ? Colors.white.withValues(alpha: 0.35)
-                  : AppTheme.orangeBorderTint,
-            ),
-            boxShadow: focused
-                ? const [
-                    BoxShadow(
-                      color: Color(0x33E52C2C),
-                      blurRadius: 12,
-                      offset: Offset(0, 5),
-                    ),
-                  ]
-                : null,
-          ),
-          child: Icon(
-            icon,
-            size: 20,
-            color: focused ? Colors.white : AppTheme.deepOrange,
-          ),
-        ),
+      prefixIcon: Icon(
+        icon,
+        size: 21,
+        color: focused ? AppTheme.deepOrange : AppTheme.mutedText,
       ),
-      prefixIconConstraints: const BoxConstraints(minWidth: 56, minHeight: 56),
-      contentPadding: const EdgeInsets.fromLTRB(4, 19, 16, 17),
-      border: border(const Color(0xFFE9DCD0)),
-      enabledBorder: border(const Color(0xFFE9DCD0)),
-      disabledBorder: border(const Color(0xFFF0E6DC)),
+      contentPadding: EdgeInsets.fromLTRB(pill ? 8 : 4, 19, 16, 17),
+      border: border(Colors.transparent),
+      enabledBorder: border(Colors.transparent),
+      disabledBorder: border(Colors.transparent),
       focusedBorder: border(AppTheme.primaryOrange, 1.7),
       errorBorder: border(const Color(0xFFB3261E), 1.25),
       focusedErrorBorder: border(const Color(0xFFB3261E), 1.7),
@@ -281,18 +280,53 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     BuildContext context, {
     required String? noticeMessage,
     required bool showBrandHeader,
+    required bool pillFields,
   }) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final buttonRadius = pillFields ? 999.0 : 18.0;
 
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (showBrandHeader) ...[
-          const _MobileBrandHeader(),
-          const SizedBox(height: 22),
+          const Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              BrandLogo(size: 52, borderRadius: 16, padding: 5),
+              SizedBox(width: 12),
+              Text(
+                'Kelvin Toys',
+                style: TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.4,
+                  color: AppTheme.inkText,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 34),
         ],
+        Text(
+          'Selamat datang kembali',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.headlineMedium?.copyWith(
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.6,
+            color: AppTheme.inkText,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Masuk ke akun toko Anda',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: AppTheme.mutedText,
+          ),
+        ),
+        const SizedBox(height: 30),
         if (noticeMessage != null) ...[
           _BannerBox(
             icon: Icons.info_outline_rounded,
@@ -311,243 +345,144 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           ),
           const SizedBox(height: 14),
         ],
-        Container(
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [Colors.white, Color(0xFFFFFBF7), Color(0xFFFFF6EE)],
-              stops: [0.0, 0.62, 1.0],
-            ),
-            borderRadius: BorderRadius.circular(32),
-            border: Border.all(color: const Color(0xFFF1E4D8)),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x1A7C2D12),
-                blurRadius: 44,
-                offset: Offset(0, 22),
+        Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextFormField(
+                controller: _usernameController,
+                focusNode: _usernameFocusNode,
+                enabled: !_isSubmitting,
+                textInputAction: TextInputAction.next,
+                autocorrect: false,
+                autofillHints: const [AutofillHints.username],
+                style: const TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.inkText,
+                ),
+                decoration: _fieldDecoration(
+                  label: 'Username',
+                  hint: 'Masukkan username',
+                  icon: Icons.person_outline_rounded,
+                  focused: _usernameFocusNode.hasFocus,
+                  pill: pillFields,
+                  errorText: _fieldErrors['username']?.firstOrNull,
+                ),
+                validator: (value) {
+                  if (value == null || value.trim().isEmpty) {
+                    return 'Username wajib diisi.';
+                  }
+                  return null;
+                },
               ),
-              BoxShadow(
-                color: Color(0x121C1917),
-                blurRadius: 18,
-                offset: Offset(0, 6),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _passwordController,
+                focusNode: _passwordFocusNode,
+                enabled: !_isSubmitting,
+                obscureText: _obscurePassword,
+                textInputAction: TextInputAction.done,
+                autofillHints: const [AutofillHints.password],
+                onFieldSubmitted: (_) => _submit(),
+                style: const TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.inkText,
+                  letterSpacing: 0.4,
+                ),
+                decoration: _fieldDecoration(
+                  label: 'Password',
+                  hint: 'Masukkan password',
+                  icon: Icons.lock_outline_rounded,
+                  focused: _passwordFocusNode.hasFocus,
+                  pill: pillFields,
+                  errorText: _fieldErrors['password']?.firstOrNull,
+                  suffixIcon: IconButton(
+                    tooltip: _obscurePassword
+                        ? 'Tampilkan password'
+                        : 'Sembunyikan password',
+                    onPressed: _isSubmitting
+                        ? null
+                        : () => setState(() {
+                            _obscurePassword = !_obscurePassword;
+                          }),
+                    icon: Icon(
+                      _obscurePassword
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                      color: _passwordFocusNode.hasFocus
+                          ? AppTheme.deepOrange
+                          : AppTheme.mutedText,
+                    ),
+                  ),
+                ),
+                validator: (value) {
+                  if (value == null || value.isEmpty) {
+                    return 'Password wajib diisi.';
+                  }
+                  return null;
+                },
               ),
-              BoxShadow(
-                color: Color(0x0D1E3A8A),
-                blurRadius: 64,
-                offset: Offset(0, 30),
-              ),
-            ],
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(32),
-            child: Stack(
-              children: [
-                const Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  child: SizedBox(
-                    height: 5,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            Color(0xFFE52C2C),
-                            AppTheme.accentOrange,
-                            Color(0xFF6A95DA),
+              const SizedBox(height: 26),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    begin: Alignment.centerLeft,
+                    end: Alignment.centerRight,
+                    colors: [AppTheme.accentOrange, AppTheme.primaryOrange],
+                  ),
+                  borderRadius: BorderRadius.circular(buttonRadius),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x40EA580C),
+                      blurRadius: 24,
+                      offset: Offset(0, 12),
+                    ),
+                  ],
+                ),
+                child: FilledButton(
+                  onPressed: _isSubmitting ? null : _submit,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.transparent,
+                    disabledBackgroundColor: Colors.transparent,
+                    shadowColor: Colors.transparent,
+                    minimumSize: const Size.fromHeight(58),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(buttonRadius),
+                    ),
+                    textStyle: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.2,
+                    ),
+                  ),
+                  child: _isSubmitting
+                      ? const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.4,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text('Masuk'),
+                            SizedBox(width: 8),
+                            Icon(Icons.arrow_forward_rounded, size: 19),
                           ],
                         ),
-                      ),
-                    ),
-                  ),
                 ),
-                Positioned(
-                  top: -64,
-                  right: -48,
-                  child: _SoftCircle(
-                    size: 150,
-                    color: const Color(0xFF6A95DA).withValues(alpha: 0.08),
-                  ),
-                ),
-                Positioned(
-                  bottom: -72,
-                  left: -52,
-                  child: _SoftCircle(
-                    size: 160,
-                    color: const Color(0xFFE52C2C).withValues(alpha: 0.055),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(28, 34, 28, 26),
-                  child: Form(
-                    key: _formKey,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          'Selamat datang kembali',
-                          style: theme.textTheme.headlineSmall?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.5,
-                            color: AppTheme.inkText,
-                          ),
-                        ),
-                        const SizedBox(height: 24),
-                        _PremiumField(
-                          focused: _usernameFocusNode.hasFocus,
-                          child: TextFormField(
-                            controller: _usernameController,
-                            focusNode: _usernameFocusNode,
-                            enabled: !_isSubmitting,
-                            textInputAction: TextInputAction.next,
-                            autocorrect: false,
-                            autofillHints: const [AutofillHints.username],
-                            style: const TextStyle(
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w600,
-                              color: AppTheme.inkText,
-                            ),
-                            decoration: _fieldDecoration(
-                              label: 'Username',
-                              hint: 'Masukkan username',
-                              icon: Icons.person_outline_rounded,
-                              focused: _usernameFocusNode.hasFocus,
-                              errorText: _fieldErrors['username']?.firstOrNull,
-                            ),
-                            validator: (value) {
-                              if (value == null || value.trim().isEmpty) {
-                                return 'Username wajib diisi.';
-                              }
-                              return null;
-                            },
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        _PremiumField(
-                          focused: _passwordFocusNode.hasFocus,
-                          child: TextFormField(
-                            controller: _passwordController,
-                            focusNode: _passwordFocusNode,
-                            enabled: !_isSubmitting,
-                            obscureText: _obscurePassword,
-                            textInputAction: TextInputAction.done,
-                            autofillHints: const [AutofillHints.password],
-                            onFieldSubmitted: (_) => _submit(),
-                            style: const TextStyle(
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w600,
-                              color: AppTheme.inkText,
-                              letterSpacing: 0.4,
-                            ),
-                            decoration: _fieldDecoration(
-                              label: 'Password',
-                              hint: 'Masukkan password',
-                              icon: Icons.lock_outline_rounded,
-                              focused: _passwordFocusNode.hasFocus,
-                              errorText: _fieldErrors['password']?.firstOrNull,
-                              suffixIcon: IconButton(
-                                tooltip: _obscurePassword
-                                    ? 'Tampilkan password'
-                                    : 'Sembunyikan password',
-                                onPressed: _isSubmitting
-                                    ? null
-                                    : () => setState(() {
-                                        _obscurePassword = !_obscurePassword;
-                                      }),
-                                icon: Icon(
-                                  _obscurePassword
-                                      ? Icons.visibility_outlined
-                                      : Icons.visibility_off_outlined,
-                                  color: _passwordFocusNode.hasFocus
-                                      ? AppTheme.deepOrange
-                                      : AppTheme.mutedText,
-                                ),
-                              ),
-                            ),
-                            validator: (value) {
-                              if (value == null || value.isEmpty) {
-                                return 'Password wajib diisi.';
-                              }
-                              return null;
-                            },
-                          ),
-                        ),
-                        const SizedBox(height: 24),
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [
-                                Color(0xFFE52C2C),
-                                AppTheme.primaryOrange,
-                              ],
-                            ),
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.35),
-                            ),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x40E52C2C),
-                                blurRadius: 24,
-                                offset: Offset(0, 12),
-                              ),
-                              BoxShadow(
-                                color: Color(0x1FEA580C),
-                                blurRadius: 10,
-                                offset: Offset(0, 4),
-                              ),
-                            ],
-                          ),
-                          child: FilledButton(
-                            onPressed: _isSubmitting ? null : _submit,
-                            style: FilledButton.styleFrom(
-                              backgroundColor: Colors.transparent,
-                              disabledBackgroundColor: Colors.transparent,
-                              shadowColor: Colors.transparent,
-                              minimumSize: const Size.fromHeight(56),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(18),
-                              ),
-                              textStyle: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.2,
-                              ),
-                            ),
-                            child: _isSubmitting
-                                ? const SizedBox(
-                                    width: 22,
-                                    height: 22,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.4,
-                                      color: Colors.white,
-                                    ),
-                                  )
-                                : const Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Text('Masuk'),
-                                      SizedBox(width: 8),
-                                      Icon(
-                                        Icons.arrow_forward_rounded,
-                                        size: 19,
-                                      ),
-                                    ],
-                                  ),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        const AppVersionLabel(),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
+              ),
+              const SizedBox(height: 18),
+              const AppVersionLabel(),
+            ],
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 14),
         TextButton.icon(
           onPressed: _isSubmitting
               ? null
@@ -576,201 +511,82 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   }
 }
 
-/// Pembungkus field dengan bayangan halus yang menguat saat fokus, supaya
-/// input terasa terangkat dari card, bukan flat menempel.
-class _PremiumField extends StatelessWidget {
-  const _PremiumField({required this.focused, required this.child});
-
-  final bool focused;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
-      curve: Curves.easeOut,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: focused
-            ? const [
-                BoxShadow(
-                  color: Color(0x24EA580C),
-                  blurRadius: 22,
-                  offset: Offset(0, 10),
-                ),
-                BoxShadow(
-                  color: Color(0x121C1917),
-                  blurRadius: 8,
-                  offset: Offset(0, 3),
-                ),
-              ]
-            : const [
-                BoxShadow(
-                  color: Color(0x0D7C2D12),
-                  blurRadius: 14,
-                  offset: Offset(0, 6),
-                ),
-              ],
-      ),
-      child: child,
-    );
-  }
-}
-
-/// Latar lembut krem dengan aksen lingkaran merah/biru logo yang sangat
-/// halus, tanpa mengganggu keterbacaan form.
-class _LoginBackdrop extends StatelessWidget {
-  const _LoginBackdrop();
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color(0xFFFFF6EE),
-            AppTheme.canvasBackground,
-            Color(0xFFEFF4FF),
-          ],
-          stops: [0.0, 0.55, 1.0],
-        ),
-      ),
-      child: Stack(
-        children: [
-          Positioned(
-            top: -120,
-            right: -80,
-            child: _SoftCircle(
-              size: 300,
-              color: const Color(0xFFE52C2C).withValues(alpha: 0.07),
-            ),
-          ),
-          Positioned(
-            bottom: -140,
-            left: -90,
-            child: _SoftCircle(
-              size: 340,
-              color: const Color(0xFF6A95DA).withValues(alpha: 0.10),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SoftCircle extends StatelessWidget {
-  const _SoftCircle({required this.size, required this.color});
-
-  final double size;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-    );
-  }
-}
-
-/// Panel merek untuk layar lebar (web): biru tua logo dengan aksen merah,
-/// logo besar, dan ringkasan manfaat aplikasi.
+/// Panel merek layar lebar: gradasi oren dengan ilustrasi mainan anak di
+/// bagian bawah, judul besar, dan chip ringkasan fitur.
 class _BrandPanel extends StatelessWidget {
   const _BrandPanel();
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Container(
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF1E3A8A), Color(0xFF172554)],
-        ),
-        borderRadius: BorderRadius.circular(32),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x26172554),
-            blurRadius: 36,
-            offset: Offset(0, 18),
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(36),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Image.asset(
+            _loginToysAsset,
+            fit: BoxFit.cover,
+            alignment: Alignment.bottomCenter,
+            filterQuality: FilterQuality.high,
+            semanticLabel: 'Ilustrasi mainan anak Kelvin Toys',
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(44, 48, 44, 40),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Kelola toko mainan\njadi lebih mudah.',
+                  style: theme.textTheme.displaySmall?.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.8,
+                    height: 1.15,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  width: 120,
+                  height: 5,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.9),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Kasir, stok, dan pesanan toko mainan '
+                  'dalam satu aplikasi yang rapi.',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: Colors.white.withValues(alpha: 0.92),
+                    height: 1.5,
+                    fontWeight: FontWeight.w400,
+                  ),
+                ),
+                const SizedBox(height: 24),
+                const Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    _BrandChip(
+                      icon: Icons.point_of_sale_rounded,
+                      label: 'Kasir',
+                    ),
+                    _BrandChip(
+                      icon: Icons.inventory_2_rounded,
+                      label: 'Stok Barang',
+                    ),
+                    _BrandChip(
+                      icon: Icons.receipt_long_rounded,
+                      label: 'Pesanan',
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(32),
-        child: Stack(
-          children: [
-            Positioned(
-              top: -90,
-              right: -70,
-              child: _SoftCircle(
-                size: 260,
-                color: const Color(0xFFE52C2C).withValues(alpha: 0.22),
-              ),
-            ),
-            Positioned(
-              bottom: -110,
-              left: -60,
-              child: _SoftCircle(
-                size: 280,
-                color: const Color(0xFF6A95DA).withValues(alpha: 0.20),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(40),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const BrandLogo(size: 96, borderRadius: 24, padding: 8),
-                  const SizedBox(height: 28),
-                  Text(
-                    'Kelvin Toys',
-                    style: theme.textTheme.displaySmall?.copyWith(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.8,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    'Kasir, stok, dan pesanan toko mainan '
-                    'dalam satu aplikasi yang rapi.',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      color: Colors.white.withValues(alpha: 0.82),
-                      height: 1.5,
-                      fontWeight: FontWeight.w400,
-                    ),
-                  ),
-                  const SizedBox(height: 30),
-                  const Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    children: [
-                      _BrandChip(
-                        icon: Icons.point_of_sale_rounded,
-                        label: 'Kasir',
-                      ),
-                      _BrandChip(
-                        icon: Icons.inventory_2_rounded,
-                        label: 'Stok Barang',
-                      ),
-                      _BrandChip(
-                        icon: Icons.receipt_long_rounded,
-                        label: 'Pesanan',
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -787,9 +603,9 @@ class _BrandChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.10),
+        color: Colors.white.withValues(alpha: 0.16),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -810,35 +626,151 @@ class _BrandChip extends StatelessWidget {
   }
 }
 
-/// Kepala merek ringkas untuk mobile: logo, nama, dan tagline di tengah.
+/// Kepala merek mobile: gradasi oren, logo dan nama di tengah, ilustrasi
+/// mainan di kaki kepala, ditutup gelombang putih menuju form.
 class _MobileBrandHeader extends StatelessWidget {
   const _MobileBrandHeader();
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Column(
-      children: [
-        const BrandLogo(size: 88, borderRadius: 24, padding: 7),
-        const SizedBox(height: 18),
-        Text(
-          'Kelvin Toys',
-          style: theme.textTheme.headlineMedium?.copyWith(
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.6,
-            color: AppTheme.inkText,
+    return ClipRect(
+      child: Stack(
+        children: [
+          const Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Color(0xFFFB923C),
+                    AppTheme.accentOrange,
+                    AppTheme.primaryOrange,
+                  ],
+                ),
+              ),
+            ),
           ),
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 6),
-        Text(
-          'Masuk ke aplikasi kasir & stok',
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: AppTheme.mutedText,
+          Positioned(
+            top: -70,
+            right: -50,
+            child: _SoftCircle(
+              size: 190,
+              color: Colors.white.withValues(alpha: 0.14),
+            ),
           ),
-          textAlign: TextAlign.center,
-        ),
-      ],
+          Positioned(
+            top: 90,
+            left: -80,
+            child: _SoftCircle(
+              size: 200,
+              color: const Color(0xFFE52C2C).withValues(alpha: 0.16),
+            ),
+          ),
+          SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 28, 24, 0),
+              child: Column(
+                children: [
+                  const BrandLogo(size: 84, borderRadius: 24, padding: 7),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Kelvin Toys',
+                    style: theme.textTheme.headlineMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.6,
+                      color: Colors.white,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Masuk ke aplikasi kasir & stok',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: Colors.white.withValues(alpha: 0.9),
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 18),
+                  SizedBox(
+                    height: 132,
+                    width: double.infinity,
+                    child: Image.asset(
+                      _loginToysAsset,
+                      fit: BoxFit.cover,
+                      alignment: Alignment.bottomCenter,
+                      filterQuality: FilterQuality.high,
+                      semanticLabel: 'Ilustrasi mainan anak Kelvin Toys',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const Positioned(
+            left: 0,
+            right: 0,
+            bottom: -1,
+            child: SizedBox(
+              height: 52,
+              child: CustomPaint(painter: _WavePainter()),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Gelombang putih di kaki kepala mobile, seperti referensi login mobile.
+class _WavePainter extends CustomPainter {
+  const _WavePainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = Colors.white;
+    final path = Path()
+      ..moveTo(0, size.height * 0.55)
+      ..cubicTo(
+        size.width * 0.28,
+        size.height * 1.15,
+        size.width * 0.45,
+        size.height * -0.35,
+        size.width * 0.72,
+        size.height * 0.28,
+      )
+      ..cubicTo(
+        size.width * 0.88,
+        size.height * 0.62,
+        size.width * 0.96,
+        size.height * 0.55,
+        size.width,
+        size.height * 0.42,
+      )
+      ..lineTo(size.width, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _SoftCircle extends StatelessWidget {
+  const _SoftCircle({required this.size, required this.color});
+
+  final double size;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
     );
   }
 }
@@ -879,8 +811,9 @@ class _BannerBox extends StatelessWidget {
           Expanded(
             child: Text(
               message,
-              style: Theme.of(context).textTheme.bodyMedium
-                  ?.copyWith(color: foregroundColor),
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: foregroundColor),
             ),
           ),
         ],
