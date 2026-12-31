@@ -85,14 +85,12 @@ class _TransferProductSearchFieldState
         setState(() => _open = true);
         if (_results.isEmpty && !_loading) _fetchPage(1);
       }
-    } else {
-      // Beri jeda agar tap hasil sempat terproses sebelum daftar tutup.
-      Future<void>.delayed(const Duration(milliseconds: 150), () {
-        if (mounted && !_focusNode.hasFocus) {
-          setState(() => _open = false);
-        }
-      });
     }
+    // Kehilangan fokus TIDAK menutup panel: klik mouse di web
+    // memindahkan fokus saat pointer turun, dan panel yang tutup
+    // sebelum pointer naik membatalkan tap hasil (bug barang tidak
+    // terpilih). Panel hanya tutup saat tap di luar (TapRegion)
+    // atau setelah barang dipilih.
   }
 
   void _onScroll() {
@@ -161,7 +159,9 @@ class _TransferProductSearchFieldState
   }
 
   void _select(Product product) {
+    if (_selected?.id == product.id && !_open) return;
     _debounce?.cancel();
+    _requestToken++;
     setState(() {
       _selected = product;
       _open = false;
@@ -190,7 +190,11 @@ class _TransferProductSearchFieldState
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    return TapRegion(
+      onTapOutside: (_) {
+        if (_open) setState(() => _open = false);
+      },
+      child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -233,7 +237,8 @@ class _TransferProductSearchFieldState
             ),
           ),
         if (_open) _resultsPanel(),
-      ],
+        ],
+      ),
     );
   }
 
@@ -310,6 +315,9 @@ class _TransferProductSearchFieldState
               }
               final product = _results[index];
               final excluded = widget.excludedProductIds.contains(product.id);
+              // Panel tidak lagi tutup saat field kehilangan fokus,
+              // jadi tap klik lambat tetap selesai; drag scroll
+              // daftar membatalkan tap seperti biasa.
               return ListTile(
                 dense: true,
                 enabled: !excluded,
