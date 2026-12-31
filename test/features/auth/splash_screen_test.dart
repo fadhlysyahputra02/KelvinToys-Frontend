@@ -280,14 +280,14 @@ Widget _buildApp({
 void main() {
   test('durasi, asset, dan ukuran splash sesuai animasi final', () {
     expect(splashAnimationDuration, const Duration(milliseconds: 3600));
-    expect(splashAnimationAssetPath, 'assets/images/kelvin_toys_splash_tangkap.gif');
-    expect(splashAnimationMaxSize, 280);
+    expect(splashAnimationAssetPath, 'assets/images/kelvin_toys_splash_anak_koin.gif');
+    expect(splashAnimationMaxSize, 260);
   });
 
   test('startup web dan Android tidak menampilkan logo lama/spinner', () {
     final index = File('web/index.html').readAsStringSync();
     expect(index, contains('rel="preload"'));
-    expect(index, contains('assets/assets/images/kelvin_toys_splash_tangkap.gif'));
+    expect(index, contains('assets/assets/images/kelvin_toys_splash_anak_koin.gif'));
     expect(index, isNot(contains('kt-splash-badge')));
     expect(index, isNot(contains('kt-splash-spinner')));
     expect(index, isNot(contains('id="kt-splash"')));
