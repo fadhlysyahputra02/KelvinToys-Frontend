@@ -17,7 +17,8 @@ import '../domain/warehouse_models.dart';
 
 /// Daftar barang gudang luar yang ditugaskan ke Admin Gudang:
 /// hanya koreksi qty item yang sudah ada di gudangnya. Item baru
-/// masuk lewat kiriman supplier Admin Utama + checklist penerimaan.
+/// masuk lewat Kirim ke Gudang Luar dari Store oleh Admin Utama +
+/// checklist penerimaan.
 /// Nama/kode/harga/modal/status tidak bisa diubah dari sini.
 ///
 /// Koreksi qty naik/turun berapapun wajib persetujuan Admin

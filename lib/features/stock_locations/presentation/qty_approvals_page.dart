@@ -14,7 +14,8 @@ import '../domain/qty_approval.dart';
 /// Halaman Persetujuan Qty.
 ///
 /// Admin Utama: menyetujui/menolak pengajuan perubahan qty admin
-/// gudang (koreksi Edit Qty, selisih penerimaan supplier, selisih
+/// gudang (koreksi Edit Qty, selisih penerimaan gudang luar dari
+/// Store, selisih
 /// penyerahan mutasi). Admin Gudang: melihat status pengajuannya
 /// sendiri. Selama menunggu, stok belum berubah.
 class QtyApprovalsPage extends ConsumerStatefulWidget {

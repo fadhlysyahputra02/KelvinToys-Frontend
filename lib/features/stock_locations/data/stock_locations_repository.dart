@@ -8,7 +8,7 @@ import '../domain/stock_location.dart';
 
 /// Gudang luar dalam satu store dan stok qty-only Admin Gudang.
 /// Transfer antar gudang memakai StockTransferOrdersRepository
-/// (penerimaan supplier + mutasi bertahap), bukan endpoint lama.
+/// (kirim Store ke gudang luar + mutasi bertahap), bukan endpoint lama.
 /// Koreksi qty Admin Gudang naik/turun berlaku langsung sebagai
 /// koreksi gudang saja + notifikasi Admin Utama. Admin Gudang tidak
 /// bisa menghapus baris stok maupun mengoreksi qty menjadi 0.
@@ -30,7 +30,8 @@ abstract interface class StockLocationsRepository {
   Future<String> deleteStockLocation({required int id});
 
   /// Daftar item yang sudah ada di gudang luar admin_gudang.
-  /// Item baru hanya masuk lewat kiriman supplier Admin Utama.
+  /// Item baru masuk gudang luar lewat Kirim ke Gudang Luar dari
+  /// Store oleh Admin Utama.
   Future<
     ({
       List<WarehouseProduct> items,

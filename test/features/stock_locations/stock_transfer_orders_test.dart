@@ -16,19 +16,19 @@ import 'package:kelvin_toys/features/stock_locations/presentation/stock_transfer
 import 'package:kelvin_toys/features/warehouse/domain/warehouse_models.dart';
 
 void main() {
-  test('parsing transfer supplier multi-item + selisih', () {
+  test('parsing kirim Store ke gudang luar multi-item + selisih', () {
     final order = StockTransferOrder.tryFromJson({
       'id': 7,
       'type': 'supplier_inbound',
       'status': 'completed',
       'status_label': 'Selesai',
-      'from_location_label': 'Supplier',
+      'from_location_label': 'Store',
       'to_location_label': 'Gudang CC-02',
       'created_by': {'name': 'Admin Utama'},
       'received_by': {'name': 'Handoyo'},
       'created_at': '2026-12-30T01:00:00Z',
       'received_at': '2026-12-30T02:00:00Z',
-      'narrative': 'Handoyo menerima kiriman supplier.',
+      'narrative': 'Handoyo menerima kiriman dari Store.',
       'items': [
         {
           'id': 1,
@@ -50,6 +50,7 @@ void main() {
       ],
     })!;
     expect(order.isSupplierInbound, isTrue);
+    expect(order.typeLabel, 'Kirim ke Gudang Luar');
     expect(order.items, hasLength(2));
     expect(order.items.first.receiptDifference, -2);
     expect(order.receivedByName, 'Handoyo');
@@ -144,7 +145,7 @@ void main() {
     );
   });
 
-  testWidgets('admin gudang melihat checklist penerimaan supplier', (
+  testWidgets('admin gudang melihat checklist penerimaan kiriman Store', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1000, 1600);
@@ -172,7 +173,7 @@ void main() {
       findsNothing,
     );
     expect(find.text('Lihat Semua Riwayat'), findsOneWidget);
-    expect(find.textContaining('Penerimaan Supplier #7'), findsOneWidget);
+    expect(find.textContaining('Kirim ke Gudang Luar #7'), findsOneWidget);
     expect(find.text('Checklist Penerimaan'), findsOneWidget);
     expect(find.text('Kiriman Supplier'), findsNothing);
     expect(find.text('Kirim ke Gudang Luar'), findsNothing);
@@ -221,37 +222,38 @@ void main() {
     expect(find.textContaining('Gudang Luar CC'), findsNothing);
   });
 
-  testWidgets('kartu supplier hanya menampilkan selisih bila qty beda', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1000, 1600);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          authControllerProvider.overrideWith(
-            () => _FakeAuthController(_warehouseUser),
+  testWidgets(
+    'kartu kirim ke gudang luar hanya menampilkan selisih bila qty beda',
+    (tester) async {
+      tester.view.physicalSize = const Size(1000, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authControllerProvider.overrideWith(
+              () => _FakeAuthController(_warehouseUser),
+            ),
+            stockTransferOrdersRepositoryProvider.overrideWithValue(
+              _FakeRepo(_completedSupplierWithDifference),
+            ),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: StockTransferOrdersPage()),
           ),
-          stockTransferOrdersRepositoryProvider.overrideWithValue(
-            _FakeRepo(_completedSupplierWithDifference),
-          ),
-        ],
-        child: const MaterialApp(
-          home: Scaffold(body: StockTransferOrdersPage()),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.text('Supplier → Gudang CC-02'), findsOneWidget);
-    expect(find.text('2 item • 34 pcs diterima'), findsOneWidget);
-    expect(
-      find.text('• Boneka ×22 — rencana 24, diterima 22 (selisih -2)'),
-      findsOneWidget,
-    );
-    expect(find.text('• Mobil ×12'), findsOneWidget);
-  });
+      expect(find.text('Store → Gudang CC-02'), findsOneWidget);
+      expect(find.text('2 item • 34 pcs diterima'), findsOneWidget);
+      expect(
+        find.text('• Boneka ×22 — rencana 24, diterima 22 (selisih -2)'),
+        findsOneWidget,
+      );
+      expect(find.text('• Mobil ×12'), findsOneWidget);
+    },
+  );
 
   testWidgets('halaman utama hanya 5 riwayat terbaru + tombol halaman form', (
     tester,
@@ -706,8 +708,8 @@ void main() {
     expect(submitEnabled(), isTrue);
   });
 
-  testWidgets('kirim supplier: qty tujuan tidak dibatasi stok existing, tanpa '
-      'peringatan stok tidak mencukupi', (tester) async {
+  testWidgets('kirim ke gudang luar: stok Store tampil, qty melebihi '
+      'stok Store langsung peringatan + tombol nonaktif', (tester) async {
     tester.view.physicalSize = const Size(1000, 2400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -735,11 +737,27 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byType(TextField).first);
     await tester.pumpAndSettle();
-    // Qty stok tujuan hanya informasi.
-    expect(find.textContaining('Stok Gudang CC-02: 9 pcs'), findsWidgets);
+    // Picker menampilkan stok Store tersedia (asal kiriman).
+    expect(find.textContaining('Stok Store tersedia: 12 pcs'), findsWidgets);
     await tester.tap(find.textContaining('KT-001 — Boneka'));
     await tester.pumpAndSettle();
+    expect(find.text('Stok Store tersedia: 12 pcs'), findsOneWidget);
+    // Qty melebihi stok Store: peringatan langsung, tombol mati.
     await tester.enterText(find.widgetWithText(TextField, 'Qty pcs'), '100');
+    await tester.pump();
+    expect(
+      find.textContaining('Peringatan: stok tidak mencukupi'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('12 pcs di Store'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(_buttonWithText<FilledButton>('Buat Transfer'))
+          .onPressed,
+      isNull,
+    );
+    // Qty tepat sebesar stok Store: peringatan hilang, tombol aktif.
+    await tester.enterText(find.widgetWithText(TextField, 'Qty pcs'), '12');
     await tester.pump();
     expect(
       find.textContaining('Peringatan: stok tidak mencukupi'),
@@ -801,7 +819,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(repo.pageCalls.last.type, 'warehouse_to_store');
     expect(repo.pageCalls.last.page, 1);
-    expect(find.textContaining('Penerimaan Supplier #'), findsNothing);
+    expect(find.textContaining('Kirim ke Gudang Luar #'), findsNothing);
     expect(find.textContaining('Mutasi ke Store #'), findsWidgets);
   });
 
@@ -1096,7 +1114,7 @@ class _FakeRepo implements StockTransferOrdersRepository {
   }
 
   @override
-  Future<StockTransferOrder> createSupplierInbound({
+  Future<StockTransferOrder> createStoreToWarehouse({
     required int warehouseId,
     required List<({int productId, int quantityPieces})> items,
     String? note,
@@ -1255,6 +1273,13 @@ class _FakeProductsRepository implements ProductsRepository {
         version: 1,
         stockLocations: const [
           ProductStockLocation(
+            id: 1,
+            name: 'Store',
+            type: StockLocationType.store,
+            quantityPieces: 15,
+            availablePieces: 12,
+          ),
+          ProductStockLocation(
             id: 2,
             name: 'CC-02',
             type: StockLocationType.external,
@@ -1307,7 +1332,7 @@ class _FakeProductsRepository implements ProductsRepository {
 }
 
 /// [count] riwayat terbaru-di-atas: id terbesar dulu, id genap mutasi,
-/// id ganjil penerimaan supplier, semua selesai.
+/// id ganjil kirim Store ke gudang luar, semua selesai.
 List<StockTransferOrder> _manyOrders(int count) => [
   for (var id = count; id >= 1; id--)
     StockTransferOrder(
@@ -1315,7 +1340,7 @@ List<StockTransferOrder> _manyOrders(int count) => [
       type: id.isEven ? 'warehouse_to_store' : 'supplier_inbound',
       status: 'completed',
       statusLabel: 'Selesai',
-      fromLocationName: id.isEven ? 'Gudang CC-02' : 'Supplier',
+      fromLocationName: id.isEven ? 'Gudang CC-02' : 'Store',
       toLocationName: id.isEven ? 'Store' : 'Gudang CC-02',
       items: [
         StockTransferOrderItem(
@@ -1345,7 +1370,7 @@ final _supplierAwaitingReceipt = [
     type: 'supplier_inbound',
     status: 'awaiting_receipt',
     statusLabel: 'Menunggu penerimaan',
-    fromLocationName: 'Supplier',
+    fromLocationName: 'Store',
     toLocationName: 'Gudang CC-02',
     items: [
       StockTransferOrderItem(
@@ -1419,7 +1444,7 @@ final _completedSupplierWithDifference = [
     type: 'supplier_inbound',
     status: 'completed',
     statusLabel: 'Selesai',
-    fromLocationName: 'Supplier',
+    fromLocationName: 'Store',
     toLocationName: 'Stock Gudang Luar CC-02',
     createdByName: 'Fadhly',
     receivedByName: 'Handoyo',

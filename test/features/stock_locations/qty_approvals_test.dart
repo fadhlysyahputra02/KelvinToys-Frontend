@@ -13,7 +13,7 @@ void main() {
     final approval = QtyApproval.tryFromJson({
       'id': 5,
       'type': 'supplier_receipt',
-      'type_label': 'Penerimaan Supplier',
+      'type_label': 'Penerimaan Gudang Luar dari Store',
       'status': 'pending',
       'status_label': 'Menunggu persetujuan Admin Utama',
       'stock_location_label': 'Stock Gudang Luar CC-02',

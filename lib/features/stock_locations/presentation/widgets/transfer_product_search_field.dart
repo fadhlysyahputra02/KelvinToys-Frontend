@@ -6,6 +6,7 @@ import '../../../../core/network/api_failure.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../products/data/products_repository.dart';
 import '../../../products/domain/product.dart';
+import '../../domain/stock_location.dart';
 
 /// Picker barang transfer: search kode/nama ke server, hasil
 /// dibatasi 10 item per halaman dan halaman berikutnya baru
@@ -24,8 +25,10 @@ class TransferProductSearchField extends StatefulWidget {
 
   final ProductsRepository repository;
 
-  /// Gudang tujuan (kiriman supplier) / asal (mutasi) terpilih;
-  /// stok lokasi ini yang ditampilkan pada tiap hasil.
+  /// Gudang tujuan (kirim dari Store) / asal (mutasi) terpilih.
+  /// Pada mode [supplier] (kirim Store ke gudang luar) stok yang
+  /// ditampilkan adalah stok Store tersedia, karena dari situlah
+  /// barang dikirim; pada mutasi stok tersedia gudang asal.
   final int warehouseId;
   final String warehouseLabel;
   final bool supplier;
@@ -172,14 +175,17 @@ class _TransferProductSearchFieldState
   }
 
   String _stockLabel(Product product) {
+    if (widget.supplier) {
+      final store = product.stockLocations
+          .where((l) => l.type == StockLocationType.store)
+          .firstOrNull;
+      return 'Stok Store tersedia: ${store?.availablePieces ?? 0} pcs';
+    }
     final location = product.stockLocations
         .where((l) => l.id == widget.warehouseId)
         .firstOrNull;
-    final qty = widget.supplier
-        ? (location?.quantityPieces ?? 0)
-        : (location?.availablePieces ?? 0);
-    final prefix = widget.supplier ? 'Stok' : 'Tersedia';
-    return '$prefix ${widget.warehouseLabel}: $qty pcs';
+    return 'Tersedia ${widget.warehouseLabel}: '
+        '${location?.availablePieces ?? 0} pcs';
   }
 
   @override
@@ -223,10 +229,7 @@ class _TransferProductSearchFieldState
             padding: const EdgeInsets.only(top: 4),
             child: Text(
               _stockLabel(_selected!),
-              style: const TextStyle(
-                color: AppTheme.mutedText,
-                fontSize: 12.5,
-              ),
+              style: const TextStyle(color: AppTheme.mutedText, fontSize: 12.5),
             ),
           ),
         if (_open) _resultsPanel(),

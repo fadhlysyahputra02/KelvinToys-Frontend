@@ -285,7 +285,7 @@ void main() {
       'admin gudang tidak bisa tambah barang, pengajuan koreksi qty jalan',
       (tester) async {
         final repository = await pumpPage(tester);
-        // Item baru hanya masuk lewat kiriman supplier Admin Utama:
+        // Item baru masuk gudang luar lewat Kirim ke Gudang Luar dari Store Admin Utama:
         // tidak ada tombol/dialog tambah barang, dan barang katalog yang
         // belum ada di gudang ini tidak ditampilkan untuk ditambahkan.
         expect(find.text('Tambah Barang'), findsNothing);

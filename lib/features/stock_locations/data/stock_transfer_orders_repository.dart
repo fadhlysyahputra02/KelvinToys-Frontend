@@ -35,7 +35,7 @@ abstract interface class StockTransferOrdersRepository {
     int page = 1,
     int perPage = 10,
   });
-  Future<StockTransferOrder> createSupplierInbound({
+  Future<StockTransferOrder> createStoreToWarehouse({
     required int warehouseId,
     required List<({int productId, int quantityPieces})> items,
     String? note,
@@ -149,12 +149,12 @@ class ApiStockTransferOrdersRepository
     ),
   );
   @override
-  Future<StockTransferOrder> createSupplierInbound({
+  Future<StockTransferOrder> createStoreToWarehouse({
     required int warehouseId,
     required List<({int productId, int quantityPieces})> items,
     String? note,
   }) => _create(
-    '/stock-transfer-orders/supplier-inbounds',
+    '/stock-transfer-orders/store-to-warehouse',
     warehouseId,
     items,
     note,

@@ -250,7 +250,7 @@ class _EmployeeHomePageState extends ConsumerState<EmployeeHomePage> {
                       icon: Icons.swap_horiz_outlined,
                       title: 'Transfer Stok',
                       subtitle:
-                          'Penerimaan supplier dan mutasi ke Store gudang ini.',
+                          'Penerimaan kiriman Store dan mutasi ke Store gudang ini.',
                       route: AppRoutes.warehouseStockTransfer,
                     ),
                   ],
