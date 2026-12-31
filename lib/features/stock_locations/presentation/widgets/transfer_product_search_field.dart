@@ -315,12 +315,10 @@ class _TransferProductSearchFieldState
               }
               final product = _results[index];
               final excluded = widget.excludedProductIds.contains(product.id);
-              // Pilih saat pointer turun, bukan menunggu tap selesai:
-              // klik web yang lambat tetap terpilih walau fokus field
-              // sudah pindah sebelum pointer naik.
-              return Listener(
-                onPointerDown: excluded ? null : (_) => _select(product),
-                child: ListTile(
+              // Panel tidak lagi tutup saat field kehilangan fokus,
+              // jadi tap klik lambat tetap selesai; drag scroll
+              // daftar membatalkan tap seperti biasa.
+              return ListTile(
                 dense: true,
                 enabled: !excluded,
                 title: Text(
@@ -333,7 +331,6 @@ class _TransferProductSearchFieldState
                       : _stockLabel(product),
                 ),
                 onTap: excluded ? null : () => _select(product),
-                ),
               );
             },
           ),
