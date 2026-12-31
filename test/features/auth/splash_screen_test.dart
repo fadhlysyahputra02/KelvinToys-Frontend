@@ -279,15 +279,15 @@ Widget _buildApp({
 
 void main() {
   test('durasi, asset, dan ukuran splash sesuai animasi final', () {
-    expect(splashAnimationDuration, const Duration(milliseconds: 3840));
-    expect(splashAnimationAssetPath, 'assets/images/kelvin_toys_splash.gif');
-    expect(splashAnimationMaxSize, 240);
+    expect(splashAnimationDuration, const Duration(milliseconds: 3600));
+    expect(splashAnimationAssetPath, 'assets/images/kelvin_toys_splash_tangkap.gif');
+    expect(splashAnimationMaxSize, 280);
   });
 
   test('startup web dan Android tidak menampilkan logo lama/spinner', () {
     final index = File('web/index.html').readAsStringSync();
     expect(index, contains('rel="preload"'));
-    expect(index, contains('assets/assets/images/kelvin_toys_splash.gif'));
+    expect(index, contains('assets/assets/images/kelvin_toys_splash_tangkap.gif'));
     expect(index, isNot(contains('kt-splash-badge')));
     expect(index, isNot(contains('kt-splash-spinner')));
     expect(index, isNot(contains('id="kt-splash"')));
@@ -330,8 +330,8 @@ void main() {
     expect(find.text('Masuk'), findsNothing);
 
     // Sesi sudah selesai diperiksa (tidak ada sesi), tetapi animasi
-    // belum selesai: tetap di splash sampai 3840 ms.
-    await tester.pump(const Duration(milliseconds: 3839));
+    // belum selesai: tetap di splash sampai 3600 ms.
+    await tester.pump(const Duration(milliseconds: 3599));
     expect(_splashGif(), findsOneWidget);
     expect(find.text('Masuk'), findsNothing);
 
@@ -390,6 +390,8 @@ void main() {
 
     await tester.enterText(find.byType(TextFormField).first, 'admin');
     await tester.enterText(find.byType(TextFormField).last, 'secret123');
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Masuk'));
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Masuk'));
     await tester.pumpAndSettle();
 
