@@ -2,13 +2,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Asset GIF animasi logo yang diputar sekali di splash screen.
 ///
-const String splashAnimationAssetPath = 'assets/images/kelvin_toys_splash_tangkap.gif';
+const String splashAnimationAssetPath = 'assets/images/kelvin_toys_splash_anak_koin.gif';
 
 /// Ukuran maksimum animasi splash di web dan mobile. Sengaja jauh
 /// lebih kecil dari lebar layar supaya logo tidak mendominasi halaman.
-const double splashAnimationMaxSize = 280;
+const double splashAnimationMaxSize = 260;
 
-/// Durasi penuh animasi splash boneka menangkap koin logo (3600 ms).
+/// Durasi penuh animasi splash anak menangkap koin logo (3600 ms).
 ///
 /// Router menahan pengguna di halaman startup selama durasi ini,
 /// walaupun pemeriksaan sesi selesai lebih dulu, supaya animasi
