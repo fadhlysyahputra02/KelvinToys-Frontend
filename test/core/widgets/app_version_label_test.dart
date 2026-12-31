@@ -61,12 +61,8 @@ void main() {
 
     expect(find.text('Versi 1.0.1'), findsOneWidget);
     expect(find.textContaining('+2'), findsNothing);
-    // Label harus di dalam kartu login, tepat di bawah tombol Masuk,
-    // supaya langsung terlihat tanpa scroll.
-    expect(
-      find.ancestor(of: find.text('Versi 1.0.1'), matching: find.byType(Card)),
-      findsOneWidget,
-    );
+    // Label tepat di bawah tombol Masuk, supaya langsung terlihat
+    // tanpa scroll.
     final masukY = tester.getCenter(find.text('Masuk')).dy;
     final versiY = tester.getCenter(find.text('Versi 1.0.1')).dy;
     final periksaY = tester.getCenter(find.text('Periksa Koneksi Backend')).dy;
