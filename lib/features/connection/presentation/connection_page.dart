@@ -75,7 +75,9 @@ class _ConnectionPageState extends ConsumerState<ConnectionPage> {
             onRefresh: () => ref
                 .read(connectionControllerProvider.notifier)
                 .checkConnection(),
-            child: Column(
+            child: SizedBox(
+              width: double.infinity,
+              child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Row(
@@ -215,6 +217,7 @@ class _ConnectionPageState extends ConsumerState<ConnectionPage> {
                   secondChild: _TechnicalDetail(config: config, state: state),
                 ),
               ],
+              ),
             ),
           ),
         ),
@@ -302,28 +305,11 @@ class _RadarStatusState extends State<_RadarStatus>
             ],
           );
         },
-        child: Container(
-          width: size * 0.52,
-          height: size * 0.52,
-          padding: EdgeInsets.all(size * 0.045),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            shape: BoxShape.circle,
-            border: Border.all(color: AppTheme.orangeBorderTint),
-            boxShadow: [
-              BoxShadow(
-                color: color.withValues(alpha: 0.18),
-                blurRadius: 28,
-                offset: const Offset(0, 10),
-              ),
-            ],
-          ),
-          child: Image.asset(
-            BrandLogo.assetPath,
-            fit: BoxFit.contain,
-            filterQuality: FilterQuality.high,
-            semanticLabel: 'Logo Kelvin Toys',
-          ),
+        child: BrandLogo(
+          size: size * 0.52,
+          borderRadius: size * 0.26,
+          padding: size * 0.045,
+          borderColor: AppTheme.orangeBorderTint,
         ),
       ),
     );
@@ -425,7 +411,7 @@ class _StatusRows extends StatelessWidget {
           ),
         ],
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Column(
         children: [
           _StatusRow(label: 'Aplikasi', status: appStatus, value: appLabel),
@@ -492,9 +478,12 @@ class _StatusRow extends StatelessWidget {
               ),
             ),
           ),
-          Text(
-            value,
-            style: theme.textTheme.bodyLarge?.copyWith(color: valueColor),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: theme.textTheme.bodyLarge?.copyWith(color: valueColor),
+            ),
           ),
         ],
       ),
