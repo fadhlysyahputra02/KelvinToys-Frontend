@@ -478,7 +478,7 @@ class _LoginBackground extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xFFFFA04A), Color(0xFFFF9E47), Color(0xFFFF8F3F)],
+          colors: [Color(0xFFFF9E48), Color(0xFFFFA257), Color(0xFFFF9A4D)],
         ),
       ),
     );
@@ -498,12 +498,12 @@ class _BackgroundSeamBlend extends StatelessWidget {
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [
-              const Color(0xFFFF9E47).withValues(alpha: 0.55),
+              const Color(0xFFFF9E48).withValues(alpha: 0.18),
               Colors.transparent,
               Colors.transparent,
-              const Color(0xFFFF8F3F).withValues(alpha: 0.55),
+              const Color(0xFFFF9A4D).withValues(alpha: 0.18),
             ],
-            stops: const [0, 0.16, 0.84, 1],
+            stops: const [0, 0.10, 0.90, 1],
           ),
         ),
       ),
