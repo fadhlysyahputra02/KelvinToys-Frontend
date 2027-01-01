@@ -32,6 +32,13 @@ Widget _buildTestApp({
   );
 }
 
+Future<void> _tapCheckButton(WidgetTester tester) async {
+  final button = find.widgetWithText(FilledButton, 'Periksa Koneksi');
+  await tester.ensureVisible(button);
+  await tester.pumpAndSettle();
+  await tester.tap(button);
+}
+
 void main() {
   group('ConnectionPage', () {
     testWidgets('shows configuration error when API_BASE_URL is empty', (
@@ -47,9 +54,9 @@ void main() {
         ),
       );
 
-      expect(find.text('Kelvin Toys'), findsOneWidget);
-      expect(find.text('Belum Valid'), findsOneWidget);
-      expect(find.text('Konfigurasi Tidak Valid'), findsOneWidget);
+      expect(find.text('Periksa Koneksi'), findsOneWidget);
+      expect(find.text('Koneksi Bermasalah'), findsOneWidget);
+      expect(find.text('Belum Valid'), findsWidgets);
       expect(
         find.textContaining('API_BASE_URL belum dikonfigurasi'),
         findsWidgets,
@@ -66,26 +73,37 @@ void main() {
         ),
       );
 
-      expect(find.text('Terkonfigurasi'), findsOneWidget);
-      expect(find.text('Periksa Koneksi'), findsOneWidget);
+      expect(find.text('Belum Diperiksa'), findsWidgets);
+      expect(find.text('Aplikasi'), findsOneWidget);
+      expect(find.text('Server'), findsOneWidget);
+      expect(find.text('Layanan API'), findsOneWidget);
+      expect(find.text('Periksa Koneksi'), findsWidgets);
 
-      await tester.tap(find.text('Periksa Koneksi'));
+      await _tapCheckButton(tester);
       await tester.pump();
 
       expect(find.byType(CircularProgressIndicator), findsWidgets);
-      expect(
-        find.text('Sedang memeriksa koneksi ke backend...'),
-        findsOneWidget,
-      );
+      expect(find.text('Memeriksa Koneksi'), findsOneWidget);
 
       completer.complete(
         const HealthStatus(service: 'kelvin-toys-api', status: 'ok'),
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Backend Berhasil Diakses'), findsOneWidget);
-      expect(find.text('Layanan: kelvin-toys-api'), findsOneWidget);
-      expect(find.text('Status: ok'), findsOneWidget);
+      expect(find.text('Koneksi Sehat'), findsOneWidget);
+      expect(find.text('Terhubung'), findsOneWidget);
+      expect(find.text('Sehat'), findsOneWidget);
+      expect(find.text('Periksa Lagi'), findsOneWidget);
+      // Detail teknis tersembunyi sampai dibuka.
+      await tester.ensureVisible(find.text('Detail teknis'));
+      await tester.tap(find.text('Detail teknis'));
+      await tester.pumpAndSettle();
+      expect(find.text('kelvin-toys-api'), findsOneWidget);
+      expect(find.text('ok'), findsOneWidget);
+      expect(
+        find.text('http://localhost:8000/api/v1'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('shows network failure and retry button', (tester) async {
@@ -101,14 +119,15 @@ void main() {
         ),
       );
 
-      await tester.tap(find.text('Periksa Koneksi'));
+      await _tapCheckButton(tester);
       await tester.pumpAndSettle();
 
-      expect(find.text('Koneksi Gagal'), findsOneWidget);
+      expect(find.text('Koneksi Bermasalah'), findsOneWidget);
+      expect(find.text('Tidak Terjangkau'), findsOneWidget);
       expect(find.text('Timeout'), findsOneWidget);
       expect(
         find.text('Waktu tunggu koneksi ke server habis.'),
-        findsOneWidget,
+        findsWidgets,
       );
       expect(find.text('Coba Lagi'), findsWidgets);
     });
@@ -126,10 +145,12 @@ void main() {
         ),
       );
 
-      await tester.tap(find.text('Periksa Koneksi'));
+      await _tapCheckButton(tester);
       await tester.pumpAndSettle();
 
-      expect(find.text('Respons Server Gagal'), findsOneWidget);
+      expect(find.text('Koneksi Bermasalah'), findsOneWidget);
+      // Server menjawab, jadi baris Server tetap Terhubung.
+      expect(find.text('Terhubung'), findsOneWidget);
       expect(find.text('HTTP 500'), findsOneWidget);
     });
 
@@ -145,12 +166,12 @@ void main() {
         ),
       );
 
-      await tester.tap(find.text('Periksa Koneksi'));
+      await _tapCheckButton(tester);
       await tester.pumpAndSettle();
 
-      expect(find.text('Format Respons Tidak Sesuai'), findsOneWidget);
+      expect(find.text('Koneksi Bermasalah'), findsOneWidget);
       expect(find.text('Format Data'), findsOneWidget);
-      expect(find.text('Field "data" tidak valid.'), findsOneWidget);
+      expect(find.text('Field "data" tidak valid.'), findsWidgets);
     });
 
     testWidgets('does not send duplicate requests while loading', (
@@ -169,7 +190,7 @@ void main() {
         ),
       );
 
-      await tester.tap(find.text('Periksa Koneksi'));
+      await _tapCheckButton(tester);
       await tester.pump();
 
       await tester.tap(find.text('Memeriksa Koneksi...'), warnIfMissed: false);
@@ -182,7 +203,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Backend Berhasil Diakses'), findsOneWidget);
+      expect(find.text('Koneksi Sehat'), findsOneWidget);
     });
   });
 }
