@@ -207,6 +207,11 @@ void main() {
     testWidgets(
       'disables submit button during login and prevents duplicate submits',
       (tester) async {
+        // Dashboard admin sesudah login butuh layar cukup tinggi agar
+        // menu Akun Karyawan ikut terbangun (bukan di bawah fold).
+        tester.view.physicalSize = const Size(1280, 1000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
         final completer = Completer<UserAccount>();
         final repo = _FakeAuthRepository(
           onLogin: (username, password) => completer.future,
