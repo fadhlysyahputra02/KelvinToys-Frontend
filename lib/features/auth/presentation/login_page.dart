@@ -164,43 +164,24 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               fit: StackFit.expand,
               children: [
                 const _LoginBackground(),
-                // Isian buram dari gambar yang sama (cover + blur) supaya
-                // sisa ruang di tepi menyatu tanpa garis sambungan,
-                // sementara gambar utama di atasnya tetap utuh.
-                Positioned.fill(
-                  child: ExcludeSemantics(
-                    child: ImageFiltered(
-                      imageFilter: ui.ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-                      child: Image.asset(
-                        isLandscape
-                            ? _loginBgLandscapeAsset
-                            : _loginBgPortraitAsset,
-                        fit: BoxFit.cover,
-                        alignment: Alignment.center,
-                      ),
-                    ),
-                  ),
-                ),
-                Positioned.fill(
-                  child: ColoredBox(
-                    color: const Color(0xFFFF9E48).withValues(alpha: 0.30),
-                  ),
-                ),
+                // Background memenuhi layar penuh (fill): asset portrait
+                // sudah diperpanjang kanvasnya ke rasio 9:20 dengan
+                // gradasi oren menyambung di area kosong tengah, jadi
+                // di layar HP tinggi mainan tetap utuh tanpa crop,
+                // tanpa strip kosong atas/bawah, dan distorsi sangat
+                // kecil. Landscape web juga fill supaya penuh utuh.
                 Positioned.fill(
                   child: ExcludeSemantics(
                     child: Image.asset(
                       isLandscape
                           ? _loginBgLandscapeAsset
                           : _loginBgPortraitAsset,
-                      // contain: seluruh gambar (termasuk mainan di tepi)
-                      // tampil utuh, tidak terpotong crop.
-                      fit: BoxFit.contain,
+                      fit: BoxFit.fill,
                       alignment: Alignment.center,
                       filterQuality: FilterQuality.high,
                     ),
                   ),
                 ),
-                const Positioned.fill(child: _BackgroundSeamBlend()),
                 SafeArea(
                   child: SingleChildScrollView(
                     padding: EdgeInsets.fromLTRB(
@@ -487,8 +468,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   }
 }
 
-/// Gradasi oren dasar di belakang gambar background, mengisi sisa ruang
-/// saat gambar ditampilkan utuh (contain) agar tidak ada bar kosong.
+/// Gradasi oren dasar di belakang gambar background sebagai cadangan
+/// selagi gambar dimuat.
 class _LoginBackground extends StatelessWidget {
   const _LoginBackground();
 
@@ -500,32 +481,6 @@ class _LoginBackground extends StatelessWidget {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [Color(0xFFFF9E48), Color(0xFFFFA257), Color(0xFFFF9A4D)],
-        ),
-      ),
-    );
-  }
-}
-
-/// Pelembut sambungan tepi gambar background dengan gradasi dasar.
-class _BackgroundSeamBlend extends StatelessWidget {
-  const _BackgroundSeamBlend();
-
-  @override
-  Widget build(BuildContext context) {
-    return IgnorePointer(
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              const Color(0xFFFF9E48).withValues(alpha: 0.18),
-              Colors.transparent,
-              Colors.transparent,
-              const Color(0xFFFF9A4D).withValues(alpha: 0.18),
-            ],
-            stops: const [0, 0.10, 0.90, 1],
-          ),
         ),
       ),
     );
