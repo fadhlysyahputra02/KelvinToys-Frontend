@@ -128,6 +128,26 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('background tidak ceper saat keyboard muncul', (tester) async {
+    await pumpLogin(tester, const Size(390, 844));
+    final bgFinder = _assetImage(
+      'assets/images/kelvin_toys_login_bg_portrait.webp',
+    );
+    expect(tester.getSize(bgFinder), const Size(390, 844));
+
+    // Simulasi keyboard setinggi 300 logical px (900 physical px pada
+    // devicePixelRatio tes 3.0).
+    tester.view.viewInsets = const FakeViewPadding(bottom: 900);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+
+    // Background tetap layar penuh, form tetap ada dan bisa di-scroll.
+    expect(tester.getSize(bgFinder), const Size(390, 844));
+    expect(find.widgetWithText(TextFormField, 'Username'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Masuk'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('login layar lebar kaca: bg landscape dan form di tengah', (
     tester,
   ) async {
