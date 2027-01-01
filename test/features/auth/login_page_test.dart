@@ -91,9 +91,10 @@ void main() {
 
     // Background portrait mobile + logo asli di atas card kaca
     // (logo tampil dua kali: bayangan lembut + logo utama).
+    // Background tampil dua lapis: isian buram + gambar utama utuh.
     expect(
       _assetImage('assets/images/kelvin_toys_login_bg_portrait.webp'),
-      findsOneWidget,
+      findsNWidgets(2),
     );
     expect(
       _assetImage('assets/images/kelvin_toys_login_bg_landscape.webp'),
@@ -130,7 +131,7 @@ void main() {
 
     expect(
       _assetImage('assets/images/kelvin_toys_login_bg_landscape.webp'),
-      findsOneWidget,
+      findsNWidgets(2),
     );
     expect(
       _assetImage('assets/images/kelvin_toys_login_bg_portrait.webp'),

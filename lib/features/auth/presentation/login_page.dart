@@ -164,6 +164,28 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               fit: StackFit.expand,
               children: [
                 const _LoginBackground(),
+                // Isian buram dari gambar yang sama (cover + blur) supaya
+                // sisa ruang di tepi menyatu tanpa garis sambungan,
+                // sementara gambar utama di atasnya tetap utuh.
+                Positioned.fill(
+                  child: ExcludeSemantics(
+                    child: ImageFiltered(
+                      imageFilter: ui.ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+                      child: Image.asset(
+                        isLandscape
+                            ? _loginBgLandscapeAsset
+                            : _loginBgPortraitAsset,
+                        fit: BoxFit.cover,
+                        alignment: Alignment.center,
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned.fill(
+                  child: ColoredBox(
+                    color: const Color(0xFFFF9E48).withValues(alpha: 0.30),
+                  ),
+                ),
                 Positioned.fill(
                   child: ExcludeSemantics(
                     child: Image.asset(
@@ -171,8 +193,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                           ? _loginBgLandscapeAsset
                           : _loginBgPortraitAsset,
                       // contain: seluruh gambar (termasuk mainan di tepi)
-                      // tampil utuh; sisa ruang diisi gradasi oren yang
-                      // menyatu dengan warna tepi gambar.
+                      // tampil utuh, tidak terpotong crop.
                       fit: BoxFit.contain,
                       alignment: Alignment.center,
                       filterQuality: FilterQuality.high,
