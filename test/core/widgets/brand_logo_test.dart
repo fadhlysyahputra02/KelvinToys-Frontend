@@ -58,53 +58,61 @@ void main() {
   // StartupPage tidak lagi memakai BrandLogo selama splash karena
   // menampilkan animasi GIF logo; logo statis di sana hanya fallback
   // asset dan tampilan menunggu sesi, diuji di splash_screen_test.
-  testWidgets('Login, Connection, AdminHome, and SalesHome use BrandLogo', (
-    tester,
-  ) async {
-    for (final page in <Widget>[
-      const LoginPage(),
-      const ConnectionPage(),
-      const AdminHomePage(),
-      const SalesHomePage(),
-    ]) {
-      final authState = page is AdminHomePage
-          ? const AuthAuthenticated(
-              UserAccount(
-                id: 1,
-                name: 'Admin',
-                username: 'admin',
-                role: UserRole.administrator,
-                isActive: true,
-              ),
-            )
-          : page is SalesHomePage
-          ? const AuthAuthenticated(
-              UserAccount(
-                id: 2,
-                name: 'Sales 1',
-                username: 'sales1',
-                role: UserRole.sales,
-                isActive: true,
-              ),
-            )
-          : const AuthInitializing();
+  testWidgets(
+    'Connection, AdminHome, and SalesHome use BrandLogo; login memakai logo asli di atas card kaca',
+    (tester) async {
+      for (final page in <Widget>[
+        const LoginPage(),
+        const ConnectionPage(),
+        const AdminHomePage(),
+        const SalesHomePage(),
+      ]) {
+        final authState = page is AdminHomePage
+            ? const AuthAuthenticated(
+                UserAccount(
+                  id: 1,
+                  name: 'Admin',
+                  username: 'admin',
+                  role: UserRole.administrator,
+                  isActive: true,
+                ),
+              )
+            : page is SalesHomePage
+            ? const AuthAuthenticated(
+                UserAccount(
+                  id: 2,
+                  name: 'Sales 1',
+                  username: 'sales1',
+                  role: UserRole.sales,
+                  isActive: true,
+                ),
+              )
+            : const AuthInitializing();
 
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            appConfigProvider.overrideWithValue(_testConfig),
-            authRepositoryProvider.overrideWithValue(_FakeAuthRepo()),
-            authControllerProvider.overrideWith(
-              () => _IdleAuthController(authState),
-            ),
-          ],
-          child: MaterialApp(home: Scaffold(body: page)),
-        ),
-      );
-      await tester.pump();
-      expect(find.byType(BrandLogo), findsOneWidget);
-      expect(find.byIcon(Icons.storefront_rounded), findsNothing);
-      expect(find.byIcon(Icons.storefront_outlined), findsNothing);
-    }
-  });
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appConfigProvider.overrideWithValue(_testConfig),
+              authRepositoryProvider.overrideWithValue(_FakeAuthRepo()),
+              authControllerProvider.overrideWith(
+                () => _IdleAuthController(authState),
+              ),
+            ],
+            child: MaterialApp(home: Scaffold(body: page)),
+          ),
+        );
+        await tester.pump();
+        if (page is LoginPage) {
+          // Login glassmorphism menampilkan logo asli langsung di atas
+          // card kaca, bukan badge BrandLogo.
+          expect(find.byType(BrandLogo), findsNothing);
+          expect(find.bySemanticsLabel('Logo Kelvin Toys'), findsOneWidget);
+        } else {
+          expect(find.byType(BrandLogo), findsOneWidget);
+        }
+        expect(find.byIcon(Icons.storefront_rounded), findsNothing);
+        expect(find.byIcon(Icons.storefront_outlined), findsNothing);
+      }
+    },
+  );
 }

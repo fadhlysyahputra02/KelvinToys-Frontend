@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kelvin_toys/core/config/app_config.dart';
 import 'package:kelvin_toys/core/widgets/app_version_label.dart';
-import 'package:kelvin_toys/core/widgets/brand_logo.dart';
 import 'package:kelvin_toys/features/auth/data/auth_repository.dart';
 import 'package:kelvin_toys/features/auth/data/last_username_store.dart';
 import 'package:kelvin_toys/features/auth/domain/user_account.dart';
@@ -49,6 +48,15 @@ class _FakeLastUsernameStore implements LastUsernameStore {
   }
 }
 
+Finder _assetImage(String assetName) {
+  return find.byWidgetPredicate(
+    (widget) =>
+        widget is Image &&
+        widget.image is AssetImage &&
+        (widget.image as AssetImage).assetName == assetName,
+  );
+}
+
 void main() {
   Future<void> pumpLogin(
     WidgetTester tester,
@@ -76,13 +84,27 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('login mobile menampilkan logo, field, tombol, label versi', (
+  testWidgets('login mobile kaca: bg portrait, logo, field, tombol, versi', (
     tester,
   ) async {
     await pumpLogin(tester, const Size(390, 844));
 
-    expect(find.byType(BrandLogo), findsOneWidget);
-    expect(find.text('Kelvin Toys'), findsOneWidget);
+    // Background portrait mobile + logo asli di atas card kaca
+    // (logo tampil dua kali: bayangan lembut + logo utama).
+    expect(
+      _assetImage('assets/images/kelvin_toys_login_bg_portrait.webp'),
+      findsOneWidget,
+    );
+    expect(
+      _assetImage('assets/images/kelvin_toys_login_bg_landscape.webp'),
+      findsNothing,
+    );
+    expect(
+      _assetImage('assets/images/kelvin_toys_login_logo.png'),
+      findsNWidgets(2),
+    );
+    expect(find.byType(BackdropFilter), findsOneWidget);
+    expect(find.text('Kelvin Toys'), findsNothing);
     expect(find.text('Selamat datang kembali'), findsOneWidget);
     expect(find.text('Akses toko'), findsNothing);
     expect(
@@ -101,20 +123,39 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('login layar lebar menampilkan panel merek dan form', (
+  testWidgets('login layar lebar kaca: bg landscape dan form di tengah', (
     tester,
   ) async {
     await pumpLogin(tester, const Size(1280, 800));
 
-    expect(find.byType(BrandLogo), findsOneWidget);
-    expect(find.text('Kelvin Toys'), findsOneWidget);
-    expect(find.text('Kasir'), findsOneWidget);
-    expect(find.text('Stok Barang'), findsOneWidget);
+    expect(
+      _assetImage('assets/images/kelvin_toys_login_bg_landscape.webp'),
+      findsOneWidget,
+    );
+    expect(
+      _assetImage('assets/images/kelvin_toys_login_bg_portrait.webp'),
+      findsNothing,
+    );
+    expect(
+      _assetImage('assets/images/kelvin_toys_login_logo.png'),
+      findsNWidgets(2),
+    );
+    expect(find.byType(BackdropFilter), findsOneWidget);
+    expect(find.text('Kasir'), findsNothing);
+    expect(find.text('Stok Barang'), findsNothing);
     expect(find.widgetWithText(TextFormField, 'Username'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'Masuk'), findsOneWidget);
     expect(find.text('Versi 1.0.14'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+  testWidgets('login layar sempit tidak overflow', (tester) async {
+    await pumpLogin(tester, const Size(320, 568));
+
+    expect(find.widgetWithText(TextFormField, 'Username'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Masuk'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('username terakhir terisi lagi, password tetap kosong', (
     tester,
   ) async {
