@@ -174,6 +174,30 @@ void main() {
       expect(find.text('Field "data" tidak valid.'), findsWidgets);
     });
 
+    testWidgets('fits narrow phone width without cropping', (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _buildTestApp(
+          config: AppConfig.fromRaw(
+            'https://dev-api.kelvintoys.web.id/api/v1',
+            envNamespace: 'development',
+          ),
+          repository: _FakeConnectionRepository(
+            () async =>
+                const HealthStatus(service: 'kelvin-toys-api', status: 'ok'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('DEV'), findsOneWidget);
+      expect(find.byType(Image), findsOneWidget);
+      final button = find.widgetWithText(FilledButton, 'Periksa Koneksi');
+      expect(tester.getRect(button).right, lessThanOrEqualTo(360));
+    });
+
     testWidgets('does not send duplicate requests while loading', (
       tester,
     ) async {
