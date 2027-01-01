@@ -153,6 +153,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       },
       child: Scaffold(
         backgroundColor: const Color(0xFFFF9E47),
+        // Keyboard tidak boleh menekan body: background tetap ukuran
+        // layar penuh, hanya form yang scroll menyesuaikan inset.
+        resizeToAvoidBottomInset: false,
         body: LayoutBuilder(
           builder: (context, constraints) {
             // Layar lebar (web) memakai background landscape, layar tegak
@@ -160,6 +163,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             // tepi gambar tidak terpotong crop.
             final isLandscape = constraints.maxWidth > constraints.maxHeight;
             final isWide = constraints.maxWidth >= 920;
+            // Background dipatok setinggi body layar penuh (Scaffold
+            // resizeToAvoidBottomInset false), bukan sisa ruang di
+            // atas keyboard, supaya tidak ceper saat keyboard muncul.
             return Stack(
               fit: StackFit.expand,
               children: [
@@ -170,7 +176,11 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 // di layar HP tinggi mainan tetap utuh tanpa crop,
                 // tanpa strip kosong atas/bawah, dan distorsi sangat
                 // kecil. Landscape web juga fill supaya penuh utuh.
-                Positioned.fill(
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: constraints.maxHeight,
                   child: ExcludeSemantics(
                     child: Image.asset(
                       isLandscape
