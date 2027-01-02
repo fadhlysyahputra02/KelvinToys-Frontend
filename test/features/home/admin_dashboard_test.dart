@@ -76,6 +76,18 @@ AdminDashboardData _sampleData() {
             'net_sales': '${(i + 1) * 200000}',
             'gross_profit': '50000',
             'transactions': i + 2,
+            'recent_sales': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'id': 100 + i,
+                'invoice_number': 'SL-202612${19 + i}-1',
+                'order_number': 'ORD-202612${19 + i}-1',
+                'status': 'finalized',
+                'finalized_at': '2026-12-${19 + i}T10:30:00+07:00',
+                'customer_name': 'Pelanggan ${19 + i} Des',
+                'sales_name': 'eddy',
+                'net_total': '${(i + 1) * 100000}',
+              },
+            ],
           },
       ],
     },
@@ -226,6 +238,15 @@ void main() {
     }
     expect(find.text('Rp 1,4 jt'), findsOneWidget);
     expect(find.textContaining('25 Desember 2026'), findsOneWidget);
+    expect(find.text('ORD-20261225-1'), findsOneWidget);
+    expect(find.textContaining('Pelanggan 25 Des'), findsOneWidget);
+
+    await tester.tap(find.text('Sen'));
+    await tester.pump();
+    expect(find.textContaining('21 Desember 2026'), findsOneWidget);
+    expect(find.text('ORD-20261221-1'), findsOneWidget);
+    expect(find.textContaining('Pelanggan 21 Des'), findsOneWidget);
+    expect(find.text('Selesai'), findsOneWidget);
 
     expect(find.text('Stok Menipis (<12 pcs)'), findsOneWidget);
     expect(find.text('13 barang'), findsOneWidget);
@@ -268,7 +289,7 @@ void main() {
       repository: _FakeDashboardRepository(_emptyData()),
     );
     expect(
-      find.text('Belum ada penjualan dalam 7 hari terakhir.'),
+      find.text('Tidak ada transaksi pada hari ini.'),
       findsOneWidget,
     );
     expect(find.textContaining('Stok aman'), findsOneWidget);
