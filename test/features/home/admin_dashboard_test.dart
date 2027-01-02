@@ -289,7 +289,7 @@ void main() {
       repository: _FakeDashboardRepository(_emptyData()),
     );
     expect(
-      find.text('Belum ada penjualan dalam 7 hari terakhir.'),
+      find.text('Tidak ada transaksi pada hari ini.'),
       findsOneWidget,
     );
     expect(find.textContaining('Stok aman'), findsOneWidget);
