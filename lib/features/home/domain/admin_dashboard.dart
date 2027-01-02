@@ -103,12 +103,16 @@ class DashboardDailyPoint {
     required this.netSales,
     required this.grossProfit,
     required this.transactions,
+    this.recentSales = const <DashboardRecentSale>[],
   });
 
   final DateTime? date;
   final String netSales;
   final String grossProfit;
   final int transactions;
+
+  /// Maksimal 10 transaksi final terakhir pada tanggal ini.
+  final List<DashboardRecentSale> recentSales;
 
   double get netSalesValue => double.tryParse(netSales) ?? 0;
 
@@ -119,6 +123,9 @@ class DashboardDailyPoint {
       netSales: _asMoney(json['net_sales']),
       grossProfit: _asMoney(json['gross_profit']),
       transactions: _asInt(json['transactions']),
+      recentSales: _asList(
+        json['recent_sales'],
+      ).map(DashboardRecentSale.fromJson).take(10).toList(growable: false),
     );
   }
 }
@@ -223,6 +230,8 @@ class DashboardRecentSale {
   const DashboardRecentSale({
     required this.id,
     required this.invoiceNumber,
+    this.orderNumber,
+    this.status,
     required this.finalizedAt,
     required this.customerName,
     required this.salesName,
@@ -231,6 +240,8 @@ class DashboardRecentSale {
 
   final int id;
   final String invoiceNumber;
+  final String? orderNumber;
+  final String? status;
   final DateTime? finalizedAt;
   final String? customerName;
   final String? salesName;
@@ -241,6 +252,8 @@ class DashboardRecentSale {
     return DashboardRecentSale(
       id: _asInt(json['id']),
       invoiceNumber: _asString(json['invoice_number']) ?? '-',
+      orderNumber: _asString(json['order_number']),
+      status: _asString(json['status']),
       finalizedAt: rawFinalized == null
           ? null
           : DateTime.tryParse(rawFinalized)?.toLocal(),

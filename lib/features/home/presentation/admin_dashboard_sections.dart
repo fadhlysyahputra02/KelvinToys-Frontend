@@ -260,7 +260,7 @@ class _DashboardSalesChartState extends State<DashboardSalesChart> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (daily.isEmpty || maxValue == 0) ...[
+          if (daily.isEmpty) ...[
             SizedBox(
               height: 150,
               child: Center(
@@ -296,7 +296,7 @@ class _DashboardSalesChartState extends State<DashboardSalesChart> {
             ),
             const Divider(height: 1, color: AppTheme.subtleBorder),
             const SizedBox(height: 10),
-            if (selected != null)
+            if (selected != null) ...[
               Text(
                 '${selected.date == null ? '-' : _fullDate(selected.date!)}'
                 ' • ${DecimalPrice.formatSignedIdr(selected.netSales)}'
@@ -306,11 +306,136 @@ class _DashboardSalesChartState extends State<DashboardSalesChart> {
                   fontWeight: FontWeight.w700,
                 ),
               ),
+              const SizedBox(height: 12),
+              _SelectedDayTransactions(point: selected),
+            ],
           ],
         ],
       ),
     );
   }
+}
+
+/// Detail singkat transaksi hari yang batangnya dipilih: maksimal
+/// 10 transaksi terakhir, bukan area kosong di bawah grafik.
+class _SelectedDayTransactions extends StatelessWidget {
+  const _SelectedDayTransactions({required this.point});
+
+  final DashboardDailyPoint point;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final sales = point.recentSales.take(10).toList(growable: false);
+    if (sales.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        child: Text(
+          point.transactions == 0
+              ? 'Tidak ada transaksi pada hari ini.'
+              : 'Detail transaksi hari ini belum tersedia.',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: AppTheme.mutedText,
+          ),
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < sales.length; i++) ...[
+          if (i > 0) const Divider(height: 1, color: AppTheme.subtleBorder),
+          _SelectedDayTransactionRow(sale: sales[i]),
+        ],
+      ],
+    );
+  }
+}
+
+class _SelectedDayTransactionRow extends StatelessWidget {
+  const _SelectedDayTransactionRow({required this.sale});
+
+  final DashboardRecentSale sale;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final number = (sale.orderNumber == null || sale.orderNumber!.isEmpty)
+        ? sale.invoiceNumber
+        : sale.orderNumber!;
+    final customer = (sale.customerName == null || sale.customerName!.isEmpty)
+        ? 'Tanpa nama pelanggan'
+        : sale.customerName!;
+    final time = sale.finalizedAt == null
+        ? '-'
+        : '${sale.finalizedAt!.hour.toString().padLeft(2, '0')}.'
+              '${sale.finalizedAt!.minute.toString().padLeft(2, '0')}';
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 2),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  number,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '$customer • $time',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: AppTheme.mutedText,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                DecimalPrice.formatSignedIdr(sale.netTotal),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  color: AppTheme.deepOrange,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                _saleStatusLabel(sale.status),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: AppTheme.mutedText,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+String _saleStatusLabel(String? status) {
+  return switch (status) {
+    'finalized' => 'Selesai',
+    'confirmed' => 'Terkonfirmasi',
+    'draft' => 'Draft',
+    'cancelled' => 'Dibatalkan',
+    null || '' => 'Selesai',
+    _ => status,
+  };
 }
 
 class _BarColumn extends StatelessWidget {
